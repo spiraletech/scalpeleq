@@ -47,14 +47,21 @@ inline bool verifyScalpelOmnisNative(){
         }
     }
     std::vector<float> parameters;for(auto* v:p->getParameters())parameters.push_back(v->getValue());
-    if(!click("GRAPH POWER"))return false;pump(35);
+    const auto powerMatches=[&](bool powered){
+        const auto* b=button("GRAPH POWER");
+        const auto* value=p->apvts.getRawParameterValue("surgery_bypass");
+        return b&&value&&b->getToggleState()==powered
+            &&(value->load()<0.5f)==powered;
+    };
+    if(!powerMatches(true))return false;
+    if(!click("GRAPH POWER")||!powerMatches(false))return false;pump(35);
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-graph-standby.png"))return false;
-    if(!click("GRAPH POWER"))return false;pump(35);
+    if(!click("GRAPH POWER")||!powerMatches(true))return false;pump(35);
     if(!set("sonar_reduced_motion",0))return false;
     // Actual time-based native frames, not generated animation illustrations.
-    if(!click("GRAPH POWER"))return false;pump(90);
+    if(!click("GRAPH POWER")||!powerMatches(false))return false;pump(90);
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-CRT-collapse.png"))return false;
-    if(!click("GRAPH POWER"))return false;pump(80);
+    if(!click("GRAPH POWER")||!powerMatches(true))return false;pump(80);
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-CRT-ignition.png"))return false;
     pump(300);if(!click("BAND MODE"))return false;pump(100);
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-MONOLITH-collapse.png"))return false;
@@ -62,7 +69,7 @@ inline bool verifyScalpelOmnisNative(){
     if(!button("CARVE")->getToggleState()||button("ANALYZE")->getToggleState())return false;
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-MONOLITH-resolved.png"))return false;
     for(size_t i=0;i<parameters.size();++i){auto* v=p->getParameters()[(int)i];if(v==p->apvts.getParameter("sonar_reduced_motion"))continue;if(v->getValue()!=parameters[i])return false;}
-    log<<"PASS graph power and 100 interrupted transitions leave all audio parameters unchanged\n";
+    log<<"PASS POWER toggles host bypass only; 100 interrupted transitions preserve audio settings\n";
     // Repeated editor ownership/lifecycle with active animations.
     e.reset();for(int i=0;i<20;++i){e.reset(p->createEditor());
         if(!click("CARVE")||!click("GRAPH POWER"))return false;
@@ -73,5 +80,40 @@ inline bool verifyScalpelOmnisNative(){
     juce::MidiBuffer midi;juce::AudioBuffer<float> audio(2,512);
     for(int block=0;block<40;++block){for(int c=0;c<2;++c)for(int i=0;i<512;++i)audio.setSample(c,i,.1f*std::sin(.043f*(block*512+i)));p->processBlock(audio,midi);for(int c=0;c<2;++c)raw.write((char*)audio.getReadPointer(c),512*sizeof(float));}
     log<<"Signal=stereo .1*sin(.043*n), 48000 Hz, 40x512 frames; separate baseline comparison required\n";
-    std::cout<<"PASS OMNIS native presentation, immediate native attachments, CRT, 100 mode requests, 20 lifecycles\n";return true;
+    raw.close();
+    // Exercise actual POWER -> APVTS -> audio and host -> POWER paths.
+    // Run after the protected baseline audio capture, so the fixture above
+    // remains identical to ET017.
+    e.reset(p->createEditor());
+    if(!powerMatches(true)||!set("surgery_output_db",-12.f))return false;
+    if(!set("surgery_bypass",1.f))return false;pump(60);
+    if(!powerMatches(false))return false;
+    if(!set("surgery_bypass",0.f))return false;pump(60);
+    if(!powerMatches(true))return false;
+    juce::AudioBuffer<float> fixture(2,4096),processed(2,4096);
+    for(int i=0;i<fixture.getNumSamples();++i){
+        fixture.setSample(0,i,.1f*std::sin(.043f*i));
+        fixture.setSample(1,i,.07f*std::cos(.037f*i));
+    }
+    const auto render=[&]{processed.makeCopyOf(fixture);p->processBlock(processed,midi);};
+    render();
+    bool wetDiffers=false;
+    for(int c=0;c<2;++c)for(int i=1024;i<fixture.getNumSamples();++i)
+        wetDiffers|=std::abs(processed.getSample(c,i)-fixture.getSample(c,i))>1.e-5f;
+    if(!wetDiffers)return false;
+    if(!click("GRAPH POWER")||!powerMatches(false))return false;
+    render();
+    // Five milliseconds = 240 samples at 48 kHz. Allow the full ramp.
+    for(int c=0;c<2;++c)for(int i=240;i<fixture.getNumSamples();++i)
+        if(processed.getSample(c,i)!=fixture.getSample(c,i))return false;
+    e.reset();e.reset(p->createEditor());
+    if(!powerMatches(false))return false;
+    if(!click("GRAPH POWER")||!powerMatches(true))return false;
+    render();
+    wetDiffers=false;
+    for(int c=0;c<2;++c)for(int i=1024;i<fixture.getNumSamples();++i)
+        wetDiffers|=std::abs(processed.getSample(c,i)-fixture.getSample(c,i))>1.e-5f;
+    if(!wetDiffers||!set("surgery_output_db",0.f))return false;
+    log<<"PASS visible POWER bypass, exact dry after ramp, wet restoration, host automation and editor reopen\n";
+    std::cout<<"PASS OMNIS native presentation, POWER bypass, immediate native attachments, CRT, 100 mode requests, 20 lifecycles\n";return true;
 }
