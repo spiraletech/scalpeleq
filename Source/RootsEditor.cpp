@@ -1317,9 +1317,30 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     setOpaque(true);
     setLookAndFeel(&lookAndFeel_);
     lookAndFeel_.setOmnisEnabled(true);
-    graphPower_.setClickingTogglesState(true);graphPower_.setToggleState(true,juce::dontSendNotification);
-    graphPower_.setTooltip("Graph display power only. Audio processing remains active.");
-    graphPower_.onClick=[this]{ignition_.target(graphPower_.getToggleState()?1.:0.,juce::Time::getMillisecondCounterHiRes(),reducedMotion());graph_.setDisplayVisibility(ignition_.sample(juce::Time::getMillisecondCounterHiRes()));};
+    // POWER is the inverse of the existing host-visible bypass parameter.
+    // Keep the established icon, placement and CRT feedback.
+    graphPower_.setClickingTogglesState(true);
+    const bool initiallyPowered=pval(processor_.apvts,"surgery_bypass")<0.5f;
+    graphPower_.setToggleState(initiallyPowered,juce::dontSendNotification);
+    graphPower_.setTooltip("Plugin power: OFF bypasses all audio processing; ON restores processing (5 ms crossfade).");
+    const auto powerNow=juce::Time::getMillisecondCounterHiRes();
+    ignition_.target(initiallyPowered?1.:0.,powerNow,true);
+    graph_.setDisplayVisibility(ignition_.sample(powerNow));
+    graphPower_.onClick=[this]{
+        if(auto* parameter=processor_.apvts.getParameter("surgery_bypass")){
+            const auto value=parameter->convertTo0to1(graphPower_.getToggleState()?0.f:1.f);
+            if(parameter->getValue()!=value){
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost(value);
+                parameter->endChangeGesture();
+            }
+        }
+        const bool powered=pval(processor_.apvts,"surgery_bypass")<0.5f;
+        graphPower_.setToggleState(powered,juce::dontSendNotification);
+        const auto now=juce::Time::getMillisecondCounterHiRes();
+        ignition_.target(powered?1.:0.,now,reducedMotion());
+        graph_.setDisplayVisibility(ignition_.sample(now));
+    };
     addAndMakeVisible(graphPower_);addChildComponent(transitionShield_);transitionShield_.setComponentID("aura-transition-shield");
 
     addAndMakeVisible(graph_);
@@ -1785,7 +1806,10 @@ void RootsEditor::updateRootButtons(){
 }
 void RootsEditor::timerCallback(){
     const double auraNow=juce::Time::getMillisecondCounterHiRes();
-    if(reducedMotion())ignition_.settle();
+    // Host automation and preset recall share the same power authority.
+    const bool powered=pval(processor_.apvts,"surgery_bypass")<0.5f;
+    graphPower_.setToggleState(powered,juce::dontSendNotification);
+    ignition_.target(powered?1.:0.,auraNow,reducedMotion());
     graph_.setDisplayVisibility(ignition_.sample(auraNow));
     const bool transitioning=transition_.running;transition_.tick(auraNow,reducedMotion());
     transitionShield_.setVisible(transition_.running);
