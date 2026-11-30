@@ -579,6 +579,55 @@ bool runQualityTests(){
             }
     }
     std::cout<<"QUALITY: ROOT compression/ONYX/dynamic CARVE invariant across host buffer sizes\n";
+    // Full production processor adapter, not just standalone Roots math:
+    // OFF must bypass gain, dynamics, local mono/phase, both CARVE paths and
+    // optical leveling while keeping the settings intact.
+    const auto renderBandOff=[&](bool enabled,bool effects){
+        auto fixture=std::make_unique<PRISMVSTAudioProcessor>();
+        constexpr int root=4;
+        const auto rid=[&](const char* suffix){return PRISMVSTAudioProcessor::rootsRootControlId(root,suffix);};
+        set(*fixture,"roots_engine_mode",1);
+        set(*fixture,rid("on"),enabled?1.f:0.f);
+        if(effects){
+            set(*fixture,rid("gain_db"),9);
+            set(*fixture,rid("dynamics_mode"),2);
+            set(*fixture,rid("comp_offset"),-9);
+            set(*fixture,rid("mono"),1);
+            set(*fixture,rid("phase"),1);
+            set(*fixture,rid("limit_on"),1);
+            for(int slot=0;slot<2;++slot){
+                set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"on"),1);
+                set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"hz"),slot==0?900.f:1100.f);
+                set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"q"),2);
+                if(slot==0)set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"gain_db"),12);
+                else set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"depth"),12);
+            }
+        }
+        fixture->prepareToPlay(48000,512);
+        juce::AudioBuffer<float> b(2,512);juce::MidiBuffer events;
+        std::vector<float> samples;
+        for(int n=0;n<64;++n){
+            tone(b,n*512);
+            fixture->processBlock(b,events);
+            if(n>=56)for(int c=0;c<2;++c)for(int i=0;i<512;++i)
+                samples.push_back(b.getSample(c,i));
+        }
+        if(effects&&fixture->apvts.getRawParameterValue(rid("gain_db"))->load()!=9.f)
+            throw std::runtime_error("BAND OFF changed saved gain");
+        return samples;
+    };
+    const auto neutralOff=renderBandOff(false,false);
+    const auto effectsOff=renderBandOff(false,true);
+    const auto effectsOn=renderBandOff(true,true);
+    double offError=0,activeDifference=0;
+    for(size_t i=0;i<neutralOff.size();++i){
+        if(!std::isfinite(effectsOff[i])||!std::isfinite(effectsOn[i]))return false;
+        offError=std::max(offError,std::abs((double)neutralOff[i]-effectsOff[i]));
+        activeDifference=std::max(activeDifference,std::abs((double)neutralOff[i]-effectsOn[i]));
+    }
+    std::cout<<"WP02 processor OFF max error="<<offError<<" ON active difference="<<activeDifference<<"\n";
+    if(offError>1.e-6||activeDifference<1.e-4)return false;
+
 
     auto p=std::make_unique<PRISMVSTAudioProcessor>();
     set(*p,"surgery_bypass",1);set(*p,"surgery_output_db",-12);
