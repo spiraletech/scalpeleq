@@ -261,7 +261,7 @@ private:
     // edits must invalidate it even when FFT frames are silent or frozen.
     static constexpr std::array<const char*,5> carveRepaintFields_{"on","hz","depth","gain_db","q"};
     std::array<std::unique_ptr<juce::ParameterAttachment>,
-               surgery::kSlots*carveRepaintFields_.size()+8> carveRepaintAttachments_;
+               surgery::kSlots*carveRepaintFields_.size()+9> carveRepaintAttachments_;
     void bindCarveRepaints();
 
     juce::Rectangle<float> area() const;

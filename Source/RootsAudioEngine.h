@@ -199,6 +199,10 @@ public:
     double rootGain(int root) const noexcept {
         return root>=0&&root<kTerritories?rootGainDb_[(size_t)root]:0.0;
     }
+    // Relative Q changes the gain bell only, never the magnetic ownership interval.
+    void setRootQ(int root,double q) noexcept {
+        if(root>=0&&root<kTerritories)rootQ_[(size_t)root]=std::clamp(q,0.5,4.0);
+    }
     void setMono(bool mono) noexcept {mono_=mono;} // legacy only; UI uses setRootMono()
     void setRootMono(int root,bool enabled) noexcept {
         if(root>=0&&root<kTerritories)rootMono_[(size_t)root]=enabled;
@@ -563,10 +567,15 @@ private:
             const double target=c.enabled&&c.present?rootGainDb_[(size_t)root]:0.0;
             double next=target+(gain.db-target)*bandGainAlpha_;
             if(std::abs(next-target)<1.0e-5)next=target;
-            if(next==gain.db&&!gain.dirty)continue;
+            double q=rootQ_[(size_t)root]+(gain.q-rootQ_[(size_t)root])*bandGainAlpha_;
+            if(std::abs(q-rootQ_[(size_t)root])<1.e-5)q=rootQ_[(size_t)root];
+            if(next==gain.db&&q==gain.q&&!gain.dirty)continue;
+            gain.q=q;
             gain.dirty=false;
             gain.db=next;
-            const scalpel::bands::GainResponse response(gain.shape,next);
+            auto shape=gain.shape;
+            shape.bandwidth/=gain.q;
+            const scalpel::bands::GainResponse response(shape,next);
             for(auto& filter:gain.filters){
                 filter.setGainResponse(response);
                 if(next==0.0)filter.reset();
@@ -613,13 +622,14 @@ private:
     struct BandGain {
         scalpel::bands::GainBand shape{};
         std::array<Filter,4> filters;
-        double db=0.0;
+        double db=0.0,q=1.0;
         bool dirty=true;
     };
     std::array<BandGain,kTerritories> gainBands_{};
     std::array<RootBand,kTerritories> rootFxBands_{};
     std::array<RootMuteBand,kTerritories> rootMuteBands_{};
     std::array<double,kTerritories> rootGainDb_{};
+    std::array<double,kTerritories> rootQ_{1.,1.,1.,1.,1.,1.,1.};
     std::array<bool,kTerritories> rootMono_{};
     int gainCountdown_=0;
     double gainSmoothingAlpha_=0.99,bandGainAlpha_=0.99;

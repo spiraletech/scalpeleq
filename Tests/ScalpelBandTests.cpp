@@ -240,6 +240,36 @@ double halfReleaseMs(prism::roots::v2::Compressor profile,int burstMs,double& fi
 int main(){
     using prism::roots::v2::Compressor;
     if(!verifyBandGain())return 86;
+    // WP06: main BAND Q is a relative bandwidth control; 1x preserves
+    // the existing transfer function, and gain centre/territory stay fixed.
+    {
+        using namespace prism::roots::v2;
+        constexpr double sr=48000.0;
+        constexpr int frames=48000;
+        auto render=[](double q,double frequency,double gainDb){
+            Engine engine(48000.0);
+            engine.setRootGain(4,gainDb);engine.setRootQ(4,q);
+            std::vector<float> l(frames),r(frames);
+            double input=0.0,output=0.0;
+            for(int i=0;i<frames;++i){
+                const float x=(float)(.02*std::sin(2*std::numbers::pi*frequency*i/48000.0));
+                l[(size_t)i]=r[(size_t)i]=x;
+                if(i>=frames/2)input+=(double)x*x;
+            }
+            engine.process(l.data(),r.data(),frames);
+            for(int i=frames/2;i<frames;++i)output+=(double)l[(size_t)i]*l[(size_t)i];
+            return 10*std::log10(output/input);
+        };
+        const auto center=scalpel::bands::GainBand::fromEdges(sr,500,2000).centerHz;
+        for(const double q:{0.5,1.0,2.0,4.0}){
+            if(std::abs(render(q,center,12.0)-12.0)>.03
+                ||std::abs(render(q,500,0.0))>1.e-7)return 89;
+        }
+        if(!(render(.5,500,12)>render(1,500,12)+1
+             &&render(1,500,12)>render(4,500,12)+1))return 89;
+        std::cout<<"WP06 relative Q gain centre, shoulder and neutral invariants passed\n";
+    }
+
     std::cout<<"BAND GAIN: shared analytic shoulders and center in all seven bands; measured ±60 dB at 44.1/48/96 kHz\n";
     for(const double gain:{-40.,-12.,0.,12.,40.}){
         double leakage=1.0;

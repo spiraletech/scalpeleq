@@ -11,7 +11,7 @@ struct GainBand {
     double cosine=0.0;
     double bandwidth=0.0;
 
-    static GainBand fromEdges(double rate,double low,double high) noexcept {
+    static GainBand fromEdges(double rate,double low,double high,double relativeQ=1.0) noexcept {
         const double limit=std::min(20000.0,rate*0.49);
         const auto warp=[rate,limit](double hz){
             return std::tan(std::numbers::pi*std::clamp(hz,20.0,limit)/rate);
@@ -20,7 +20,7 @@ struct GainBand {
         const double center=std::sqrt(lower*upper);
         const double w=2.0*std::atan(center);
         return {rate*w/(2.0*std::numbers::pi),std::cos(w),
-            std::sin(w)*std::max(0.0,upper-lower)/(2.0*center)};
+            std::sin(w)*std::max(0.0,upper-lower)/(2.0*center*std::clamp(relativeQ,0.5,4.0))};
     }
 };
 

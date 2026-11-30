@@ -290,7 +290,7 @@ void RootsGraph::bindCarveRepaints(){
     observe(PRISMVSTAudioProcessor::rootsNodeId(root*2,"hz"));
     observe(PRISMVSTAudioProcessor::rootsNodeId(root*2+1,"hz"));
     observe(PRISMVSTAudioProcessor::rootsRootGainId(root));
-    for(const auto* field:{"on","present","domain","dynamics_mode","comp_offset"})
+    for(const auto* field:{"on","present","domain","dynamics_mode","comp_offset","band_q"})
         observe(PRISMVSTAudioProcessor::rootsRootControlId(root,field));
 }
 void RootsGraph::selectNode(int i){
@@ -702,6 +702,8 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         overlayKey[(size_t)i]=processor_.getCarveGainDb(selectedRoot,slot);
     }
     overlayKey[28]=(double)bandMuted;
+    const double bandQ=pval(processor_.apvts,rid("band_q"));
+    overlayKey[29]=bandQ;
     if(showResponse&&(!responseOverlayValid_||responseOverlayKey_!=overlayKey)){
         const int width=juce::jmax(1,juce::roundToInt(getWidth()*overlayScale));
         const int height=juce::jmax(1,juce::roundToInt(getHeight()*overlayScale));
@@ -718,7 +720,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         juce::Graphics overlay(responseOverlay_);
         overlay.addTransform(juce::AffineTransform::scale(overlayScale));
         overlay.reduceClipRegion(r.toNearestInt());
-        const scalpel::bands::GainResponse bell(scalpel::bands::GainBand::fromEdges(sr,lowHz,highHz),
+        const scalpel::bands::GainResponse bell(scalpel::bands::GainBand::fromEdges(sr,lowHz,highHz,bandQ),
                                                bandEnabled?gain:0.0);
         scalpel::experimental::BandStop mute;
         const bool muted=bandMuted&&mute.configure(sr,lowHz,highHz);
@@ -1264,6 +1266,12 @@ void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
                 (int)model.bands[(size_t)root].domain==domain);
         }
         menu.addSubMenu("BAND EQ DOMAIN",routing);
+        juce::PopupMenu qMenu;
+        constexpr std::array<double,5> qChoices{0.5,1.0,1.5,2.0,4.0};
+        const double q=pval(processor_.apvts,PRISMVSTAudioProcessor::rootsRootControlId(root,"band_q"));
+        for(int i=0;i<(int)qChoices.size();++i)
+            qMenu.addItem(20+i,juce::String(qChoices[(size_t)i],2)+"x",true,std::abs(q-qChoices[(size_t)i])<0.005);
+        menu.addSubMenu("BAND Q  "+juce::String(q,2)+"x",qMenu);
         menu.addSeparator();
         using scalpel::bands::Anchor;
         const bool leftLinked=model.link(root,Anchor::left).band>=0;
@@ -1290,6 +1298,16 @@ void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
             if(safe==nullptr||id<=0)return;
             auto& graph=*safe;
             auto layout=graph.loadBandModel();
+            if(id>=20 && id<=24){
+                if(!layout.bands[(size_t)root].present)return;
+                constexpr std::array<float,5> qChoices{0.5f,1.f,1.5f,2.f,4.f};
+                if(auto* parameter=graph.processor_.apvts.getParameter(PRISMVSTAudioProcessor::rootsRootControlId(root,"band_q"))){
+                    parameter->beginChangeGesture();
+                    parameter->setValueNotifyingHost(parameter->convertTo0to1(qChoices[(size_t)(id-20)]));
+                    parameter->endChangeGesture();
+                }
+                graph.repaint();return;
+            }
             if(id>=10 && id<=12){
                 if(!layout.bands[(size_t)root].present || !changeDomain(layout,id-10))return;
                 const auto parameterId=PRISMVSTAudioProcessor::rootsRootControlId(root,"domain");
