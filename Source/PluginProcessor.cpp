@@ -33,7 +33,11 @@ bool finiteParameterState(const juce::XmlElement& xml,
                           const juce::AudioProcessorValueTreeState& parameters)
 {
     for(auto* child=xml.getFirstChildElement();child!=nullptr;child=child->getNextElement()) {
-        if(parameters.getParameter(child->getStringAttribute("id"))==nullptr)continue;
+        const auto id=child->getStringAttribute("id");
+        bool transitionalMute=false;
+        for(int band=0;band<PRISMVSTAudioProcessor::numSections;++band)
+            transitionalMute|=id==PRISMVSTAudioProcessor::rootsRootControlId(band,"mute");
+        if(parameters.getParameter(id)==nullptr&&!transitionalMute)continue;
         const auto text=child->getStringAttribute("value").trim();
         const auto* begin=text.toRawUTF8();
         const auto* end=begin+text.getNumBytesAsUTF8();
@@ -62,6 +66,11 @@ juce::String PRISMVSTAudioProcessor::sectionId(int section, const juce::String& 
 juce::String PRISMVSTAudioProcessor::rootsRootControlId(int root,const juce::String& suffix)
 {
     return "roots_root" + juce::String(root + 1) + "_" + suffix;
+}
+
+juce::String PRISMVSTAudioProcessor::bandMuteId(int band)
+{
+    return "band" + juce::String(band + 1) + "_mute";
 }
 
 juce::String PRISMVSTAudioProcessor::rootsRootGainId(int root)
@@ -278,7 +287,7 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
         dynamicsModeParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"dynamics_mode"));
         dynamicsOffsetParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"comp_offset"));
         dynamicsRatioParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"comp_ratio"));
-        rootMuteParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"mute"));
+        bandMuteParameters[(size_t)root]=apvts.getRawParameterValue(bandMuteId(root));
         for(int slot=0;slot<4;++slot)
             carveGainParameters[(size_t)(root*4+slot)]=apvts.getRawParameterValue(carveId(root,slot,"gain_db"));
     }
@@ -857,7 +866,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     // Append only: retain every historical host parameter ID and index.
     for(int root=0;root<numSections;++root)
         p.push_back(std::make_unique<juce::AudioParameterBool>(
-            juce::ParameterID{rootsRootControlId(root,"mute"),1},
+            juce::ParameterID{bandMuteId(root),1},
             "BAND "+juce::String(root+1)+" Mute",false));
     return { p.begin(), p.end() };
 }
@@ -1392,7 +1401,7 @@ void PRISMVSTAudioProcessor::processRootsEngine(juce::AudioBuffer<float>& buffer
         c.q=nodeParameters[(size_t)i][1]->load();
         c.present=band.present;
         c.enabled=rootParameters[(size_t)root].values[2]->load()>=0.5f;
-        c.muted=rootMuteParameters[(size_t)root]->load()>=0.5f;
+        c.muted=bandMuteParameters[(size_t)root]->load()>=0.5f;
         c.solo=false; // only root-level SOLO is authoritative
         c.domain=static_cast<Domain>(band.domain);
         c.space=50.0; // deprecated invisible ROOT SPACE neutralized
@@ -1603,7 +1612,15 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
                 // Old BAND OFF meant spectral mute. Preserve that sound on
                 // recall, while new saves explicitly store independent MUTE.
                 const auto* oldOn=xml->getChildByAttribute("id",rootsRootControlId(root,"on"));
-                addDefault(rootsRootControlId(root,"mute"),oldOn&&oldOn->getDoubleAttribute("value")<0.5?1.0:0.0);
+                // The unpublished WP-02 prototype used a legacy ROOTS ID.
+                // Accept it only when reading saved state; never register it.
+                const auto muteId=bandMuteId(root);
+                if(auto* oldMute=xml->getChildByAttribute("id",rootsRootControlId(root,"mute"))){
+                    if(xml->getChildByAttribute("id",muteId)==nullptr)
+                        oldMute->setAttribute("id",muteId);
+                    else xml->removeChildElement(oldMute,true);
+                }
+                addDefault(muteId,oldOn&&oldOn->getDoubleAttribute("value")<0.5?1.0:0.0);
                 for(int slot=0;slot<4;++slot)addDefault(carveId(root,slot,"gain_db"));
             }
             addDefault("master_output_domain");

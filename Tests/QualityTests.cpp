@@ -424,7 +424,9 @@ bool runQualityTests(){
                 const bool expected=juce::String(state)=="ON";
                 if((fresh->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(root,"on"))->load()>=.5f)!=expected)return false;
             }
-            const auto muteId=PRISMVSTAudioProcessor::rootsRootControlId(root,"mute");
+            const auto muteId=PRISMVSTAudioProcessor::bandMuteId(root);
+            if(muteId!="band"+juce::String(root+1)+"_mute"||!fresh->apvts.getParameter(muteId)
+               ||fresh->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootControlId(root,"mute")))return false;
             const auto onId=PRISMVSTAudioProcessor::rootsRootControlId(root,"on");
             juce::TextButton* mute=nullptr;
             for(auto* c:ui->getChildren())if(auto* b=dynamic_cast<juce::TextButton*>(c);b&&b->isVisible()&&b->getButtonText()=="MUTE")mute=b;
@@ -784,10 +786,24 @@ bool runQualityTests(){
         return false;
     if(oldRecall->apvts.getRawParameterValue("surgery_bypass")->load()>0.5f)return false;
     if(oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"comp_ratio"))->load()!=0.f)return false;
-    if(oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"mute"))->load()<.5f||oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"on"))->load()>=.5f)return false;
+    if(oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandMuteId(0))->load()<.5f||oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"on"))->load()>=.5f)return false;
     // A newly saved OFF without MUTE must not be migrated into a mute.
-    set(*oldRecall,PRISMVSTAudioProcessor::rootsRootControlId(0,"mute"),0);
-    if(!oldRecall->savePreset(legacy)||!oldRecall->loadPreset(legacy)||oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"mute"))->load()>=.5f)return false;
+    set(*oldRecall,PRISMVSTAudioProcessor::bandMuteId(0),0);
+    if(!oldRecall->savePreset(legacy)||!oldRecall->loadPreset(legacy)||oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandMuteId(0))->load()>=.5f)return false;
+    // Transitional WP-02 state must recall the canonical BAND ID, without
+    // exposing a second host parameter or reinterpreting explicit OFF.
+    auto transitional=oldRecall->apvts.copyState().createXml();
+    const auto canonical=PRISMVSTAudioProcessor::bandMuteId(0);
+    auto* formerMute=transitional->getChildByAttribute("id",canonical);
+    if(!formerMute)return false;
+    formerMute->setAttribute("id",PRISMVSTAudioProcessor::rootsRootControlId(0,"mute"));
+    formerMute->setAttribute("value",0.f);
+    set(*oldRecall,canonical,1);
+    if(!transitional->writeTo(legacy)||!oldRecall->loadPreset(legacy)||oldRecall->apvts.getRawParameterValue(canonical)->load()>=.5f)return false;
+    formerMute->setAttribute("value",1.f);
+    if(!transitional->writeTo(legacy)||!oldRecall->loadPreset(legacy)||oldRecall->apvts.getRawParameterValue(canonical)->load()<.5f)return false;
+    formerMute->setAttribute("value","NaN");
+    if(!transitional->writeTo(bad)||oldRecall->loadPreset(bad))return false;
     auto poisoned=p->apvts.copyState().createXml();
     poisoned->getChildByAttribute("id",gain)->setAttribute("value","NaN");
     if(!poisoned->writeTo(bad)||p->loadPreset(bad))return false;

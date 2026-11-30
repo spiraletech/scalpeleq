@@ -100,6 +100,7 @@ public:
     static juce::String rootsRootSoloId(int root);
     static juce::String rootsRootGainId(int root);
     static juce::String rootsRootControlId(int root, const juce::String& suffix);
+    static juce::String bandMuteId(int band);
     prism::roots::v2::Meter getRootsMeter() const noexcept {
         return { rootMeters[0].load(), rootMeters[1].load(), rootMeters[2].load(),
                  rootMeters[3].load(), rootMeters[4].load() };
@@ -193,7 +194,7 @@ private:
     std::array<std::array<std::atomic<float>*, 2>, 14> nodeParameters {};
     std::array<std::atomic<float>*,28> carveGainParameters {};
     std::array<std::atomic<float>*,numSections> dynamicsModeParameters {}, dynamicsOffsetParameters {}, dynamicsRatioParameters {};
-    std::array<std::atomic<float>*,numSections> rootMuteParameters {};
+    std::array<std::atomic<float>*,numSections> bandMuteParameters {};
     std::array<std::array<std::atomic<float>*, 7>, 28> carveParameters {};
     std::atomic<float>* engineMode = nullptr;
     std::atomic<float>* bypassValue = nullptr;

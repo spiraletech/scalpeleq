@@ -688,7 +688,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         return PRISMVSTAudioProcessor::rootsRootControlId(selectedRoot,id);
     };
     const bool bandEnabled=selectedPresent&&pval(processor_.apvts,rid("on"))>=.5f;
-    const bool bandMuted=selectedPresent&&pval(processor_.apvts,rid("mute"))>=.5f;
+    const bool bandMuted=selectedPresent&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(selectedRoot))>=.5f;
     const double gain=pval(processor_.apvts,PRISMVSTAudioProcessor::rootsRootGainId(selectedRoot));
     const bool showResponse=mode_!=3&&selectedPresent;
     const auto responseY=[r](float db){return scalpel::dbaxis::responseY(db,r.getY(),r.getHeight());};
@@ -1424,7 +1424,7 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     mute_.setClickingTogglesState(false);
     mute_.setTooltip("Mute the selected frequency territory in its assigned domain, independently of ON/OFF.");
     mute_.onClick=[this]{
-        const auto id=PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"mute");
+        const auto id=PRISMVSTAudioProcessor::bandMuteId(node_/2);
         if(auto* parameter=processor_.apvts.getParameter(id)){
             parameter->beginChangeGesture();
             parameter->setValueNotifyingHost(pval(processor_.apvts,id)>=.5f?0.f:1.f);
@@ -1657,7 +1657,7 @@ void RootsEditor::bindNode(int n){
     phaseA_=std::make_unique<ButtonA>(processor_.apvts,rid("phase"),phase_);
     limitA_=std::make_unique<ButtonA>(processor_.apvts,rid("limit_on"),limit_);
     monoA_=std::make_unique<ButtonA>(processor_.apvts,rid("mono"),mono_);
-    mute_.setToggleState(pval(processor_.apvts,rid("mute"))>=.5f,juce::dontSendNotification);
+    mute_.setToggleState(pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(node_/2))>=.5f,juce::dontSendNotification);
     // ON/OFF issue explicit parameter commands; a ButtonAttachment would
     // also write its toggle state on click and race that command.
     soloA_=std::make_unique<ButtonA>(processor_.apvts,
@@ -1868,7 +1868,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
     on_.setToggleState(bandOn,juce::dontSendNotification);
     off_.setToggleState(!bandOn,juce::dontSendNotification);
     mute_.setToggleState(pval(processor_.apvts,
-        PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"mute"))>=.5f,juce::dontSendNotification);
+        PRISMVSTAudioProcessor::bandMuteId(node_/2))>=.5f,juce::dontSendNotification);
     const bool carveOn=pval(processor_.apvts,
         PRISMVSTAudioProcessor::carveId(node_/2,carveSlot_,"on"))>=.5f;
     carveOn_.setToggleState(carveOn,juce::dontSendNotification);
