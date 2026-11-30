@@ -449,6 +449,9 @@ private:
         }
         const double tapM=c.domain==Domain::side?0.0:correctedMid;
         const double tapS=c.domain==Domain::mid?0.0:correctedSide;
+        // Track each domain's compressor gain for multiplicative LIMIT composition.
+        // The optical detector intentionally retains its existing pre-compressor tap.
+        double compressorMidGain=1.0,compressorSideGain=1.0;
         if(node.profile==Compressor::dynamics176E||node.profile==Compressor::dynamicsCE1B){
             const bool dense=node.profile==Compressor::dynamicsCE1B;
             const double level=c.domain==Domain::mid?std::abs(tapM):
@@ -469,6 +472,7 @@ private:
             node.g2=follow(node.g2,target.reductionDb,node.attack,release);
             node.g1=follow(node.g1,target.liftDb,gainSmoothingAlpha_,gainSmoothingAlpha_);
             const double delta=node.compMix*(std::pow(10.0,(node.g1-node.g2)/20.0)-1.0);
+            compressorMidGain=compressorSideGain=1.0+delta;
             m+=delta*tapM;s+=delta*tapS;
             greatestGr=std::max(greatestGr,node.g2*node.compMix*node.enableMix*node.presenceMix);
         }else{
@@ -491,6 +495,8 @@ private:
             greatestGr=std::max(greatestGr,-20.0*std::log10(
                 std::max(1e-9,std::min(mg,sg)))*node.compMix*
                 node.enableMix*node.presenceMix);
+            compressorMidGain=1.0+node.compMix*(mg-1.0);
+            compressorSideGain=1.0+node.compMix*(sg-1.0);
             m+=node.compMix*tapM*(mg-1.0);
             s+=node.compMix*tapS*(sg-1.0);
             }
@@ -509,8 +515,10 @@ private:
             const double over=std::max(0.0,signalDb-threshold);
             const double reductionDb=amount*0.70*over; // soft ~3.3:1 slope
             const double gain=std::pow(10.0,-reductionDb/20.0);
-            m+=(gain-1.0)*tapM;
-            s+=(gain-1.0)*tapS;
+            // Apply leveling to the compressor-scaled contribution, not a
+            // second independent subtraction from the uncompressed tap.
+            m+=(gain-1.0)*compressorMidGain*tapM;
+            s+=(gain-1.0)*compressorSideGain*tapS;
             greatestGr=std::max(greatestGr,reductionDb*node.enableMix*
                                              node.presenceMix);
         }

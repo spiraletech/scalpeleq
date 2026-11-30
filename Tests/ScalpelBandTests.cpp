@@ -316,6 +316,52 @@ int main(){
         const auto routedWet=phaseAlignment(true,1.1,domain);
         if(routedDry.error!=routedWet.error||routedDry.rms!=routedWet.rms)return 84;
     }
+    // WP05: compressor and optical LEVEL gains multiply, using unchanged
+    // independent detector inputs. In a single-band audition the four renders
+    // obey wetBoth*dry == wetComp*wetLimit after the audition transition.
+    for(const auto profile:{Compressor::dynamics176E,Compressor::dynamicsCE1B})
+    for(const auto domain:{prism::roots::v2::Domain::stereo,
+                           prism::roots::v2::Domain::mid,
+                           prism::roots::v2::Domain::side})
+    for(const double depth:{0.35,1.0}){
+        using namespace prism::roots::v2;
+        constexpr int sampleRate=48000,frames=96000;
+        const double frequency=std::sqrt(500.0*2000.0);
+        auto render=[&](bool comp,bool limit){
+            Engine engine(sampleRate);
+            auto low=engine.get(8),high=engine.get(9);
+            low.hz=500;high.hz=2000;
+            low.domain=high.domain=domain;
+            low.comp=comp?profile:Compressor::off;
+            low.compOffsetDb=-9.0;low.compRatio=20.0;
+            low.limit=limit?depth:0.0;
+            engine.config(8,low);engine.config(9,high);
+            engine.setSoloRoot(4);
+            std::vector<float> l(frames),r(frames);
+            for(int i=0;i<frames;++i){
+                const float v=(float)(0.95*std::sin(2*std::numbers::pi*frequency*i/sampleRate));
+                l[(size_t)i]=v;r[(size_t)i]=domain==Domain::side?-v:v;
+            }
+            engine.process(l.data(),r.data(),frames);
+            return l;
+        };
+        const auto dry=render(false,false),comp=render(true,false);
+        const auto limit=render(false,true),both=render(true,true);
+        double peakError=0.0,peakDry=0.0;
+        for(int i=frames/2;i<frames;++i){
+            const auto j=(size_t)i;
+            if(!std::isfinite(both[j]))return 88;
+            peakDry=std::max(peakDry,std::abs((double)dry[j]));
+            peakError=std::max(peakError,std::abs((double)both[j]*dry[j]-(double)comp[j]*limit[j]));
+            if(std::abs(dry[j])>0.01&&both[j]*dry[j]<0.0f)return 88;
+        }
+        if(peakDry<0.1||peakError>2.e-6){
+            std::cerr<<"WP05 gain composition failed: "<<(int)profile<<' '
+                     <<(int)domain<<' '<<depth<<' '<<peakError<<'\n';
+            return 88;
+        }
+    }
+    std::cout<<"WP05 12 combined dynamics cases: positive gain and multiplicative identity passed\n";
     // Optical amount applies measurable reduction without brickwall claims.
     const auto loudDry=run(false,0,false,.95);
     const auto loudOpto=run(false,1,false,.95);
