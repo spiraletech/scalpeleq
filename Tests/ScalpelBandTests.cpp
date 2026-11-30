@@ -65,12 +65,14 @@ Result run(bool phase,double limit,bool opposing,double amplitude){
     }
     return {std::sqrt(rms/count),engine.meter().rootPeakDb[3]};
 }
-double bandRms(double hz,bool bandEnabled,bool mono=false,bool antiPhase=false){
+double bandRms(double hz,bool bandEnabled,bool mono=false,bool antiPhase=false,bool muted=false,double gain=0){
     constexpr int sr=48000,count=48000;
     using namespace prism::roots::v2;
     Engine engine(sr);
     auto lo=engine.get(6),hi=engine.get(7);
     lo.hz=250;hi.hz=500;lo.enabled=bandEnabled;hi.enabled=bandEnabled;
+    lo.muted=hi.muted=muted;
+    engine.setRootGain(3,gain);
     engine.config(6,lo);engine.config(7,hi);
     engine.setRootMono(3,mono);
     std::vector<float> l(count),r(count);
@@ -323,13 +325,21 @@ int main(){
     // Off is fully neutral to band processing where defaults are all zero.
     const auto neutral=run(false,0,false,.95);
     assert(neutral.energy==loudDry.energy);
-    // BAND OFF is a true deep spectral mute, not an old neutral bypass.
+    // BAND OFF is neutral, independent MUTE retains the spectral-removal gate.
     const auto inside=bandRms(350,true);
-    const auto muted=bandRms(350,false);
-    const auto outside=bandRms(8000,false);
+    const auto off=bandRms(350,false);
+    const auto muted=bandRms(350,true,false,false,true);
+    const auto offMuted=bandRms(350,false,false,false,true);
+    const auto outside=bandRms(8000,true,false,false,true);
     const auto outsideReference=bandRms(8000,true);
-    assert(muted<inside*.35);
-    assert(outside>outsideReference*.65);
+    const auto offGain=bandRms(350,false,false,false,false,12);
+    const auto onGain=bandRms(350,true,false,false,false,12);
+    if(std::abs(off-inside)>1.e-6||std::abs(offGain-inside)>1.e-6
+       ||muted>=inside*.35||offMuted>=inside*.35||outside<=outsideReference*.65
+       ||onGain<=inside*1.2||std::abs(bandRms(350,false,true,true)-bandRms(350,true,false,true))>1.e-6){
+        std::cerr<<"WP02 OFF/MUTE invariant failed: "<<inside<<" "<<off<<" "<<muted<<" "<<offMuted<<" "<<offGain<<" "<<onGain<<"\n";return 84;
+    }
+    std::cout<<"WP02 OFF neutral, MUTE independent, gain and MONO bypass PASS\n";
     // MONO works on the selected band's anti-phase SIDE signal.
     const auto stereoSide=bandRms(350,true,false,true);
     const auto monoSide=bandRms(350,true,true,true);
@@ -347,5 +357,5 @@ int main(){
     assert(soloMid.first>.01&&soloMid.second<1.0e-4);
     assert(soloSide.second>.01&&soloSide.first<1.0e-4);
     assert(soloMonoResidual()<1e-6);
-    std::cout<<"Scalpel bands: OFF spectral mute, MONO selected-side reduction, MID/SIDE EQ DOMAIN routing and SOLO audition, PHASE CORRECTION, LIMIT optical leveling PASS\n";
+    std::cout<<"Scalpel bands: OFF neutral bypass, independent MUTE, MONO selected-side reduction, MID/SIDE EQ DOMAIN routing and SOLO audition, PHASE CORRECTION, LIMIT optical leveling PASS\n";
 }

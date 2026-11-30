@@ -22,6 +22,8 @@ inline constexpr float carouselWidth=242.f/referenceScale,carouselHeight=48.f/re
     carouselY=powerOnY-17.f/referenceScale;
 inline juce::Rectangle<int> dial(int x){return {x-dialWidth/2,dialTop,dialWidth,dialHeight};}
 inline juce::Rectangle<float> power(bool off){return {135-powerWidth*.5f,(off?powerOffY:powerOnY)-powerHeight*.5f,powerWidth,powerHeight};}
+// WP-02: one compact independent control in the unused space above ON.
+inline juce::Rectangle<float> mute(){return {135-powerWidth*.5f,542.f,powerWidth,32.f};}
 inline juce::Rectangle<float> function(int i){return {(i%2?1166.f:991.f)-functionWidth*.5f,(i/2?functionBottomY:functionTopY)-functionHeight*.5f,functionWidth,functionHeight};}
 inline juce::Rectangle<float> carousel(bool ratio){return {carouselX-carouselWidth*.5f,carouselY+(ratio?carouselGap:0)-carouselHeight*.5f,carouselWidth,carouselHeight};}
 }
@@ -116,7 +118,7 @@ inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
     auto r=b.getLocalBounds().toFloat().reduced(.8f);const auto t=b.getButtonText();
     const bool analyze=t=="HEAT MAP"||t=="FREEZE"||t=="RESUME";
     const bool function=t=="MONO"||t=="SOLO"||t.startsWith("PHASE")||t=="LIMIT"||t=="C1"||t=="C2"||t=="C3"||t=="C4";
-    const bool power=t=="ON"||t=="OFF",graphPower=t=="GRAPH POWER",nav=navigation(t),master=b.getComponentID().startsWith("master-output-");
+    const bool power=t=="ON"||t=="OFF"||t=="MUTE",graphPower=t=="GRAPH POWER",nav=navigation(t),master=b.getComponentID().startsWith("master-output-");
     const bool active=b.getToggleState()||down;const bool enabled=b.isEnabled();
     if(nav){
         juce::Path p;const float cut=6;p.startNewSubPath(r.getX()+cut,r.getY());p.lineTo(r.getRight(),r.getY());p.lineTo(r.getRight(),r.getBottom()-cut);p.lineTo(r.getRight()-cut,r.getBottom());p.lineTo(r.getX(),r.getBottom());p.lineTo(r.getX(),r.getY()+cut);p.closeSubPath();

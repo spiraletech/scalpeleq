@@ -61,8 +61,10 @@ inline bool verifyScalpelDimensions(){
             if(auto* b=dynamic_cast<juce::Button*>(c);b&&b->getY()>=538){
                 const auto t=b->getButtonText();const bool power=t=="ON"||t=="OFF"||t=="HEAT MAP"||t=="FREEZE"||t=="RESUME";
                 const auto r=measure(mode,*b,t,b->getLocalBounds().toFloat(),"button-hit/body");
-                if(std::abs(r.getWidth()-(power?143.f:154.f))>.002f||std::abs(r.getHeight()-(power?46.f:47.f))>.002f)return fail(__LINE__);
-                if(power){
+                if(t=="MUTE"){
+                    if(juce::String(mode)!="BAND MODE"||std::abs(r.getWidth()-143.f)>.002f||std::abs(r.getHeight()-32.f)>.002f||std::abs(r.getCentreX()-135.f)>.002f||std::abs(r.getCentreY()-558.f)>.002f)return fail(__LINE__);
+                }else if(std::abs(r.getWidth()-(power?143.f:154.f))>.002f||std::abs(r.getHeight()-(power?46.f:47.f))>.002f)return fail(__LINE__);
+                if(t=="MUTE"){}else if(power){
                     const bool bottom=t=="OFF"||t=="FREEZE"||t=="RESUME";
                     if(std::abs(r.getCentreX()-135.f)>.002f||std::abs(r.getCentreY()-(bottom?676.142857f:610.142857f))>.002f)return fail(__LINE__);
                 }else{

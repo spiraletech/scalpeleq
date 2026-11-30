@@ -278,6 +278,7 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
         dynamicsModeParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"dynamics_mode"));
         dynamicsOffsetParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"comp_offset"));
         dynamicsRatioParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"comp_ratio"));
+        rootMuteParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"mute"));
         for(int slot=0;slot<4;++slot)
             carveGainParameters[(size_t)(root*4+slot)]=apvts.getRawParameterValue(carveId(root,slot,"gain_db"));
     }
@@ -853,6 +854,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
             juce::ParameterID{rootsRootControlId(root,"comp_ratio"),1},
             "BAND "+juce::String(root+1)+" Compressor Ratio",
             juce::StringArray{"AUTO","2:1","3:1","4:1","6:1","8:1","12:1","20:1"},0));
+    // Append only: retain every historical host parameter ID and index.
+    for(int root=0;root<numSections;++root)
+        p.push_back(std::make_unique<juce::AudioParameterBool>(
+            juce::ParameterID{rootsRootControlId(root,"mute"),1},
+            "BAND "+juce::String(root+1)+" Mute",false));
     return { p.begin(), p.end() };
 }
 
@@ -1386,6 +1392,7 @@ void PRISMVSTAudioProcessor::processRootsEngine(juce::AudioBuffer<float>& buffer
         c.q=nodeParameters[(size_t)i][1]->load();
         c.present=band.present;
         c.enabled=rootParameters[(size_t)root].values[2]->load()>=0.5f;
+        c.muted=rootMuteParameters[(size_t)root]->load()>=0.5f;
         c.solo=false; // only root-level SOLO is authoritative
         c.domain=static_cast<Domain>(band.domain);
         c.space=50.0; // deprecated invisible ROOT SPACE neutralized
@@ -1593,6 +1600,10 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
                 addDefault(rootsRootControlId(root,"dynamics_mode"),1.0);
                 addDefault(rootsRootControlId(root,"comp_offset"));
                 addDefault(rootsRootControlId(root,"comp_ratio"));
+                // Old BAND OFF meant spectral mute. Preserve that sound on
+                // recall, while new saves explicitly store independent MUTE.
+                const auto* oldOn=xml->getChildByAttribute("id",rootsRootControlId(root,"on"));
+                addDefault(rootsRootControlId(root,"mute"),oldOn&&oldOn->getDoubleAttribute("value")<0.5?1.0:0.0);
                 for(int slot=0;slot<4;++slot)addDefault(carveId(root,slot,"gain_db"));
             }
             addDefault("master_output_domain");

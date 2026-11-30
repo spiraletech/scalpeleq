@@ -5,7 +5,7 @@ int main(){
     int failures=0;
     for(int sr:{44100,48000,96000,192000})for(auto domain:{Domain::mid,Domain::side}){
         Engine engine(sr);auto a=engine.get(0),b=engine.get(1);
-        a.hz=250;b.hz=500;a.enabled=b.enabled=false;a.domain=b.domain=domain;
+        a.hz=250;b.hz=500;a.muted=b.muted=true;a.domain=b.domain=domain;
         engine.config(0,a);engine.config(1,b);
         double error=0,removed=0,reference=0;
         for(int block=0;block<sr/64*2;++block){

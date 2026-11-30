@@ -688,6 +688,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         return PRISMVSTAudioProcessor::rootsRootControlId(selectedRoot,id);
     };
     const bool bandEnabled=selectedPresent&&pval(processor_.apvts,rid("on"))>=.5f;
+    const bool bandMuted=selectedPresent&&pval(processor_.apvts,rid("mute"))>=.5f;
     const double gain=pval(processor_.apvts,PRISMVSTAudioProcessor::rootsRootGainId(selectedRoot));
     const bool showResponse=mode_!=3&&selectedPresent;
     const auto responseY=[r](float db){return scalpel::dbaxis::responseY(db,r.getY(),r.getHeight());};
@@ -701,6 +702,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             overlayKey[(size_t)i++]=pval(processor_.apvts,PRISMVSTAudioProcessor::carveId(selectedRoot,slot,id));
         overlayKey[(size_t)i]=processor_.getCarveGainDb(selectedRoot,slot);
     }
+    overlayKey[28]=(double)bandMuted;
     if(showResponse&&(!responseOverlayValid_||responseOverlayKey_!=overlayKey)){
         const int width=juce::jmax(1,juce::roundToInt(getWidth()*overlayScale));
         const int height=juce::jmax(1,juce::roundToInt(getHeight()*overlayScale));
@@ -720,7 +722,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         const scalpel::bands::GainResponse bell(scalpel::bands::GainBand::fromEdges(sr,lowHz,highHz),
                                                bandEnabled?gain:0.0);
         scalpel::experimental::BandStop mute;
-        const bool muted=!bandEnabled&&mute.configure(sr,lowHz,highHz);
+        const bool muted=bandMuted&&mute.configure(sr,lowHz,highHz);
         std::array<std::optional<surgery::PreparedCarveResponse>,4> carves;
         std::array<double,4> weights{};
         for(int slot=0;slot<4;++slot){
@@ -751,7 +753,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             }
             if(muted){
                 const double hz=20.0*std::pow(1000.0,(double)i/2048.0);
-                response=mute.response(sr,hz);
+                response*=mute.response(sr,hz);
             }
             const float db=magnitudeDb(response);
             responseDb_[i]=db;
@@ -1417,6 +1419,21 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     off_.setClickingTogglesState(false);
     off_.setTriggeredOnMouseDown(true);
     off_.onClick=[this]{setSelectedEnabled(false,false);};
+    on_.setTooltip("Enable selected BAND processing; MUTE stays independent.");
+    off_.setTooltip("Bypass selected BAND effects without muting its audio.");
+    mute_.setClickingTogglesState(false);
+    mute_.setTooltip("Mute the selected frequency territory in its assigned domain, independently of ON/OFF.");
+    mute_.onClick=[this]{
+        const auto id=PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"mute");
+        if(auto* parameter=processor_.apvts.getParameter(id)){
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost(pval(processor_.apvts,id)>=.5f?0.f:1.f);
+            parameter->endChangeGesture();
+        }
+        mute_.setToggleState(pval(processor_.apvts,id)>=.5f,juce::dontSendNotification);
+        graph_.repaint();
+    };
+    addAndMakeVisible(mute_);
     static constexpr const char* labels[]{"BAND MODE","CARVE","ANALYZE"};
     for(int i=0;i<3;++i){
         auto& b=modeButtons_[(size_t)i];
@@ -1640,6 +1657,7 @@ void RootsEditor::bindNode(int n){
     phaseA_=std::make_unique<ButtonA>(processor_.apvts,rid("phase"),phase_);
     limitA_=std::make_unique<ButtonA>(processor_.apvts,rid("limit_on"),limit_);
     monoA_=std::make_unique<ButtonA>(processor_.apvts,rid("mono"),mono_);
+    mute_.setToggleState(pval(processor_.apvts,rid("mute"))>=.5f,juce::dontSendNotification);
     // ON/OFF issue explicit parameter commands; a ButtonAttachment would
     // also write its toggle state on click and race that command.
     soloA_=std::make_unique<ButtonA>(processor_.apvts,
@@ -1731,6 +1749,7 @@ void RootsEditor::setMode(int next){
     limit_.setVisible(mode_==0);
     on_.setVisible(mode_==0);
     off_.setVisible(mode_==0);
+    mute_.setVisible(mode_==0);
     solo_.setVisible(mode_==0);
     mono_.setVisible(mode_==0);
     const bool analyze=mode_==3;
@@ -1848,6 +1867,8 @@ thresholdLabel_.setText("COMP THRESHOLD",
         PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"on"))>=.5f;
     on_.setToggleState(bandOn,juce::dontSendNotification);
     off_.setToggleState(!bandOn,juce::dontSendNotification);
+    mute_.setToggleState(pval(processor_.apvts,
+        PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"mute"))>=.5f,juce::dontSendNotification);
     const bool carveOn=pval(processor_.apvts,
         PRISMVSTAudioProcessor::carveId(node_/2,carveSlot_,"on"))>=.5f;
     carveOn_.setToggleState(carveOn,juce::dontSendNotification);
@@ -1945,6 +1966,7 @@ void RootsEditor::layoutRack(){
         c.setTransform(juce::AffineTransform::translation(r.getX()-bounds.getX(),r.getY()-bounds.getY()).followedBy(l.transform()));
     };
     place(on_,controls::power(false));place(off_,controls::power(true));
+    place(mute_,controls::mute());
     place(carveOn_,controls::power(false));place(carveOff_,controls::power(true));
     const auto labelAt=[](juce::Label& label,float x,float baseline,float width,float size){
         const auto r=juce::Rectangle<float>(x-width*.5f,baseline-20.f,width,26).toNearestInt();

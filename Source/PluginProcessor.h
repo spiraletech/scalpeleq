@@ -186,13 +186,14 @@ private:
         // Legacy indices 0..11 are frozen for recall; the new COLOR DYNAMIC,
         // PHASE, and optical LIMIT controls append without reordering them.
         // Presence is appended at index 16. BAND OFF remains index 2 and
-        // continues to mean spectral removal; deletion never reuses it.
+        // bypasses local effects; independent MUTE owns spectral removal.
         std::array<std::atomic<float>*, 17> values {};
     };
     std::array<RootParameters, numSections> rootParameters;
     std::array<std::array<std::atomic<float>*, 2>, 14> nodeParameters {};
     std::array<std::atomic<float>*,28> carveGainParameters {};
     std::array<std::atomic<float>*,numSections> dynamicsModeParameters {}, dynamicsOffsetParameters {}, dynamicsRatioParameters {};
+    std::array<std::atomic<float>*,numSections> rootMuteParameters {};
     std::array<std::array<std::atomic<float>*, 7>, 28> carveParameters {};
     std::atomic<float>* engineMode = nullptr;
     std::atomic<float>* bypassValue = nullptr;

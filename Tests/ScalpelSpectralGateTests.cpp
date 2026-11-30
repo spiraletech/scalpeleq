@@ -10,7 +10,7 @@ struct Measurement { double mid,side,peak; };
 Measurement tone(int sr,double low,double high,double hz,Domain domain,bool enabled) {
     Engine engine(sr);
     auto a=engine.get(0),b=engine.get(1);
-    a.hz=low;b.hz=high;a.domain=b.domain=domain;a.enabled=b.enabled=enabled;
+    a.hz=low;b.hz=high;a.domain=b.domain=domain;a.muted=b.muted=!enabled;
     engine.config(0,a);engine.config(1,b);
     constexpr int block=256;
     std::array<float,block> l{},r{};

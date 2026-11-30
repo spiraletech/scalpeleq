@@ -424,6 +424,17 @@ bool runQualityTests(){
                 const bool expected=juce::String(state)=="ON";
                 if((fresh->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(root,"on"))->load()>=.5f)!=expected)return false;
             }
+            const auto muteId=PRISMVSTAudioProcessor::rootsRootControlId(root,"mute");
+            const auto onId=PRISMVSTAudioProcessor::rootsRootControlId(root,"on");
+            juce::TextButton* mute=nullptr;
+            for(auto* c:ui->getChildren())if(auto* b=dynamic_cast<juce::TextButton*>(c);b&&b->isVisible()&&b->getButtonText()=="MUTE")mute=b;
+            if(!mute||!mute->onClick||mute->getToggleState())return false;
+            mute->onClick();
+            if(!mute->getToggleState()||fresh->apvts.getRawParameterValue(muteId)->load()<.5f||fresh->apvts.getRawParameterValue(onId)->load()<.5f)return false;
+            if(!clickVisible("OFF")||fresh->apvts.getRawParameterValue(muteId)->load()<.5f)return false;
+            mute->onClick();
+            if(mute->getToggleState()||fresh->apvts.getRawParameterValue(muteId)->load()>=.5f||fresh->apvts.getRawParameterValue(onId)->load()>=.5f)return false;
+            if(!clickVisible("ON"))return false;
             if(!click(*ui,"CARVE"))return false;
             for(int slot=0;slot<4;++slot){
                 if(!click(*ui,"C"+juce::String(slot+1)))return false;
@@ -713,7 +724,8 @@ bool runQualityTests(){
     auto oldState=p->apvts.copyState();
     for(int i=oldState.getNumChildren();--i>=0;){
         const auto id=oldState.getChild(i).getProperty("id").toString();
-        if(id=="surgery_bypass"||id=="surgery_output_db"||id.endsWith("_comp_ratio"))oldState.removeChild(i,nullptr);
+        if(id=="surgery_bypass"||id=="surgery_output_db"||id.endsWith("_comp_ratio")||id.endsWith("_mute"))oldState.removeChild(i,nullptr);
+        else if(id==PRISMVSTAudioProcessor::rootsRootControlId(0,"on"))oldState.getChild(i).setProperty("value",0.f,nullptr);
     }
     auto legacy=juce::File::getCurrentWorkingDirectory().getChildFile("quality-legacy.surgerypreset");
     if(!oldState.createXml()->writeTo(legacy))return false;
@@ -723,6 +735,10 @@ bool runQualityTests(){
         return false;
     if(oldRecall->apvts.getRawParameterValue("surgery_bypass")->load()>0.5f)return false;
     if(oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"comp_ratio"))->load()!=0.f)return false;
+    if(oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"mute"))->load()<.5f||oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"on"))->load()>=.5f)return false;
+    // A newly saved OFF without MUTE must not be migrated into a mute.
+    set(*oldRecall,PRISMVSTAudioProcessor::rootsRootControlId(0,"mute"),0);
+    if(!oldRecall->savePreset(legacy)||!oldRecall->loadPreset(legacy)||oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"mute"))->load()>=.5f)return false;
     auto poisoned=p->apvts.copyState().createXml();
     poisoned->getChildByAttribute("id",gain)->setAttribute("value","NaN");
     if(!poisoned->writeTo(bad)||p->loadPreset(bad))return false;

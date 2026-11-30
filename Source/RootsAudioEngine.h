@@ -29,6 +29,7 @@ struct Config {
     double limit=0.0;
     bool present=true,enabled=true,solo=false;
     double compOffsetDb=0.0,compRatio=0.0;
+    bool muted=false; // independent of processing enable and presence
 };
 struct DynamicsMeter {double detectorDb=-144.0,reductionDb=0.0,liftDb=0.0;};
 struct Meter {
@@ -152,6 +153,7 @@ public:
             node.muteMidActive=node.muteSideActive=false;
             node.presenceMix=node.config.present?1.0:0.0;
             node.enableMix=node.config.enabled?1.0:0.0;
+            node.muteMix=node.config.muted?1.0:0.0;
             node.monoMix=rootMono_[(size_t)(i/2)]?1.0:0.0;
             node.compMix=node.config.comp==Compressor::off?0.0:1.0;
             node.threshold=node.config.thresholdDb;
@@ -289,7 +291,7 @@ public:
                         processedM[(size_t)root];
                     const double auditionSide=domain==Domain::mid?0.0:
                         processedS[(size_t)root];
-                    const double audible=node.presenceMix*node.enableMix;
+                    const double audible=node.presenceMix*(1.0-node.muteMix);
                     return {auditionMid*audible,auditionSide*audible};
                 };
                 const auto next=audition(currentSolo_);
@@ -305,15 +307,15 @@ public:
                 --soloFadeLeft_;
                 if(soloFadeLeft_==0)previousSolo_=-1;
             }
-            // BAND OFF removes its territory only in the assigned channel
-            // domain. MONO uses
+            // MUTE removes its territory only in the assigned channel
+            // domain. BAND OFF bypasses effects, not audio. MONO uses
             // that same independently filtered territory on SIDE only, so
             // its audible width change extends throughout the actual root
             // boundaries, not just the narrower colour/compressor tap.
             // Continuous notch state + 10 ms wet smoothing prevent clicks.
             for(int root=0;root<kTerritories;++root){
                 auto& node=nodes_[(size_t)(root*2)];
-                const double muted=node.presenceMix*(1.0-node.enableMix);
+                const double muted=node.presenceMix*node.muteMix;
                 const double midMuted=node.config.domain==Domain::side?0.0:muted;
                 const double sideMuted=node.config.domain==Domain::mid?0.0:muted;
                 const double monoWet=node.monoMix*node.enableMix*node.presenceMix;
@@ -343,7 +345,8 @@ public:
             // a deep spectral SIDE notch. Crossfade with the same smoothed
             // SOLO and per-root MONO envelopes during live transitions.
             if(solo&&currentSolo_>=0){
-                const double monoSolo=soloWet_*nodes_[(size_t)(currentSolo_*2)].monoMix;
+                const auto& node=nodes_[(size_t)(currentSolo_*2)];
+                const double monoSolo=soloWet_*node.monoMix*node.enableMix;
                 s*=1.0-monoSolo;
             }
             globalMidPower_=correlationAlpha_*globalMidPower_+
@@ -387,7 +390,7 @@ private:
         double optoEnvelope=0.0,phaseMix=0.0,limitAmount=0.0;
         double phaseReal=0.0,phaseImag=0.0,phaseLeftPower=0.0,
                phaseRightPower=0.0,phaseAngle=0.0;
-        double presenceMix=1,enableMix=1,monoMix=0,compMix=0,threshold=0;
+        double presenceMix=1,enableMix=1,muteMix=0,monoMix=0,compMix=0,threshold=0;
         bool muteMidActive=false,muteSideActive=false;
         Compressor profile=Compressor::optical3;
     };
@@ -399,6 +402,7 @@ private:
         const double a=1.0-gainSmoothingAlpha_;
         node.presenceMix+=a*((c.present?1.0:0.0)-node.presenceMix);
         node.enableMix+=a*((c.enabled?1.0:0.0)-node.enableMix);
+        node.muteMix+=a*((c.muted?1.0:0.0)-node.muteMix);
         node.monoMix+=a*((rootMono_[(size_t)root]?1.0:0.0)-node.monoMix);
         node.compMix+=a*((c.comp==Compressor::off?0.0:1.0)-node.compMix);
         node.threshold+=a*(c.thresholdDb-node.threshold);
