@@ -154,7 +154,7 @@ public:
             node.presenceMix=node.config.present?1.0:0.0;
             node.enableMix=node.config.enabled?1.0:0.0;
             node.muteMix=node.config.muted?1.0:0.0;
-            node.monoMix=rootMono_[(size_t)(i/2)]?1.0:0.0;
+            node.monoMix=(rootMono_[(size_t)(i/2)] && node.config.domain!=Domain::mid)?1.0:0.0;
             node.compMix=node.config.comp==Compressor::off?0.0:1.0;
             node.threshold=node.config.thresholdDb;
             node.compOffset=node.config.compOffsetDb;
@@ -391,7 +391,10 @@ private:
         node.presenceMix+=a*((c.present?1.0:0.0)-node.presenceMix);
         node.enableMix+=a*((c.enabled?1.0:0.0)-node.enableMix);
         node.muteMix+=a*((c.muted?1.0:0.0)-node.muteMix);
-        node.monoMix+=a*((rootMono_[(size_t)root]?1.0:0.0)-node.monoMix);
+        // MID is already mono; its MONO flag must never suppress the untouched SIDE.
+        // Keep the stored flag for session recall and smooth the effective routing.
+        const bool monoActive=rootMono_[(size_t)root]&&c.domain!=Domain::mid;
+        node.monoMix+=a*((monoActive?1.0:0.0)-node.monoMix);
         node.compMix+=a*((c.comp==Compressor::off?0.0:1.0)-node.compMix);
         node.threshold+=a*(c.thresholdDb-node.threshold);
         node.compOffset+=a*(std::clamp(c.compOffsetDb,-9.0,9.0)-node.compOffset);

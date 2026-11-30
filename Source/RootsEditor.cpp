@@ -1504,7 +1504,7 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     carveOff_.setClickingTogglesState(false);
     carveOff_.setTriggeredOnMouseDown(true);
     carveOff_.onClick=[this]{setSelectedEnabled(true,false);};
-    mono_.setTooltip("Frequency-selective MONO on the selected BAND only");
+    mono_.setTooltip("Frequency-selective MONO on the selected BAND: Stereo collapses SIDE, Side suppresses SIDE, Mid is already mono.");
     phase_.setTooltip("Analyzes coherent L/R phase at the center of this stereo band and rotates both channels toward alignment. Stereo bands only.");
     limit_.setTooltip("Enable fixed-depth LA-2A-inspired optical leveling for the selected band. The hidden automation amount remains compatible with saved sessions.");
     analyzerDepthLabel_.setText("HEAT MAP",juce::dontSendNotification);

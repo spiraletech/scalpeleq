@@ -76,6 +76,51 @@ int main(){
             prior=hz;
         }
     }
+    // WP04: independent spatial authority, including stored MONO/PHASE flags.
+    // A MID-only band is already mono and must never remove unrelated SIDE.
+    for(auto domain:{Domain::mid,Domain::side,Domain::stereo}){
+        Engine refEngine(sr),effect(sr);
+        widen(refEngine);widen(effect);
+        for(int node=0;node<2;++node){
+            auto base=refEngine.get(node);base.domain=domain;
+            refEngine.config(node,base);effect.config(node,base);
+        }
+        effect.setRootMono(0,true);
+        tone(a,b,900);tone(c,d,900);
+        effect.process(a.data(),b.data(),N);
+        refEngine.process(c.data(),d.data(),N);
+        double maxMid=0.0,maxSide=0.0;
+        for(int i=N/2;i<N;++i){
+            const double dl=(double)a[(size_t)i]-c[(size_t)i];
+            const double dr=(double)b[(size_t)i]-d[(size_t)i];
+            maxMid=std::max(maxMid,std::abs((dl+dr)*0.5));
+            maxSide=std::max(maxSide,std::abs((dl-dr)*0.5));
+        }
+        if(maxMid>1e-7)return 8;
+        if(domain==Domain::mid){
+            if(maxSide>1e-7){
+                std::cerr<<"WP04 MID MONO changed SIDE: "<<maxSide<<'\n';return 8;
+            }
+        }else if(!(rms(a,b,true)<rms(c,d,true)*0.78))return 8;
+    }
+    // PHASE is only authorized for a Stereo domain. On Mid or Side the
+    // stored switch must remain acoustically inert, even for quadrature input.
+    for(auto domain:{Domain::mid,Domain::side}){
+        Engine refEngine(sr),effect(sr);
+        widen(refEngine);widen(effect);
+        for(int node=0;node<2;++node){
+            auto base=refEngine.get(node);base.domain=domain;
+            refEngine.config(node,base);base.phase=true;effect.config(node,base);
+        }
+        for(int i=0;i<N;++i){
+            const double theta=2.0*std::numbers::pi*900*i/sr;
+            a[(size_t)i]=c[(size_t)i]=(float)(0.2*std::sin(theta));
+            b[(size_t)i]=d[(size_t)i]=(float)(0.2*std::cos(theta));
+        }
+        effect.process(a.data(),b.data(),N);refEngine.process(c.data(),d.data(),N);
+        if(a!=c||b!=d)return 9;
+    }
+    std::cout<<"WP04 MID MONO isolation, Stereo/Side MONO and domain-restricted PHASE passed\n";
     std::cout<<"ROOT-local mono, MID/SIDE routing and 28 CARVE defaults passed\n";
     return 0;
 }
