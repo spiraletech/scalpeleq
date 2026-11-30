@@ -101,8 +101,11 @@ public:
         return smooth((x-l+spread)/spread)*smooth((h+spread-x)/spread);
     }
     void beginBlock(int soloRoot=-1) noexcept {
+        beginBandSoloBlock(soloRoot>=0&&soloRoot<kRoots?1u<<soloRoot:0u);
+    }
+    void beginBandSoloBlock(unsigned mask) noexcept {
         for(int root=0;root<kRoots;++root){
-            const bool rootActive=enabled_[(size_t)root]&&(soloRoot<0||root==soloRoot);
+            const bool rootActive=enabled_[(size_t)root]&&(mask==0||(mask&(1u<<root)));
             for(int slot=0;slot<kSlots;++slot){
                 auto& n=nodes_[(size_t)(root*kSlots+slot)];
                 const auto& c=n.config;
@@ -151,8 +154,11 @@ public:
         }
     }
     void process(float* left,float* right,std::size_t samples,int soloRoot=-1) noexcept {
+        processBandSoloMask(left,right,samples,soloRoot>=0&&soloRoot<kRoots?1u<<soloRoot:0u);
+    }
+    void processBandSoloMask(float* left,float* right,std::size_t samples,unsigned mask) noexcept {
         if(!left||!right)return;
-        beginBlock(soloRoot);
+        beginBandSoloBlock(mask);
         for(std::size_t i=0;i<samples;++i){
             double mid=((double)left[i]+right[i])*0.5,side=((double)left[i]-right[i])*0.5;
             for(int root=0;root<kRoots;++root)processRootSample(root,mid,side);

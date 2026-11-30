@@ -310,11 +310,8 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
         soloParameterIds[(size_t)s] = sectionId(s, "solo");
         apvts.addParameterListener(soloParameterIds[(size_t)s], this);
     }
-    for (int i = 0; i < numSections; ++i)
-    {
-        rootsSoloParameterIds[(size_t)i] = rootsRootSoloId(i);
-        apvts.addParameterListener(rootsSoloParameterIds[(size_t)i], this);
-    }
+    for(int band=0;band<numSections;++band)
+        bandSoloParameterIds[(size_t)band]=rootsRootSoloId(band); // stable existing host ID
     for(int node=0;node<14;++node) {
         magneticFrequencyParameterIds[(size_t)node]=rootsNodeId(node,"hz");
         apvts.addParameterListener(magneticFrequencyParameterIds[(size_t)node],this);
@@ -338,8 +335,6 @@ PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
 {
     cancelPendingUpdate();
     for (const auto& id : soloParameterIds)
-        apvts.removeParameterListener(id, this);
-    for (const auto& id : rootsSoloParameterIds)
         apvts.removeParameterListener(id, this);
     for(const auto& id:magneticFrequencyParameterIds)
         apvts.removeParameterListener(id,this);
@@ -365,32 +360,14 @@ int PRISMVSTAudioProcessor::getActiveSoloSection() const noexcept
     return -1;
 }
 
-int PRISMVSTAudioProcessor::getActiveRootsSolo() const noexcept
+unsigned PRISMVSTAudioProcessor::getBandSoloMask() const noexcept
 {
-    const int recent=latestRootsSolo.load();
-    if(recent>=0&&recent<numSections
-       &&rootParameters[(size_t)recent].values[16]->load()>=0.5f
-       &&rootParameters[(size_t)recent].values[11]->load()>=0.5f)
-        return recent;
-    for(int root=0;root<numSections;++root)
-        if(rootParameters[(size_t)root].values[16]->load()>=0.5f
-           &&rootParameters[(size_t)root].values[11]->load()>=0.5f)
-            return root;
-    return -1;
-}
-
-// Selecting a node only moves the existing SOLO if it is already engaged
-// AND the newly selected handle belongs to a different ROOT.
-void PRISMVSTAudioProcessor::transferRootsSoloTo(int node)
-{
-    const int previous=getActiveRootsSolo();
-    if(previous<0||node<0||node>=prism::roots::v2::kNodes)return;
-    const int root=node/2;
-    if(root==previous)return;
-    if(auto* p=apvts.getParameter(rootsSoloParameterIds[(size_t)root]))
-        p->setValueNotifyingHost(p->convertTo0to1(1.0f));
-    latestRootsSolo.store(root);
-    reconcileExclusiveRootsSolo();
+    unsigned mask=0;
+    for(int band=0;band<numSections;++band)
+        if(rootParameters[(size_t)band].values[16]->load()>=0.5f
+           &&rootParameters[(size_t)band].values[11]->load()>=0.5f)
+            mask|=1u<<band;
+    return mask;
 }
 
 void PRISMVSTAudioProcessor::parameterChanged(const juce::String& parameterID, float newValue)
@@ -410,17 +387,6 @@ void PRISMVSTAudioProcessor::parameterChanged(const juce::String& parameterID, f
         triggerAsyncUpdate();
         return;
     }
-    for (int i = 0; i < numSections; ++i)
-    {
-        if (parameterID != rootsSoloParameterIds[(size_t)i])
-            continue;
-        if (newValue >= 0.5f)
-            latestRootsSolo.store(i);
-        else if (latestRootsSolo.load() == i)
-            latestRootsSolo.store(-1);
-        triggerAsyncUpdate();
-        return;
-    }
     for(const auto& id:magneticFrequencyParameterIds)
         if(parameterID==id){triggerAsyncUpdate();return;}
     for(const auto& id:magneticStateParameterIds)
@@ -431,7 +397,6 @@ void PRISMVSTAudioProcessor::handleAsyncUpdate()
 {
     sanitizeMagneticBandState();
     reconcileExclusiveSolo();
-    reconcileExclusiveRootsSolo();
 }
 
 scalpel::bands::Model PRISMVSTAudioProcessor::readMagneticBandModel() const noexcept
@@ -481,7 +446,7 @@ void PRISMVSTAudioProcessor::setMagneticBandModel(const scalpel::bands::Model& m
             assign(magneticFrequencyParameterIds[(size_t)(root*2+1)],(float)band.right);
             assign(magneticStateParameterIds[(size_t)(root*4+1)],(float)band.domain);
         }else{
-            assign(rootsSoloParameterIds[(size_t)root],0.f);
+            assign(bandSoloParameterIds[(size_t)root],0.f);
         }
         assign(magneticStateParameterIds[(size_t)(root*4)],band.present?1.f:0.f);
         for(int anchor=0;anchor<2;++anchor){
@@ -537,20 +502,6 @@ void PRISMVSTAudioProcessor::reconcileExclusiveSolo()
         if (s != active && read(apvts, soloParameterIds[(size_t)s]) >= 0.5f)
             if (auto* p = apvts.getParameter(soloParameterIds[(size_t)s]))
                 p->setValueNotifyingHost(p->convertTo0to1(0.0f));
-}
-
-void PRISMVSTAudioProcessor::reconcileExclusiveRootsSolo()
-{
-    const int active = getActiveRootsSolo();
-    if (active < 0)
-        return;
-    for (int i = 0; i < numSections; ++i)
-    {
-        if (i == active) continue;
-        if (read(apvts, rootsSoloParameterIds[(size_t)i]) >= 0.5f)
-            if (auto* p = apvts.getParameter(rootsSoloParameterIds[(size_t)i]))
-                p->setValueNotifyingHost(p->convertTo0to1(0.0f));
-    }
 }
 
 void PRISMVSTAudioProcessor::releaseResources()
@@ -663,7 +614,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     {
         p.push_back(std::make_unique<juce::AudioParameterBool>(
             juce::ParameterID { rootsRootSoloId(root), 1 },
-            juce::String(sectionName(root)) + " ROOT Solo",false));
+            "BAND "+juce::String(root+1)+" SOLO",false));
         p.push_back(std::make_unique<juce::AudioParameterFloat>(
             juce::ParameterID { rootsRootGainId(root), 1 },
             juce::String(sectionName(root)) + " ROOT Gain",
@@ -1379,13 +1330,14 @@ void PRISMVSTAudioProcessor::processRootsEngine(juce::AudioBuffer<float>& buffer
     // boundaries. Mixing a rejected domain with accepted frequencies can
     // still send two overlapping bands to the same DSP path.
     const auto& layout=realtimeBandModel_;
-    int soloRoot=getActiveRootsSolo();
-    if(soloRoot>=0&&!layout.bands[(size_t)soloRoot].present) soloRoot=-1;
+    unsigned soloMask=getBandSoloMask();
+    for(int band=0;band<numSections;++band)
+        if(!layout.bands[(size_t)band].present)soloMask&=~(1u<<band);
     // Historical global SPACE/MONO parameters remain for session recall,
     // but they are no longer exposed or allowed to alter this audio path.
     rootsEngine.setSpace(50.0);
     rootsEngine.setMono(false);
-    rootsEngine.setSoloRoot(soloRoot);
+    rootsEngine.setBandSoloMask(soloMask);
     for(int root=0;root<numSections;++root){
         rootsEngine.setRootGain(root,rootParameters[(size_t)root].values[0]->load());
         rootsEngine.setRootMono(root,
@@ -1402,7 +1354,7 @@ void PRISMVSTAudioProcessor::processRootsEngine(juce::AudioBuffer<float>& buffer
         c.present=band.present;
         c.enabled=rootParameters[(size_t)root].values[2]->load()>=0.5f;
         c.muted=bandMuteParameters[(size_t)root]->load()>=0.5f;
-        c.solo=false; // only root-level SOLO is authoritative
+        c.solo=false; // BAND membership is authoritative
         c.domain=static_cast<Domain>(band.domain);
         c.space=50.0; // deprecated invisible ROOT SPACE neutralized
         const int mode=juce::roundToInt(dynamicsModeParameters[(size_t)root]->load());
@@ -1454,8 +1406,8 @@ void PRISMVSTAudioProcessor::processRootsEngine(juce::AudioBuffer<float>& buffer
         rootsEngine.process(buffer.getWritePointer(0),buffer.getWritePointer(1),
                             (size_t)buffer.getNumSamples(),&signedCarveEngine);
     if(buffer.getNumChannels()>=2)
-        carveEngine.process(buffer.getWritePointer(0),buffer.getWritePointer(1),
-                            (size_t)buffer.getNumSamples(),soloRoot);
+        carveEngine.processBandSoloMask(buffer.getWritePointer(0),buffer.getWritePointer(1),
+                            (size_t)buffer.getNumSamples(),soloMask);
     const auto meters = rootsEngine.meter();
     rootMeters[0].store(meters.correlation); rootMeters[1].store(meters.midRms);
     rootMeters[2].store(meters.sideRms); rootMeters[3].store(meters.spaceApplied);

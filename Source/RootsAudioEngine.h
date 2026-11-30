@@ -136,7 +136,7 @@ public:
         optoReleaseDeepAlpha_=std::exp(-1.0/(1.000*sr_));
         globalMidPower_=globalSidePower_=0.0;appliedSpace_=1.0;
         grMax_=0.0;meter_={};
-        currentSolo_=-1;previousSolo_=-1;previousRequest_=-1;soloWet_=0;soloFadeLeft_=0;soloFadeSamples_=0;
+        previousBandSoloMask_=0;bandSoloMix_.fill(0.0);normalSoloMix_=1.0;soloFadeLeft_=0;
         gainCountdown_=0;
         for(int i=0;i<kNodes;++i) {
             auto& node=nodes_[(size_t)i];
@@ -203,28 +203,31 @@ public:
     void setRootMono(int root,bool enabled) noexcept {
         if(root>=0&&root<kTerritories)rootMono_[(size_t)root]=enabled;
     }
-    // SOLO authority belongs to one ROOT, never to an individual handle.
-    void setSoloRoot(int root) noexcept {
-        soloRoot_=root>=0&&root<kTerritories?root:-1;
+    static constexpr unsigned allBandsMask=(1u<<kTerritories)-1u;
+    void setBandSoloMask(unsigned mask) noexcept {bandSoloMask_=mask&allBandsMask;}
+    unsigned bandSoloMask() const noexcept {return bandSoloMask_;}
+    // Compatibility for existing standalone single-band DSP callers.
+    void setSoloRoot(int band) noexcept {
+        setBandSoloMask(band>=0&&band<kTerritories?1u<<band:0u);
     }
-    int soloRoot() const noexcept {return soloRoot_;}
+    int soloRoot() const noexcept {
+        for(int band=0;band<kTerritories;++band)
+            if(bandSoloMask_==(1u<<band))return band;
+        return -1;
+    }
     Meter meter() const noexcept {return meter_;}
     int soloTransitionSamplesRemaining() const noexcept {return soloFadeLeft_;}
     void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr) noexcept {
         if(!l||!r||count==0)return;
         if(carves)carves->beginBlock();
-        const int requestedSolo=soloRoot_;
-        if(requestedSolo!=previousRequest_) {
-            // Two soloed roots crossfade over 8 ms to prevent hard
-            // discontinuities during rapid A/B auditioning.
-            previousSolo_=(requestedSolo>=0&&currentSolo_>=0&&soloWet_>0)?currentSolo_:-1;
-            if(requestedSolo>=0)currentSolo_=requestedSolo;
-            previousRequest_=requestedSolo;
-            soloFadeSamples_=previousSolo_>=0
-                ?std::max(1,(int)std::lround(sr_*0.008)):0;
-            soloFadeLeft_=soloFadeSamples_;
+        const unsigned requestedMask=bandSoloMask_;
+        // All seven selected is the ordinary processed output, not a sum
+        // of seven non-complementary audition filters.
+        const bool groupAudition=requestedMask!=0&&requestedMask!=allBandsMask;
+        if(requestedMask!=previousBandSoloMask_){
+            previousBandSoloMask_=requestedMask;
+            soloFadeLeft_=std::max(1,(int)std::lround(sr_*0.008));
         }
-        const bool solo=requestedSolo>=0;
         double sumL=0.0,sumR=0.0,sumCross=0.0,sumM=0.0,sumS=0.0;
         double greatestGr=0.0;
         std::array<double,kTerritories> blockRootPeak{};
@@ -277,35 +280,29 @@ public:
                 if(domain!=Domain::side)m=gain.filters[0].sample(m);
                 if(domain!=Domain::mid)s=gain.filters[1].sample(s);
             }
-            const double soloStep=1.0/(0.008*sr_);
-            soloWet_=solo?std::min(1.0,soloWet_+soloStep):std::max(0.0,soloWet_-soloStep);
-            if(soloWet_>0.0&&currentSolo_>=0) {
-                const double normalM=m,normalS=s;
-                auto audition=[&](int root)->std::array<double,2> {
-                    const auto& node=nodes_[(size_t)(root*2)];
-                    const auto domain=node.config.domain;
-                    // EQ DOMAIN must also select the audible channel when
-                    // auditioning a BAND in SOLO. Previously the raw MID and
-                    // SIDE taps leaked through even in the opposite domain.
-                    const double auditionMid=domain==Domain::side?0.0:
-                        processedM[(size_t)root];
-                    const double auditionSide=domain==Domain::mid?0.0:
-                        processedS[(size_t)root];
-                    const double audible=node.presenceMix*(1.0-node.muteMix);
-                    return {auditionMid*audible,auditionSide*audible};
-                };
-                const auto next=audition(currentSolo_);
-                if(soloFadeLeft_>0&&previousSolo_>=0){
-                    const auto previous=audition(previousSolo_);
-                    const double amount=1.0-(double)soloFadeLeft_/(double)soloFadeSamples_;
-                    m=previous[0]*(1.0-amount)+next[0]*amount;
-                    s=previous[1]*(1.0-amount)+next[1]*amount;
-                } else {m=next[0];s=next[1];}
-                m=normalM+soloWet_*(m-normalM);s=normalS+soloWet_*(s-normalS);
-            }
+            // Retarget the current mix, not an obsolete previous selection.
+            // Existing members stay at unity; adding/removing other members
+            // never restarts their level. No allocations or host writes.
             if(soloFadeLeft_>0){
+                const double remaining=(double)soloFadeLeft_;
+                normalSoloMix_+=((groupAudition?0.0:1.0)-normalSoloMix_)/remaining;
+                for(int band=0;band<kTerritories;++band){
+                    const double target=groupAudition&&(requestedMask&(1u<<band))?1.0:0.0;
+                    auto& mix=bandSoloMix_[(size_t)band];
+                    mix+=(target-mix)/remaining;
+                }
                 --soloFadeLeft_;
-                if(soloFadeLeft_==0)previousSolo_=-1;
+            }
+            if(normalSoloMix_!=1.0){
+                m*=normalSoloMix_;s*=normalSoloMix_;
+                for(int band=0;band<kTerritories;++band){
+                    const auto& node=nodes_[(size_t)(band*2)];
+                    const double audible=bandSoloMix_[(size_t)band]*node.presenceMix*(1.0-node.muteMix);
+                    if(audible==0.0)continue;
+                    if(node.config.domain!=Domain::side)m+=audible*processedM[(size_t)band];
+                    if(node.config.domain!=Domain::mid)
+                        s+=audible*processedS[(size_t)band]*(1.0-node.monoMix*node.enableMix);
+                }
             }
             // MUTE removes its territory only in the assigned channel
             // domain. BAND OFF bypasses effects, not audio. MONO uses
@@ -339,15 +336,6 @@ public:
                     rootMuteBands_[(size_t)root].filters[1].reset();
                     node.muteSideActive=false;
                 }
-            }
-            // SOLO contains only the selected territory. Its MONO switch
-            // therefore means exact L==R on the audition output, not merely
-            // a deep spectral SIDE notch. Crossfade with the same smoothed
-            // SOLO and per-root MONO envelopes during live transitions.
-            if(solo&&currentSolo_>=0){
-                const auto& node=nodes_[(size_t)(currentSolo_*2)];
-                const double monoSolo=soloWet_*node.monoMix*node.enableMix;
-                s*=1.0-monoSolo;
             }
             globalMidPower_=correlationAlpha_*globalMidPower_+
                             (1.0-correlationAlpha_)*m*m;
@@ -626,14 +614,16 @@ private:
     double gainSmoothingAlpha_=0.99,bandGainAlpha_=0.99;
     double releaseMemoryAttack_=0.99,releaseMemoryDecay_=0.99;
     double optoAttackAlpha_=0.998,optoReleaseAlpha_=0.9999,optoReleaseDeepAlpha_=0.99998;
-    int soloRoot_=-1;
+    unsigned bandSoloMask_=0;
     double denseRelease_=0.99,fastProfileSustainRelease_=0.99;
     double sr_=48000.0,correlationAlpha_=0.999,sideAlpha_=0.99,phaseAnalysisAlpha_=0.999;
     double globalMidPower_=0.0,globalSidePower_=0.0,appliedSpace_=1.0,grMax_=0.0;
     double space_=50.0;
     bool mono_=false,haveConfig_=false;
-    int currentSolo_=-1,previousSolo_=-1,previousRequest_=-1,soloFadeLeft_=0,soloFadeSamples_=0;
-    double soloWet_=0;
+    unsigned previousBandSoloMask_=0;
+    int soloFadeLeft_=0;
+    std::array<double,kTerritories> bandSoloMix_{};
+    double normalSoloMix_=1.0;
     Meter meter_{};
 };
 } // namespace prism::roots::v2

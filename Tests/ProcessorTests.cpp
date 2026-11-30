@@ -170,29 +170,29 @@ int main(int argc,char** argv)
             return 25;
         std::cerr<<"SURGERY 28 CARVEs default OFF; C4 enables independently\n";
     }
-    // ROOTS parent/child test: node selection is not SOLO activation.
+    // BAND SOLO membership: every combination, independent host flags,
+    // message-thread reconciliation, MUTE/OFF and state recall.
     {
         PRISMVSTAudioProcessor p;
-        const auto soloId=[](int root){return PRISMVSTAudioProcessor::rootsRootSoloId(root);};
-        auto value=[&](int root){
-            auto* v=p.apvts.getRawParameterValue(soloId(root));
-            return v?v->load():-1.0f;
-        };
-        p.transferRootsSoloTo(5);
-        if(p.getActiveRootsSolo()!=-1)return 1; // selection alone is inert
-        if(!setActual(p,soloId(0),1.0f)||p.getActiveRootsSolo()!=0)return 1;
-        p.transferRootsSoloTo(1);               // second node of same ROOT
-        if(p.getActiveRootsSolo()!=0||value(0)<0.5f)return 1;
-        p.transferRootsSoloTo(5);               // node index 5 is ROOT #3
-        if(p.getActiveRootsSolo()!=2||value(0)>=0.5f||value(2)<0.5f)return 1;
-        p.transferRootsSoloTo(4);               // sibling of same ROOT
-        if(p.getActiveRootsSolo()!=2)return 1;
-        if(!setActual(p,soloId(4),1.0f)||p.getActiveRootsSolo()!=4)return 1;
-        p.transferRootsSoloTo(11);              // selects ROOT #6
-        for(int root=0;root<PRISMVSTAudioProcessor::numSections;++root)
-            if((root==5)!=(value(root)>=0.5f))return 1;
-        if(!setActual(p,soloId(5),0.0f)||p.getActiveRootsSolo()!=-1)return 1;
-        std::cerr<<"ROOTS parent SOLO proof passed: sibling stable, root transfer, exclusive OFF\n";
+        const auto soloId=[](int band){return PRISMVSTAudioProcessor::rootsRootSoloId(band);};
+        for(unsigned mask=0;mask<128;++mask){
+            for(int band=0;band<7;++band)
+                if(!setActual(p,soloId(band),(mask&(1u<<band))?1.f:0.f))return 1;
+            juce::Timer::callPendingTimersSynchronously();
+            if(p.getBandSoloMask()!=mask)return 1;
+            for(int band=0;band<7;++band)
+                if((p.apvts.getRawParameterValue(soloId(band))->load()>=.5f)!=bool(mask&(1u<<band)))return 1;
+        }
+        if(!setActual(p,PRISMVSTAudioProcessor::bandMuteId(0),1.f)
+           ||!setActual(p,PRISMVSTAudioProcessor::rootsRootControlId(0,"on"),0.f)
+           ||p.getBandSoloMask()!=127u)return 1;
+        juce::MemoryBlock state;p.getStateInformation(state);
+        PRISMVSTAudioProcessor recalled;recalled.setStateInformation(state.getData(),(int)state.getSize());
+        if(recalled.getBandSoloMask()!=127u)return 1;
+        if(!setActual(recalled,soloId(2),0.f)||recalled.getBandSoloMask()!=123u)return 1;
+        if(!setActual(recalled,PRISMVSTAudioProcessor::rootsRootControlId(0,"present"),0.f)
+           ||recalled.getBandSoloMask()!=122u)return 1;
+        std::cerr<<"WP03 BAND SOLO: 128 combinations, independent MUTE/OFF, presence and state recall passed\n";
     }
     // ROOTS UI/host contract: every effect belongs to one of seven ROOTS,
     // never to one of fourteen frequency-boundary handles.

@@ -84,11 +84,9 @@ public:
         return stereoActivity[(size_t)juce::jlimit(0, numSections - 1, section)].load();
     }
     int getActiveSoloSection() const noexcept;
-    int getActiveRootsSolo() const noexcept;
+    unsigned getBandSoloMask() const noexcept;
     scalpel::bands::Model magneticBandModel() const noexcept; // message thread only
     void setMagneticBandModel(const scalpel::bands::Model&); // message thread only
-    // Message-thread selection transfer while SOLO is engaged.
-    void transferRootsSoloTo(int node);
 
     static juce::String sectionId(int section, const juce::String& suffix);
     static juce::String crossoverId(int crossover);
@@ -216,14 +214,13 @@ private:
     surgery::CarveEngine carveEngine, signedCarveEngine;
     std::array<std::atomic<float>, numSections> stereoActivity {};
     std::array<juce::String, numSections> soloParameterIds {};
-    std::array<juce::String, numSections> rootsSoloParameterIds {};
+    std::array<juce::String, numSections> bandSoloParameterIds {};
     std::array<juce::String, 14> magneticFrequencyParameterIds {};
     std::array<juce::String, 28> magneticStateParameterIds {};
     scalpel::bands::Model realtimeBandModel_; // audio thread only
     std::atomic<unsigned> magneticEditSequence { 0 };
     scalpel::bands::Model lastValidBandModel_;
     bool sanitizingMagneticState_ = false; // message thread only
-    std::atomic<int> latestRootsSolo { -1 };
     std::atomic<int> latestSoloSection { -1 };
 
     std::array<juce::dsp::IIR::Filter<float>, 2> loudHp;
@@ -292,7 +289,6 @@ private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     void handleAsyncUpdate() override;
     void reconcileExclusiveSolo(); // only invoked on message thread
-    void reconcileExclusiveRootsSolo(); // message thread only
     void sanitizeMagneticBandState(); // message thread only
     scalpel::bands::Model readMagneticBandModel() const noexcept;
     void sanitizeCrossovers();

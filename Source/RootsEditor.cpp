@@ -302,8 +302,7 @@ void RootsGraph::selectNode(int i){
         bindCarveRepaints();
         dynamicsReadout_=processor_.getBandDynamics(selected_/2);
     }
-    // Once solo audition is engaged it travels with the selected root.
-    processor_.transferRootsSoloTo(selected_);
+    // BAND selection is visual focus only; SOLO membership stays independent.
     if(onSelectNode)onSelectNode(selected_);
     repaint();
 }

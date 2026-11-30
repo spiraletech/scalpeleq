@@ -133,10 +133,13 @@ inline bool verifyScalpelAuraNative(){
     // Rapid/repeated graph selection must not edit unrelated parameters.
     for(int i=0;i<100;++i)keys[(size_t)(i%7)]->onClick();
     if(parameters()!=original)return fail(__LINE__);
-    // Solo transfer remains immediate through the original selection callback.
+    // Native selection must never transfer or clear BAND SOLO membership.
     auto* solo=p->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootSoloId(0));
     solo->setValueNotifyingHost(1.f);graph->selectNode(0);keys[4]->onClick();
-    if(graph->selectedNode()!=8||p->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootSoloId(4))->load()<.5f)return fail(__LINE__);
+    if(graph->selectedNode()!=8||p->getBandSoloMask()!=1u)return fail(__LINE__);
+    p->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootSoloId(4))->setValueNotifyingHost(1.f);
+    keys[2]->onClick();graph->selectNode(7);
+    if(p->getBandSoloMask()!=17u)return fail(__LINE__);
     for(int i=0;i<7;++i)p->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootSoloId(i))->setValueNotifyingHost(0.f);
     // Identical processor input: UI-only switching/animation vs untouched peer.
     auto peer=std::make_unique<PRISMVSTAudioProcessor>();peer->prepareToPlay(48000,512);
@@ -149,7 +152,7 @@ inline bool verifyScalpelAuraNative(){
         for(int c=0;c<2;++c)for(int n=0;n<512;++n)maxDifference=juce::jmax(maxDifference,std::abs(a.getSample(c,n)-b.getSample(c,n)));
     }
     std::ofstream report("surgery-aura-et014-native.txt");
-    report<<"Platform: "<<juce::SystemStats::getOperatingSystemName()<<"\nSelection authority: graph.selectedNode()/2\nDSP max sample difference over 40x512 stereo samples: "<<maxDifference<<"\nNative button states, callbacks, outside release, disable cancellation, Return key, right-click dispatch, solo transfer, rapid graph selection: PASS\nPopup opening and original REMOVE/ADD callbacks via native modal result IDs: PASS\nTwo editor instances retain independent graph selection: PASS\nOS pointer-capture loss, real host automation, FL Studio, Windows VST3: separate checks required\n";
+    report<<"Platform: "<<juce::SystemStats::getOperatingSystemName()<<"\nSelection authority: graph.selectedNode()/2\nDSP max sample difference over 40x512 stereo samples: "<<maxDifference<<"\nNative button states, callbacks, outside release, disable cancellation, Return key, right-click dispatch, independent BAND SOLO, rapid graph selection: PASS\nPopup opening and original REMOVE/ADD callbacks via native modal result IDs: PASS\nTwo editor instances retain independent graph selection: PASS\nOS pointer-capture loss, real host automation, FL Studio, Windows VST3: separate checks required\n";
     if(maxDifference>1.e-7f)return fail(__LINE__);
     std::cout<<"PASS C01 native rendering/interaction; DSP max difference "<<maxDifference<<'\n';return true;
 }

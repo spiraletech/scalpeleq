@@ -193,6 +193,51 @@ int main(){
         }
         std::cout<<"F PASS absent band bypass is distinct from MUTE\n";
     }
+    // Verify all 128 masks against independently rendered single-band taps.
+    // All seven selected must null exactly with ordinary processing.
+    {
+        constexpr int frames=4096;
+        std::array<std::vector<float>,7> singleL,singleR;
+        std::vector<float> dryL(frames),dryR(frames);
+        for(int i=0;i<frames;++i){
+            dryL[(size_t)i]=(float)(.03*std::sin(i*.011)+.04*std::cos(i*.123)+.02*std::sin(i*.83));
+            dryR[(size_t)i]=(float)(.02*std::cos(i*.013)+.03*std::sin(i*.21));
+        }
+        for(int band=0;band<7;++band){
+            Engine engine(sr);engine.setBandSoloMask(1u<<band);
+            singleL[(size_t)band]=dryL;singleR[(size_t)band]=dryR;
+            engine.process(singleL[(size_t)band].data(),singleR[(size_t)band].data(),frames);
+        }
+        for(unsigned mask=0;mask<128;++mask){
+            Engine engine(sr);engine.setBandSoloMask(mask);
+            auto left=dryL,right=dryR;
+            engine.process(left.data(),right.data(),frames);
+            if(engine.soloTransitionSamplesRemaining()!=0)return 8;
+            if(mask==0||mask==127){
+                if(left!=dryL||right!=dryR)return 8;
+            }else for(int i=1024;i<frames;++i){
+                double l=0,r=0;
+                for(int band=0;band<7;++band)if(mask&(1u<<band)){
+                    l+=singleL[(size_t)band][(size_t)i];r+=singleR[(size_t)band][(size_t)i];
+                }
+                if(!std::isfinite(left[(size_t)i])||!std::isfinite(right[(size_t)i])
+                    ||std::abs(left[(size_t)i]-l)>2e-6||std::abs(right[(size_t)i]-r)>2e-6){
+                    std::cerr<<"WP03 mask mismatch "<<mask<<'\\n';return 8;
+                }
+            }
+        }
+        Engine engine(sr);engine.setBandSoloMask(1u);
+        auto l=dryL,r=dryR;engine.process(l.data(),r.data(),frames);
+        for(unsigned mask:{3u,5u,127u,2u,0u}){
+            engine.setBandSoloMask(mask);
+            l=dryL;r=dryR;engine.process(l.data(),r.data(),64);
+            if(engine.soloTransitionSamplesRemaining()<=0)return 8;
+        }
+        l=dryL;r=dryR;engine.process(l.data(),r.data(),frames);
+        if(engine.soloTransitionSamplesRemaining()!=0)return 8;
+        for(int i=1024;i<frames;++i)if(l[(size_t)i]!=dryL[(size_t)i]||r[(size_t)i]!=dryR[(size_t)i])return 8;
+        std::cout<<"WP03: 128 DSP masks, exact full-spectrum path, interrupted ramps passed\\n";
+    }
     std::cout<<"ROOTS v2 AUDIO PROOFS PASSED\n";
     return 0;
 }
