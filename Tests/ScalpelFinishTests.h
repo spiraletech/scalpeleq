@@ -33,11 +33,14 @@ inline bool verifyScalpelFinish(){
                 }
                 if(auto* b=dynamic_cast<juce::Button*>(c);b&&b->isVisible()&&b->getY()>=538){
                     const bool power=b->getButtonText()=="ON"||b->getButtonText()=="OFF"||b->getButtonText()=="HEAT MAP"||b->getButtonText()=="FREEZE"||b->getButtonText()=="RESUME";
-                    if(b->getWidth()!=(power?143:154)||b->getHeight()!=(power?46:47))return fail(__LINE__);
+                    if(b->getButtonText()=="MUTE"){
+                        if(juce::String(page)!="BAND MODE"||b->getWidth()!=143||b->getHeight()!=32||b->getY()!=542||std::abs(b->getBounds().toFloat().getCentreX()-135.f)>.51f)return fail(__LINE__);
+                    }else if(b->getWidth()!=(power?143:154)||b->getHeight()!=(power?46:47))return fail(__LINE__);
                     auto im=b->createComponentSnapshot(b->getLocalBounds());
                     for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){auto col=im.getPixelAt(x,y);if(col.getRed()>col.getGreen()+18||col.getGreen()>col.getRed()+18)return fail(__LINE__);}
                 }
             }
+            if((button("MUTE")!=nullptr)!=(juce::String(page)=="BAND MODE"))return fail(__LINE__);
             if(selectedTabs!=1||rotaries!=(juce::String(page)=="BAND MODE"?2:juce::String(page)=="CARVE"?3:1))return fail(__LINE__);
             if(e->getWidth()!=size.x||e->getHeight()!=size.y)return fail(__LINE__);
             if(!e->createComponentSnapshot(e->getLocalBounds()).isValid())return fail(__LINE__);
