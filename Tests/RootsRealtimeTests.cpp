@@ -238,6 +238,51 @@ int main(){
         for(int i=1024;i<frames;++i)if(l[(size_t)i]!=dryL[(size_t)i]||r[(size_t)i]!=dryR[(size_t)i])return 8;
         std::cout<<"WP03: 128 DSP masks, exact full-spectrum path, interrupted ramps passed\\n";
     }
+    // WP03B research gate: compare the live neutral pair audition with
+    // a standalone unified-region filter. This is deliberately not yet
+    // a production routing change. Use integer-cycle windows at 48 kHz.
+    {
+        constexpr int frames=48000;
+        const auto& edges=Engine::defaults;
+        double worstCandidate=0.0;
+        for(int band=0;band<6;++band){
+            const double low=edges[(size_t)(2*band)];
+            const double boundary=edges[(size_t)(2*band+1)];
+            const double high=edges[(size_t)(2*band+3)];
+            if(boundary!=edges[(size_t)(2*band+2)])return 9;
+            Engine engine(sr);
+            engine.setBandSoloMask((1u<<band)|(1u<<(band+1)));
+            std::vector<float> left(frames),right(frames);
+            Filter hp,lp;
+            hp.setEdge(sr,low,true);lp.setEdge(sr,high,false);
+            double inputPower=0.0,candidatePower=0.0,livePower=0.0;
+            for(int i=0;i<frames;++i){
+                const float x=(float)(0.1*std::sin(2.0*std::numbers::pi*boundary*i/sr));
+                left[(size_t)i]=right[(size_t)i]=x;
+                const double candidate=lp.sample(hp.sample(x));
+                if(i>=frames/2){
+                    inputPower+=(double)x*x;
+                    candidatePower+=candidate*candidate;
+                }
+            }
+            engine.process(left.data(),right.data(),frames);
+            for(int i=frames/2;i<frames;++i){
+                const double l=left[(size_t)i],r=right[(size_t)i];
+                if(!std::isfinite(l)||!std::isfinite(r)||std::abs(l-r)>1e-6)return 9;
+                livePower+=l*l;
+            }
+            const double liveDb=10.0*std::log10(livePower/inputPower);
+            const double candidateDb=10.0*std::log10(candidatePower/inputPower);
+            if(!std::isfinite(liveDb)||!std::isfinite(candidateDb))return 9;
+            worstCandidate=std::max(worstCandidate,std::abs(candidateDb));
+            std::cout<<"WP03B boundary "<<boundary<<" Hz: live "<<liveDb
+                     <<" dB; unified candidate "<<candidateDb<<" dB\n";
+            // Candidate acceptance only: the live path is still under research.
+            if(std::abs(candidateDb)>0.6)return 9;
+        }
+        std::cout<<"WP03B candidate worst boundary deviation "<<worstCandidate
+                 <<" dB; production integration outstanding\n";
+    }
     std::cout<<"ROOTS v2 AUDIO PROOFS PASSED\n";
     return 0;
 }
