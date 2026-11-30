@@ -51,6 +51,14 @@ inline bool verifyChassis105(){
                 }
             error=100.0*error/count;
             if(error>1.0){std::cerr<<"Chassis: exposed background in corners "<<error<<" percent\n";return false;}
+            // WP07: the actual extreme corners must carry the chassis finish
+            // rather than a black letterbox or transparent host surround.
+            for(int x:{0,shot.getWidth()-1})for(int y:{0,shot.getHeight()-1}){
+                const auto c=shot.getPixelAt(x,y);
+                if(c.getFloatAlpha()<.99f||c.getBrightness()<.04f){
+                    std::cerr<<"WP07 black or transparent editor corner\n";return false;
+                }
+            }
             // 1.0.5 is a strict 224:131 product face. Extreme host aspect ratios
             // letterbox instead of stretching the vent slots or circular knobs.
             // Validate the transformed console perimeter, not the host window edge.

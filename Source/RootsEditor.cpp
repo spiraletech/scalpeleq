@@ -329,14 +329,8 @@ void RootsGraph::paintStaticFrame(juce::Graphics& g) const {
         g.setColour(scalpel::finish::text);
         scalpel::omnis::text(g,hzText(f),{x-25,r.getBottom()+3,50,14},11,.82f);
     }
-    for(const int db:scalpel::dbaxis::labels){
-        const float y=scalpel::dbaxis::toY((float)db,r.getY(),r.getHeight());
-        g.setColour(juce::Colour(0xff78818b).withAlpha(db==-30?.34f:.19f));
-        g.drawHorizontalLine(juce::roundToInt(y),r.getX(),r.getRight());
-    }
-    for(int db:scalpel::dbaxis::labels)scalpel::omnis::text(g,juce::String(db),
-        {r.getRight()+4,scalpel::dbaxis::toY((float)db,r.getY(),r.getHeight())-7,28,14},10,.80f);
-    scalpel::omnis::text(g,"dBFS",{r.getRight()+2,r.getY()-17,32,14},9,.75f);
+    // WP07: clean lens. Keep calibrated dBFS internally and on hover;
+    // do not paint a permanent amplitude ruler or horizontal dBFS grid.
 }
 void RootsGraph::paintRails(juce::Graphics& g) const {
     using namespace scalpel::omnis;
@@ -1331,8 +1325,8 @@ void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
 
 RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
 : juce::AudioProcessorEditor(&p),processor_(p),graph_(p) {
-    // The host-owned surround is a true black canvas.  The copper rack face
-    // is drawn by paintRack() and must never bleed into the plugin border.
+    // The editor owns an opaque, edge-to-edge chassis surface. The host's
+    // non-client window chrome remains outside the plugin's control.
     setOpaque(true);
     setLookAndFeel(&lookAndFeel_);
     lookAndFeel_.setOmnisEnabled(true);
@@ -1930,9 +1924,9 @@ thresholdLabel_.setText("COMP THRESHOLD",
     } else status_.setText(status,juce::dontSendNotification);
 }
 void RootsEditor::paint(juce::Graphics& g){
-    // Clear the host/window surround before compositing the fitted rack.  This
-    // keeps letterbox pixels and antialiased outer edges black at every size.
-    g.fillAll(juce::Colours::black);
+    // Match the chassis perimeter instead of exposing a black halo when
+    // hosts deliver a transient or noncanonical editor aspect ratio.
+    g.fillAll(scalpel::omnis::edgeColour());
     // Cache in physical pixels. Crossing a DPI boundary or changing host UI
     // scale rebuilds the surface even when logical editor dimensions match.
     const float dpi=juce::jlimit(.5f,4.f,g.getInternalContext().getPhysicalPixelScaleFactor());
@@ -1940,7 +1934,7 @@ void RootsEditor::paint(juce::Graphics& g){
     if(rackBackground_.getWidth()!=pw||rackBackground_.getHeight()!=ph||backgroundScale_!=dpi){
         rackBackground_=juce::Image(juce::Image::RGB,pw,ph,false);
         juce::Graphics background(rackBackground_);
-        background.fillAll(juce::Colours::black);
+        background.fillAll(scalpel::omnis::edgeColour());
         background.addTransform(juce::AffineTransform::scale(dpi));
         paintRack(background);backgroundMode_=mode_;backgroundScale_=dpi;
     }

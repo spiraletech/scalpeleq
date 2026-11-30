@@ -145,8 +145,10 @@ inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
     }else text(g,t.startsWith("PHASE")?"PHASE":t,r,nav?20.f:master?10.5f:function?13.f:12.f,alpha,power||nav||master,nav?2.33f:0.f);
     if(b.hasKeyboardFocus(false)){g.setColour(juce::Colours::white.withAlpha(.45f));g.drawRoundedRectangle(r.reduced(2),6,.8f);}
 }
+// Shared opaque perimeter for fitted rack and editor-owned resize margins.
+inline juce::Colour edgeColour(){return juce::Colour(0xff171819);}
 inline void chassis(juce::Graphics& g){
-    g.fillAll(juce::Colour(0xff08090a));material(g,{0,0,designWidth,designHeight},chassisMaterial,16);
+    g.fillAll(edgeColour());material(g,{0,0,designWidth,designHeight},chassisMaterial,3);
     material(g,header,chassisMaterial,8);material(g,strip,controlMaterial,12);
     material(g,analyzer,analyzerMaterial,12);material(g,touchscreen,touchMaterial,12);
     material(g,touchInner,touchMaterial,8);
