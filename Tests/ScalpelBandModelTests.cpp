@@ -142,6 +142,17 @@ int main(){
     const auto previous=conflict.bands[2];
     if(conflict.setDomain(2,Domain::side)||conflict.bands[2].domain!=previous.domain
        ||conflict.bands[2].left!=previous.left||conflict.bands[2].right!=previous.right)return 30;
+    // Fast overshoot must latch at the nearest opposite same-domain anchor.
+    Model magnets;
+    for(int i=0;i<count;++i)magnets.remove(i);
+    magnets.bands[0]={true,100,150,Domain::stereo,{}};
+    magnets.bands[1]={true,200,400,Domain::stereo,{}};
+    magnets.bands[2]={true,450,800,Domain::stereo,{}};
+    if(!magnets.moveMagnet(0,Anchor::right,700)||!magnets.valid()
+        ||magnets.bands[0].right!=200||magnets.link(0,Anchor::right).band!=1)return 31;
+    if(!magnets.moveMagnet(0,Anchor::right,220)||magnets.bands[1].left!=220)return 32;
+    if(!magnets.moveMagnet(2,Anchor::left,120)||!magnets.valid()
+        ||magnets.bands[2].left!=400||magnets.link(2,Anchor::left).band!=1)return 33;
     std::cout<<"Scalpel magnetic model: seven-band factory, delete/recreate, "
                 "dual anchors, cross-domain overlap, shared resize, group move, "
                 "explicit unlink and deterministic restore PASS\n";

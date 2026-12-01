@@ -1088,14 +1088,11 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
                                   scalpel::bands::Anchor::left;
     const double pointerHz=xToFreq(freqToX(dragStartHz_)+e.position.x-dragStartX_);
     const double next=snappedFrequency(pointerHz,e.mods.isCtrlDown(),bandOrdinal,anchor);
-    const bool wasFree=model.touchingNeighbor(bandOrdinal,anchor).band<0;
-    if(model.moveSeam(bandOrdinal,anchor,next)&&wasFree&&!e.mods.isCtrlDown()
-       &&model.link(bandOrdinal,anchor).band<0){
-        // Resolve the actual committed seam, not the proposed pointer Hz.
-        const auto neighbor=model.touchingNeighbor(bandOrdinal,anchor);
-        if(neighbor.band>=0&&model.connect(bandOrdinal,anchor,neighbor.band,neighbor.anchor))
-            snapTargetHz_=0.0;
-    }
+    // Resolve the first contact even when pointer events skip across a seam.
+    // Ctrl retains the protected unsnapped, non-latching fine gesture.
+    if(e.mods.isCtrlDown())model.moveSeam(bandOrdinal,anchor,next);
+    else model.moveMagnet(bandOrdinal,anchor,next);
+    if(model.link(bandOrdinal,anchor).band>=0)snapTargetHz_=0.0;
     storeBandModel(model);
     repaint();
 }

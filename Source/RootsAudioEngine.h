@@ -320,7 +320,8 @@ public:
                 const double muted=node.presenceMix*node.muteMix;
                 const double midMuted=node.config.domain==Domain::side?0.0:muted;
                 const double sideMuted=node.config.domain==Domain::mid?0.0:muted;
-                const double monoWet=node.monoMix*node.enableMix*node.presenceMix;
+                const double monoWet=node.config.domain==Domain::mid?0.0:
+                    node.monoMix*node.enableMix*node.presenceMix;
                 const double sideWet=1.0-(1.0-sideMuted)*(1.0-monoWet);
                 // Skip the high-order filter while fully dry. Reset it once
                 // after the smoothed wet envelope reaches zero so stale
@@ -405,7 +406,7 @@ private:
         node.threshold+=a*(c.thresholdDb-node.threshold);
         node.compOffset+=a*(std::clamp(c.compOffsetDb,-9.0,9.0)-node.compOffset);
         double correctedMid=bandMid,correctedSide=bandSide;
-        if(std::abs(c.space-50.0)>1e-5){
+        if(c.domain!=Domain::mid && std::abs(c.space-50.0)>1e-5){
             const double requested=spaceToWidth(c.space);
             double allowed=requested;
             if(requested>1.0&&node.sideEnergy>1e-15)

@@ -252,6 +252,31 @@ struct Model {
         return true;
     }
 
+    // Sweep the entire requested motion, not only its final pointer position.
+    // First same-domain contact becomes an exact reciprocal persistent link.
+    // Existing factory touching seams keep their independent resize behavior.
+    bool moveMagnet(int band,Anchor anchor,double hz) noexcept {
+        if(band<0||band>=count||!bands[(size_t)band].present||!std::isfinite(hz))return false;
+        hz=clampHz(hz);
+        if(link(band,anchor).band>=0||touchingNeighbor(band,anchor).band>=0)
+            return moveSeam(band,anchor,hz);
+        const double start=frequency(band,anchor);
+        const bool towardNeighbor=anchor==Anchor::right?hz>start:hz<start;
+        if(towardNeighbor){
+            const auto opposite=anchor==Anchor::right?Anchor::left:Anchor::right;
+            int nearest=-1;double seam=hz;
+            for(int i=0;i<count;++i){
+                if(i==band||!bands[(size_t)i].present||bands[(size_t)i].domain!=bands[(size_t)band].domain)continue;
+                const double edge=frequency(i,opposite);
+                if(anchor==Anchor::right?edge>start&&edge<=seam:edge<start&&edge>=seam){
+                    nearest=i;seam=edge;
+                }
+            }
+            if(nearest>=0)return connect(band,anchor,nearest,opposite);
+        }
+        return moveAnchor(band,anchor,hz);
+    }
+
     std::array<bool, count> group(int seed) const noexcept {
         std::array<bool, count> members {};
         if (seed < 0 || seed >= count || !bands[(size_t)seed].present) return members;
