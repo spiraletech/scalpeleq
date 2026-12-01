@@ -192,14 +192,74 @@ inline bool captureScalpelModule(const juce::String& modulePath){
         {"XRAY-LIQUID-HEAT",0,true,true,true},{"XRAY-FUSION",1,true,false,true}
     };
     std::ofstream opticalEvidence("surgery-vst3-optical-capture.csv");
-    opticalEvidence<<"specimen,mode,liquid,heat,xray,fft_fixture,snapshot_ok\\n";
+    opticalEvidence<<"specimen,mode,liquid,heat,xray,fft_fixture,snapshot_ok\n";
     for(const auto& specimen:opticalCases){
         setVisual(optical,specimen.mode/3.f);setVisual(liquid,specimen.liquid?1.f:0.f);
         setVisual(heat,specimen.heat?1.f:0.f);setVisual(xray,specimen.xray?1.f:0.f);
         feedOptical(48);
         const bool captured=capture("surgery-ui-VST3-OPTICS-"+juce::String(specimen.name)+".png");
-        opticalEvidence<<specimen.name<<','<<specimen.mode<<','<<specimen.liquid<<','<<specimen.heat<<','<<specimen.xray<<",55-7040Hz,"<<captured<<'\\n';
+        opticalEvidence<<specimen.name<<','<<specimen.mode<<','<<specimen.liquid<<','<<specimen.heat<<','<<specimen.xray<<",55-7040Hz,"<<captured<<'\n';
         ok=ok&&captured;
+    }
+    // The stationary multitone fixture intentionally leaves gaps between
+    // harmonics. Use the existing recorded singing fixture for a continuous
+    // spectral anatomy comparison, not an invented fill under empty FFT bins.
+    juce::AudioFormatManager opticalFormats;opticalFormats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> opticalReader(opticalFormats.createReaderFor(
+        juce::File::getCurrentWorkingDirectory().getChildFile("surgery-test-music.ogg")));
+    if(!opticalReader||opticalReader->lengthInSamples<512){std::cerr<<"MODULE CAPTURE: recorded optical fixture missing\n";return false;}
+    juce::AudioBuffer<float> opticalMusic(2,(int)opticalReader->lengthInSamples);
+    if(!opticalReader->read(&opticalMusic,0,opticalMusic.getNumSamples(),0,true,true))return false;
+    const auto feedMusic=[&](){
+        for(int n=0;n<96;++n){
+            for(int i=0;i<512;++i){
+                const double position=(n*512+i)*opticalReader->sampleRate/48000.;
+                const int a=(int)std::fmod(position,opticalMusic.getNumSamples());
+                const int b=(a+1)%opticalMusic.getNumSamples();const float f=(float)(position-std::floor(position));
+                for(int ch=0;ch<2;++ch)block.setSample(ch,i,.7f*std::lerp(opticalMusic.getSample(ch,a),opticalMusic.getSample(ch,b),f));
+            }
+            plugin->processBlock(block,midi);if(n%4==3)pump(12);
+        }
+        pump(80);
+    };
+    // Same source segment per case, but temporal material histories and GUI
+    // scheduling may differ; this is evidence for inspection, not equality.
+    for(const auto& specimen:opticalCases){
+        if(juce::String(specimen.name)!="FUSION"&&juce::String(specimen.name)!="HEATMAP"&&
+           juce::String(specimen.name)!="MATRIX"&&juce::String(specimen.name)!="XRAY"&&
+           juce::String(specimen.name)!="XRAY-LIQUID")continue;
+        setVisual(optical,specimen.mode/3.f);setVisual(liquid,specimen.liquid?1.f:0.f);
+        setVisual(heat,specimen.heat?1.f:0.f);setVisual(xray,specimen.xray?1.f:0.f);
+        feedMusic();
+        const bool captured=capture("surgery-ui-VST3-MUSIC-"+juce::String(specimen.name)+".png");
+        opticalEvidence<<"MUSIC-"<<specimen.name<<','<<specimen.mode<<','<<specimen.liquid<<','<<specimen.heat<<','<<specimen.xray<<",recorded-singing,"<<captured<<'\n';
+        ok=ok&&captured;
+    }
+    // Isolate bass impact and relaxation with a repeated, bounded 55 Hz
+    // signal. Snapshot checkpoints are input sample counts, not promises of
+    // exact wall-clock animation time (capture and message pumping take time).
+    setVisual(optical,0.f);setVisual(heat,0.f);setVisual(xray,1.f);
+    for(int enabled:{0,1}){
+        setVisual(liquid,(float)enabled);
+        // Establish the same quiet input before each excitation.
+        for(int n=0;n<96;++n){block.clear();plugin->processBlock(block,midi);if(n%4==3)pump(12);}
+        pump(100);
+        int frame=0;
+        for(int n=0;n<36;++n){
+            for(int i=0;i<512;++i,++frame){
+                const double ts=frame/48000.;
+                const float env=(float)(std::min(1.,ts/.008)*std::exp(-ts/.12));
+                const float s=(float)(.65*env*std::sin(juce::MathConstants<double>::twoPi*55.*ts));
+                block.setSample(0,i,s);block.setSample(1,i,s);
+            }
+            plugin->processBlock(block,midi);pump(12);
+            if(n==3||n==11||n==35){
+                const auto name="IMPACT-LIQUID-"+juce::String(enabled)+"-"+juce::String(frame);
+                const bool captured=capture("surgery-ui-VST3-"+name+".png");
+                opticalEvidence<<name<<",0,"<<enabled<<",0,1,55Hz-decaying-burst,"<<captured<<'\n';
+                ok=ok&&captured;
+            }
+        }
     }
     // Restore the host fixture for the pre-existing calibration captures.
     setVisual(optical,previousOptical);setVisual(liquid,previousLiquid);

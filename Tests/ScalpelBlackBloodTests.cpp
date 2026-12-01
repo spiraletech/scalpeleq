@@ -71,7 +71,7 @@ int main(){
         const auto zero=heatPigment(cold,0.f,.2f);
         const auto colored=heatPigment(cold,.7f,.2f);
         if(zero.r!=cold.r||zero.g!=cold.g||zero.b!=cold.b||colored.r<=cold.r||colored.r<=colored.b)return 26;
-        std::cout<<"OPTICS: bounded connected mesh, authoritative top contour, depth, raster coverage, silent material and thermal distinction PASS\\n";
+        std::cout<<"OPTICS: bounded connected mesh, authoritative top contour, depth, raster coverage, silent material and thermal distinction PASS\n";
     }
     // Causal local temporal anatomy. Deterministic replay, no neighboring
     // energy injection, exact equilibrium/time constants, and finite bounds.
@@ -98,7 +98,7 @@ int main(){
         if(released.fast>=.01f||released.context<=0||released.context>=settled.context||released.focus>=settled.focus)return 23;
         for(auto s:a.state())if(!bounded(std::array{s.fast,s.context,s.focus},0,1)||!std::isfinite(s.gain)||s.gain<.94f||s.gain>1.20f)return 24;
         a.clear();if(a.sample(.14f).context!=0||a.sample(.14f).gain!=1)return 25;
-        std::cout<<"TEMPORAL: causal local attack, equilibrium, contextual release, deterministic replay, bounds, silence and clear PASS\\n";
+        std::cout<<"TEMPORAL: causal local attack, equilibrium, contextual release, deterministic replay, bounds, silence and clear PASS\n";
     }
     std::cout<<"BLACK BLOOD: bounded local energy admission, silence, 720-step replay, four optical modes, peak mapping, render/state independence PASS\n";
 }
