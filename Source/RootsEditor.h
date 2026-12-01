@@ -198,6 +198,8 @@ public:
     std::function<void(int)> onSelectNode;
     std::function<void(int)> onSelectCarve;
     int selectedNode() const noexcept{return selected_;}
+    // Authoritative screen-space union used by the actual spectral compositor.
+    juce::RectangleList<int> soloSpectrumRegions(const scalpel::bands::Model&,unsigned mask) const;
     // Actual display coordinate used by rendering and pointer hit testing.
     juce::Point<float> magnetDisplayPoint(int node) const {return boundaryPoint(juce::jlimit(0,13,node),loadBandModel());}
     void selectNode(int node);

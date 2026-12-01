@@ -235,7 +235,12 @@ void BandsGraph::updateAnalyzer(
         repaint();
     }
     const unsigned soloMask=processor_.getBandSoloMask();
-    if(lastSoloGraphMask_!=soloMask){lastSoloGraphMask_=soloMask;repaint();}
+    if(lastSoloGraphMask_!=soloMask){
+        lastSoloGraphMask_=soloMask;
+        // Frozen data remains frozen; only audition visibility changes.
+        if(!frozen_){spectrumEnvelope_.reset();temporalAnatomy_.clear();blood_.clear();}
+        mercuryPaintCount_=0;repaint();
+    }
     if(frozen_)return;
     temporalInput_=values;
     bool peakChanged=false;
@@ -415,6 +420,19 @@ void BandsGraph::paint(juce::Graphics& g){
     }
     paintRails(g);
 }
+juce::RectangleList<int> BandsGraph::soloSpectrumRegions(const scalpel::bands::Model& model,unsigned mask) const {
+    juce::RectangleList<int> regions;
+    const auto plot=area();
+    if(mask==0){regions.add(plot.toNearestInt());return regions;}
+    for(int band=0;band<scalpel::bands::count;++band){
+        const auto& b=model.bands[(size_t)band];
+        if(!b.present||!(mask&(1u<<band)))continue;
+        const int left=juce::roundToInt(freqToX((float)b.left));
+        const int right=juce::roundToInt(freqToX((float)b.right));
+        regions.add(juce::Rectangle<int>(left,juce::roundToInt(plot.getY()),std::max(1,right-left),juce::roundToInt(plot.getHeight())).getIntersection(plot.toNearestInt()));
+    }
+    return regions;
+}
 void BandsGraph::paintSignal(juce::Graphics& g){
     ++paintedFrames_;
     const auto full=getLocalBounds().toFloat();
@@ -433,9 +451,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     }
     g.setOpacity(1);g.drawImage(staticFrame_,full);
     const auto bandModel=loadBandModel();
+    const unsigned soloMask=processor_.getBandSoloMask();
+    const auto audition=soloSpectrumRegions(bandModel,soloMask);
     for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal) {
         const auto& band=bandModel.bands[(size_t)bandOrdinal];
-        if(!band.present||pval(processor_.apvts,
+        if(!band.present||(soloMask!=0&&!(soloMask&(1u<<bandOrdinal)))||pval(processor_.apvts,
             PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"on"))<0.5f)continue;
         const float x1=freqToX((float)band.left);
         const float x2=freqToX((float)band.right);
@@ -506,6 +526,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     filledPath.closeSubPath();
     g.saveState();
     g.reduceClipRegion(r.toNearestInt());
+    // SOLO is a graph audition projection of measured post-DSP audio.
+    // Clip every material, rim and held peak to the exact union of selected
+    // territories. Never overwrite raw FFT bins, change DSP, or set MUTE.
+    if(soloMask!=0)g.reduceClipRegion(audition);
     // Unified optical compositor: one pigment, one surface and one depth
     // projection. X-RAY owns connected shaded faces, never vertical bars.
     // Heat remains a separately switchable material pigment, not a 92% wash.
@@ -739,7 +763,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         juce::Graphics::ScopedSaveState selectedGlass(g);
         g.reduceClipRegion(r.toNearestInt());
         for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
-            if(!bandModel.bands[(size_t)bandOrdinal].present)continue;
+            if(!bandModel.bands[(size_t)bandOrdinal].present||(soloMask!=0&&!(soloMask&(1u<<bandOrdinal))))continue;
             const float lo=freqToX((float)bandModel.bands[(size_t)bandOrdinal].left);
             const float hi=freqToX((float)bandModel.bands[(size_t)bandOrdinal].right);
             const float warning=peakWarnings_[(size_t)bandOrdinal];
@@ -762,9 +786,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     // SOLO is an audition target, not a gain or mute curve. Preserve the
     // actual measured output FFT, and mark the complete union of present
     // selected territories, including when another band has visual focus.
-    const unsigned soloMask=processor_.getBandSoloMask();
     if(soloMask!=0){
-        juce::Graphics::ScopedSaveState audition(g);
+        juce::Graphics::ScopedSaveState auditionLabels(g);
         g.reduceClipRegion(r.toNearestInt());
         for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal){
             const auto& band=bandModel.bands[(size_t)bandOrdinal];
@@ -933,7 +956,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         g.drawVerticalLine(juce::roundToInt(mouse_.x),r.getY(),r.getBottom());
         // Shared frequency-only hover guide; the magnet rail never moves vertically.
         juce::String text=hzText(freq)+" Hz ~"+pitchText(freq)+" / "+
-                juce::String(bands_[(size_t)bar],1)+" dBFS";
+                (soloMask!=0&&!audition.containsPoint(juce::Point<int>{juce::roundToInt(mouse_.x),juce::roundToInt(mouse_.y)})
+                    ?juce::String("SOLO EXCLUDED"):juce::String(bands_[(size_t)bar],1)+" dBFS");
         if(showResponse){
             const auto p=(size_t)std::clamp((int)std::lround(std::log(freq/20.f)*2048.0/std::log(1000.0)),0,2048);
             const auto db=responseDb_[p];

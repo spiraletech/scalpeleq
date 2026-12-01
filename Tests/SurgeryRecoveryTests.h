@@ -112,30 +112,38 @@ inline bool verifySonarRecovery(){
         muteParam->setValueNotifyingHost(0.f);
         // Native graph union while frozen, independent of focused band.
         auto solo=[&](int bandOrdinal,bool on){auto* p=processor->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritorySoloId(bandOrdinal));p->setValueNotifyingHost(on?1.f:0.f);};
-        // Require the SOLO annotation to be a local text-only change.
-        // Compare frozen snapshots before/after; the retired rail row must
-        // remain identical, and both independent memberships stay visible.
-        auto changed=[&](const juce::Image& a,const juce::Image& b,int bandOrdinal,int top,int height){
-            const auto& band=model.bands[(size_t)bandOrdinal];
-            const int lo=juce::roundToInt(xFor(band.left))+4,hi=juce::roundToInt(xFor(band.right))-4;
-            int n=0;
-            for(int y=top;y<top+height;++y)for(int x=lo;x<hi;++x)
-                if(a.getPixelAt(x,y)!=b.getPixelAt(x,y))++n;
-            return n;
+        // SOLO is a true audition view. Exercise a fixed frozen broadband
+        // fixture so hidden non-solo spectrum is distinguishable from silence.
+        std::array<float,PRISMVSTAudioProcessor::labBars> fixture{},fixturePeaks{};
+        fixture.fill(-18.f);fixturePeaks.fill(-12.f);
+        graph->setFrozen(false);graph->updateAnalyzer(fixture,fixturePeaks);graph->setFrozen(true);
+        const auto samplePoint=[&](int band){const auto& b=model.bands[(size_t)band];return juce::Point<int>{juce::roundToInt(xFor(std::sqrt(b.left*b.right))),juce::roundToInt(plot.getCentreY())};};
+        const auto checkRegions=[&](unsigned mask){
+            const auto regions=graph->soloSpectrumRegions(model,mask);
+            for(int band=0;band<7;++band)
+                if(regions.containsPoint(samplePoint(band))!=(mask==0||bool(mask&(1u<<band))))return false;
+            return true;
         };
         for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
             if(!mode(tab))return false;pump(220);
+            if(!checkRegions(0))return false;
             const auto before=graph->createComponentSnapshot(graph->getLocalBounds());
             solo(1,true);solo(4,true);pump(60);
             auto image=graph->createComponentSnapshot(graph->getLocalBounds());
-            const int rail=juce::roundToInt(plot.getY()+20.f),label=juce::roundToInt(plot.getY()+24.f);
-            if(changed(before,image,1,rail,3)||changed(before,image,4,rail,3)
-                ||changed(before,image,1,label,14)<5||changed(before,image,4,label,14)<5)return false;
+            if(!checkRegions((1u<<1)|(1u<<4)))return false;
+            // Compare an interior spectral pixel away from label, rail,
+            // handle, response and guide lines. Excluded bands must change.
+            int changedOutside=0;
+            const auto p=samplePoint(3);
+            for(int y=juce::roundToInt(plot.getCentreY())+22;y<juce::roundToInt(plot.getBottom())-8;++y)
+                for(int x=p.x-5;x<=p.x+5;++x)
+                    changedOutside+=before.getPixelAt(x,y)!=image.getPixelAt(x,y);
+            if(changedOutside<20)return false;
             if(!save(image,"surgery-ui-solo-union-"+juce::String(tab)+".png"))return false;
-            solo(1,false);pump(40);image=graph->createComponentSnapshot(graph->getLocalBounds());
-            if(changed(before,image,1,label,14)>0||changed(before,image,4,label,14)<5)return false;
+            solo(1,false);pump(40);
+            if(!checkRegions(1u<<4))return false;
             solo(4,false);pump(40);
-            if(changed(before,graph->createComponentSnapshot(graph->getLocalBounds()),4,label,14)>0)return false;
+            if(!checkRegions(0))return false;
         }
         graph->setFrozen(false);
         if(!mode("BAND MODE"))return false;
