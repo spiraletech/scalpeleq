@@ -2,6 +2,7 @@
 // WP09D: native reconstruction against LAB-109 and R98 visual specimens.
 // No GPU, audio DSP, or claim of recovering the missing original renderer.
 #include "ScalpelBlackBlood.h"
+#include "ScalpelTemporalAnatomy.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -47,7 +48,7 @@ struct Mesh {
     const Vertex& vertex(int x,int y) const noexcept{return vertices[(size_t)y*(columns+1)+x];}
     const Cell& cell(int x,int y) const noexcept{return cells[(size_t)y*columns+x];}
     template<class Frame>
-    void build(const Frame& shown,const Frame& measured,float range,const blood::Field& fluid,bool liquid,bool heat,int mode,float aspect=2.05f) noexcept {
+    void build(const Frame& shown,const Frame& measured,float range,const blood::Field& fluid,bool liquid,bool heat,int mode,float aspect=2.05f,const TemporalAnatomy* temporal=nullptr) noexcept {
         constexpr float pi=3.14159265359f;
         aspect=std::clamp(aspect,1.f,8.f);
         const auto height=[&](float u){return unit((interpolate(shown,u)+range)/range);};
@@ -55,13 +56,15 @@ struct Mesh {
             const float u=float(x)/columns,L=height(u);
             const float left=height(std::max(0.f,u-1.f/columns)),right=height(std::min(1.f,u+1.f/columns));
             const float curl=std::clamp((left+right-2*L)*18.f,-1.f,1.f);
-            const float recess=L*(.035f+.10f*smooth(std::abs(curl)));
+            const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
+            const float tension=history.focus*(.06f+.04f*history.fast);
+            const float recess=L*(.035f+.10f*smooth(std::abs(curl))+.025f*history.context);
             for(int y=0;y<=layers;++y){
                 const float d=float(y)/layers,arch=(y==0||y==layers)?0.f:std::max(0.f,std::sin(pi*d));
                 const float motion=liquid?std::tanh(blood::Field::sample(fluid.displacement(),u,d)*.25f):0.f;
                 // Shared vertices. Depth is an inflated cross-section, not a stack of lines.
                 // Top edge remains anchored to measured contour; lower edge hangs above floor.
-                const float z=L*arch*(.42f+.06f*curl+.05f*motion);
+                const float z=L*arch*(.42f+.06f*curl+.05f*motion+tension);
                 const float lateral=.012f*arch*L*(1.f-2.f*u)+.005f*arch*motion*L;
                 const float body=std::lerp(1.f-L,1.f-recess,d);
                 vertex(x,y)={unit(u+lateral),unit(body+.035f*z*curl),z};
@@ -79,7 +82,10 @@ struct Mesh {
             if(norm>1.e-10f){nx/=norm;ny/=norm;nz/=norm;}
             const float light=unit(-.28f*nx-.48f*ny+.83f*nz);
             const float bass=1.f-smooth((u-.22f)/.20f);
-            const float q=(d-.43f)/.27f;
+            const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
+            // The remembered material refracts deeper after sustained energy.
+            // Local salience raises the broad reflection without changing FFT y.
+            const float q=(d-(.43f+.05f*history.context-.035f*history.focus))/.27f;
             const float reflection=std::exp(-q*q);
             const float broad=std::lerp(.43f+.61f*reflection,.90f+.10f*reflection,bass);
             const float rear=1.f-(.48f-.26f*bass)*smooth((d-.56f)/.44f);
@@ -87,7 +93,7 @@ struct Mesh {
             const float local=liquid?blood::Field::sample(fluid.optics(),u,d):0.f;
             const float presence=smooth(L/.035f);
             // Broad diffuse silver ridge, dark rear, bounded Fresnel shoulder.
-            const float radiance=presence*(broad*rear*(.88f+.19f*light)+.09f*local);
+            const float radiance=presence*(broad*rear*(.88f+.19f*light)*history.gain+.09f*local+.12f*history.focus*reflection);
             auto base=anatomical(u);
             if(mode==1)base=mix(base,fusion(u),.27f);
             if(mode==3)base=mix(base,rgb(0x7eaca0),.24f);
@@ -97,15 +103,16 @@ struct Mesh {
         }
     }
 };
-inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,const blood::Field& field) noexcept {
+inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,const blood::Field& field,const TemporalAnatomy* temporal=nullptr) noexcept {
     constexpr float pi=3.14159265359f;
     const float local=liquid?blood::Field::sample(field.optics(),u,d):0.f;
     const float displacement=liquid?blood::Field::sample(field.displacement(),u,d):0.f;
+    const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
     const float curve=std::sin(pi*d);
     const float glint=std::pow(unit(.5f+.5f*std::cos(pi*(d-.22f)+.30f*displacement)),8.f);
     const float ridges=std::pow(.5f+.5f*std::cos(2.f*pi*(24.f*d+.07f*displacement)),12.f);
     const float layer=(mode==3?.22f:.065f)*ridges*std::exp(-2.3f*d);
-    const float light=.16f+.35f*std::exp(-2.8f*d)+.19f*glint+.10f*local+layer;
+    const float light=(.16f+.35f*std::exp(-2.8f*d)+.19f*glint+.10f*local+layer)*history.gain+.08f*history.focus*glint;
     RGB pigment=rgb(0x53555a);
     if(mode==1)pigment=mix(rgb(0x77777d),fusion(u),.45f);
     if(mode==3)pigment=rgb(0x72978a);

@@ -15,6 +15,7 @@
 #include "SurgeryAnalysis.h"
 #include "ScalpelMercuryField.h"
 #include "ScalpelBlackBlood.h"
+#include "ScalpelTemporalAnatomy.h"
 #include "ScalpelFluid3D.h"
 #include "ScalpelBandModel.h"
 #include "ScalpelAuraPlush.h"
@@ -272,6 +273,8 @@ private:
     // The original liquid image remains a reliable CPU renderer fallback.
     juce::Image mercuryMaterial_{juce::Image::ARGB,720,144,true,juce::SoftwareImageType{}};
     scalpel::blood::Field blood_;
+    scalpel::optics::TemporalAnatomy temporalAnatomy_;
+    std::array<float,PRISMVSTAudioProcessor::labBars> temporalInput_=[] { std::array<float,PRISMVSTAudioProcessor::labBars> frame{};frame.fill(-144.f);return frame; }();
     int opticalMode_=0;
     juce::Image mercury3DImage_;
     scalpel::xray::FluidVolume3D mercury3D_;

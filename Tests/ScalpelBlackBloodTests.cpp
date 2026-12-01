@@ -70,5 +70,32 @@ int main(){
         if(warm.r<=cold.r||warm.r<=warm.b)return 15;
         std::cout<<"OPTICS: bounded connected mesh, authoritative top contour, depth, raster coverage, silent material and thermal distinction PASS\\n";
     }
+    // Causal local temporal anatomy. Deterministic replay, no neighboring
+    // energy injection, exact equilibrium/time constants, and finite bounds.
+    {
+        using scalpel::optics::TemporalAnatomy;
+        TemporalAnatomy a,b;
+        std::array<float,256> frame{};frame.fill(-144.f);
+        for(int i=0;i<60;++i)a.advance(frame,1./60.);
+        for(auto s:a.state())if(s.fast!=0||s.context!=0||s.focus!=0||s.gain!=1)return 18;
+        for(int i=24;i<48;++i)frame[(size_t)i]=-12.f;
+        for(int i=0;i<60;++i){a.advance(frame,1./60.);b.advance(frame,1./60.);}
+        const auto initial=a.sample(.14f);
+        if(initial.fast<.75f||initial.context<=0||initial.focus<=0||a.sample(.8f).focus!=0)return 19;
+        for(int i=0;i<600;++i){a.advance(frame,1./60.);b.advance(frame,1./60.);}
+        const auto settled=a.sample(.14f);
+        if(settled.context<=initial.context||settled.focus>=initial.focus||settled.gain>=initial.gain)return 20;
+        const auto same=b.sample(.14f);
+        if(same.fast!=settled.fast||same.context!=settled.context||same.focus!=settled.focus||same.gain!=settled.gain)return 21;
+        // Nonadvancing read/paint and zero-duration updates must retain state.
+        a.advance(frame,0.);
+        if(a.sample(.14f).context!=settled.context)return 22;
+        frame.fill(-144.f);for(int i=0;i<60;++i)a.advance(frame,1./60.);
+        const auto released=a.sample(.14f);
+        if(released.fast>=.01f||released.context<=0||released.context>=settled.context||released.focus>=settled.focus)return 23;
+        for(auto s:a.state())if(!bounded(std::array{s.fast,s.context,s.focus},0,1)||!std::isfinite(s.gain)||s.gain<.94f||s.gain>1.20f)return 24;
+        a.clear();if(a.sample(.14f).context!=0||a.sample(.14f).gain!=1)return 25;
+        std::cout<<"TEMPORAL: causal local attack, equilibrium, contextual release, deterministic replay, bounds, silence and clear PASS\\n";
+    }
     std::cout<<"BLACK BLOOD: bounded local energy admission, silence, 720-step replay, four optical modes, peak mapping, render/state independence PASS\n";
 }

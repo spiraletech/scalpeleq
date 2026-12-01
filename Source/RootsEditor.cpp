@@ -204,9 +204,11 @@ void RootsGraph::updateAnalyzer(
     if(!frozen_&&displayDomain_!=processor_.getAnalyzerDomain()){
         displayDomain_=processor_.getAnalyzerDomain();
         spectrumEnvelope_.reset();
+        temporalAnatomy_.clear();
         repaint();
     }
     if(frozen_)return;
+    temporalInput_=values;
     bool peakChanged=false;
     for(int root=0;root<surgery::kRoots;++root){
         const auto peak=juce::roundToInt(processor_.getHeldRootBandPeakDb(root)*10.0f)*0.1f;
@@ -240,6 +242,8 @@ void RootsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     // Off gates visibility immediately. Freeze keeps simulation and mode held.
     if(!visible&&changed)repaint();
     if(frozen_)return;
+    // Retain local context even when the optical toggle is off; never advance on paint.
+    if(temporalAnatomy_.advance(temporalInput_,elapsed,reduced)&&(xrayActive_||bloodActive_))repaint();
     if(bloodActive_){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
@@ -468,7 +472,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::writeOnly);
             if(xrayActive_){
                 scalpel::optics::Mesh mesh;
-                mesh.build(displayBands,bands_,rangeDb,blood_,bloodActive_,heatOn,opticalMode_,r.getWidth()/juce::jmax(1.f,r.getHeight()));
+                mesh.build(displayBands,bands_,rangeDb,blood_,bloodActive_,heatOn,opticalMode_,r.getWidth()/juce::jmax(1.f,r.getHeight()),&temporalAnatomy_);
                 const auto put=[&](int x,int y,scalpel::optics::Cell cell){
                     pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity));
                 };
@@ -491,7 +495,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=(v-top)/level;
-                        const auto rgb=scalpel::optics::surface(u,depth,energy,opticalMode_,heatOn,bloodActive_,blood_);
+                        const auto rgb=scalpel::optics::surface(u,depth,energy,opticalMode_,heatOn,bloodActive_,blood_,bloodActive_?&temporalAnatomy_:nullptr);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(rgb.r,rgb.g,rgb.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }
