@@ -154,6 +154,57 @@ inline bool captureScalpelModule(const juce::String& modulePath){
     ok=ok&&setText("ROOT 1 ROOT Gain","0")&&setText("BAND 1 Dynamics Mode","Off")
         &&setText("BAND 1 Comp Calibration","0");
     ok=ok&&hit(tab(3))&&capture("surgery-ui-VST3-ANALYZE-1344x786.png");
+    // WP09D native optical evidence: same built module and real Windows HWND,
+    // independent of the later composite recovery test. Capture all modes
+    // on a stationary calibrated multitone signal, including a sub-bass peak.
+    // Keep the fixture low enough to avoid actual clipping.
+    auto* optical=parameter("BLACK BLOOD Optical Mode");
+    auto* liquid=parameter("BLACK BLOOD Material");
+    auto* heat=parameter("Measured Spectral Energy Fill");
+    if(!optical||!liquid||!heat)return false;
+    const float previousOptical=optical->getValue(),previousLiquid=liquid->getValue(),
+        previousHeat=heat->getValue(),previousXray=xray->getValue();
+    auto setVisual=[](juce::AudioProcessorParameter* p,float v){
+        p->beginChangeGesture();p->setValueNotifyingHost(v);p->endChangeGesture();
+    };
+    long long opticalSample=0;
+    const auto feedOptical=[&](int blocks){
+        constexpr double pi=3.14159265358979323846;
+        for(int n=0;n<blocks;++n){
+            for(int i=0;i<512;++i,++opticalSample){
+                const double t=opticalSample/48000.;
+                const float s=(float)(.32*std::sin(2*pi*55*t)+.11*std::sin(2*pi*110*t)
+                    +.065*std::sin(2*pi*220*t)+.048*std::sin(2*pi*440*t)
+                    +.037*std::sin(2*pi*880*t)+.027*std::sin(2*pi*1760*t)
+                    +.020*std::sin(2*pi*3520*t)+.012*std::sin(2*pi*7040*t));
+                block.setSample(0,i,s);block.setSample(1,i,s);
+            }
+            plugin->processBlock(block,midi);if(n%4==3)pump(12);
+        }
+        pump(80);
+    };
+    struct OpticalCase {const char* name;int mode;bool liquid,heat,xray;};
+    const OpticalCase opticalCases[]{
+        {"PHANTOM",0,true,false,false},{"FUSION",1,true,false,false},
+        {"HEATMAP",0,true,true,false},{"MATRIX",3,true,false,false},
+        {"LIQUID-OFF",0,false,false,false},{"XRAY",0,false,false,true},
+        {"XRAY-LIQUID",0,true,false,true},{"XRAY-HEAT",0,false,true,true},
+        {"XRAY-LIQUID-HEAT",0,true,true,true},{"XRAY-FUSION",1,true,false,true}
+    };
+    std::ofstream opticalEvidence("surgery-vst3-optical-capture.csv");
+    opticalEvidence<<"specimen,mode,liquid,heat,xray,fft_fixture,snapshot_ok\\n";
+    for(const auto& specimen:opticalCases){
+        setVisual(optical,specimen.mode/3.f);setVisual(liquid,specimen.liquid?1.f:0.f);
+        setVisual(heat,specimen.heat?1.f:0.f);setVisual(xray,specimen.xray?1.f:0.f);
+        feedOptical(48);
+        const bool captured=capture("surgery-ui-VST3-OPTICS-"+juce::String(specimen.name)+".png");
+        opticalEvidence<<specimen.name<<','<<specimen.mode<<','<<specimen.liquid<<','<<specimen.heat<<','<<specimen.xray<<",55-7040Hz,"<<captured<<'\\n';
+        ok=ok&&captured;
+    }
+    // Restore the host fixture for the pre-existing calibration captures.
+    setVisual(optical,previousOptical);setVisual(liquid,previousLiquid);
+    setVisual(heat,previousHeat);setVisual(xray,previousXray);pump(80);
+
     // Actual compiled pointer/readout calibration. These are live host values,
     // not artwork or replacement waveforms. Restore the capture fixture below.
     ok=ok&&hitBand(2)&&hit(tab(0));
