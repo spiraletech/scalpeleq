@@ -1490,7 +1490,7 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
         addAndMakeVisible(b);
     }
     vitalButton_.setComponentID("black-blood-vital");
-    vitalButton_.setTooltip("VITAL: activate BLACK BLOOD material. Display only.");
+    vitalButton_.setTooltip("LIQUID: activate BLACK BLOOD material. Display only.");
     vitalButton_.setClickingTogglesState(true);
     addAndMakeVisible(vitalButton_);
     vitalAttachment_=std::make_unique<ButtonA>(processor_.apvts,"black_blood_enabled",vitalButton_);

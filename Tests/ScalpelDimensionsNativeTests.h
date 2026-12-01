@@ -76,7 +76,7 @@ inline bool verifyScalpelDimensions(){
                     if(std::abs(r.getCentreX()-135.f)>.002f||std::abs(r.getCentreY()-(bottom?676.142857f:610.142857f))>.002f)return fail(__LINE__);
                 }else{
                     const bool right=t=="SOLO"||t=="LIMIT"||t=="C2"||t=="C4"||t=="FUSION"||t=="MATRIX";
-                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="VITAL"||t=="MATRIX";
+                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="LIQUID"||t=="MATRIX";
                     if(std::abs(r.getCentreX()-(right?1166.f:991.f))>.002f||std::abs(r.getCentreY()-(bottom?665.142857f:598.142857f))>.002f)return fail(__LINE__);
                 }
                 const auto actual=b->getBounds().toFloat().transformedBy(b->getTransform()).getCentre();
@@ -99,14 +99,14 @@ inline bool verifyScalpelDimensions(){
     if(totalDials!=8||!save(comparison,"omnis-et017-eight-rotaries.png")||!save(actualControls,"omnis-et017-eight-controls-native.png"))return fail(__LINE__);
     // Freeze and heat remain independent; mode changes/presentation do not turn one into the other.
     // Optical selection shares the native CARVE 2x2 rectangles.
-    const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","VITAL","MATRIX"};
+    const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","LIQUID","MATRIX"};
     for(int i=0;i<4;++i){
         auto* b=button(opticalLabels[(size_t)i]);
         if(!b||!b->isVisible()||b->getBounds()!=controls::function(i).toNearestInt())return fail(__LINE__);
         if(!click(opticalLabels[(size_t)i]))return fail(__LINE__);
         if(i==2){
             if(p.apvts.getRawParameterValue("black_blood_enabled")->load()<.5f)return fail(__LINE__);
-            if(!click("VITAL")||p.apvts.getRawParameterValue("black_blood_enabled")->load()>=.5f)return fail(__LINE__);
+            if(!click("LIQUID")||p.apvts.getRawParameterValue("black_blood_enabled")->load()>=.5f)return fail(__LINE__);
         }else{
             if(p.apvts.getRawParameterValue("black_blood_optics")->load()!=(float)i)return fail(__LINE__);
             for(int j:{0,1,3}){auto* key=button(opticalLabels[(size_t)j]);if(!key||key->getToggleState()!=(j==i))return fail(__LINE__);}
