@@ -48,10 +48,7 @@ inline bool verifySonarRecovery(){
         const auto plot=scalpel::reference::plotLocal();
         const int bandOrdinal=2;
         if(!model.bands[(size_t)bandOrdinal].present)return false;
-        const float hz=(float)model.bands[(size_t)bandOrdinal].left;
-        const float x=juce::jlimit(plot.getX()+10.f,plot.getRight()-10.f,
-            plot.getX()+plot.getWidth()*(float)prism::bands::visual::graphUnit(hz));
-        const juce::Point<float> point{x,plot.getCentreY()};
+        const auto point=graph->magnetDisplayPoint(bandOrdinal*2);
         const auto target=juce::Colour(0xff000000u|(unsigned)juce::roundToInt(
             processor->apvts.getRawParameterValue("surgery_root3_rgb")->load()));
         graph->selectNode(0);graph->setFrozen(true);
@@ -115,24 +112,30 @@ inline bool verifySonarRecovery(){
         muteParam->setValueNotifyingHost(0.f);
         // Native graph union while frozen, independent of focused band.
         auto solo=[&](int bandOrdinal,bool on){auto* p=processor->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritorySoloId(bandOrdinal));p->setValueNotifyingHost(on?1.f:0.f);};
-        auto rail=[&](const juce::Image& image,int bandOrdinal){
-            const auto& b=model.bands[(size_t)bandOrdinal];
-            const int x=juce::roundToInt((xFor(b.left)+xFor(b.right))*.5f);
-            const int y=juce::roundToInt(plot.getY()+21.f);
-            const auto colour=juce::Colour(0xff000000u|(unsigned)juce::roundToInt(processor->apvts.getRawParameterValue("surgery_root"+juce::String(bandOrdinal+1)+"_rgb")->load())).brighter(.35f);
-            const auto c=image.getPixelAt(x,y);
-            return std::max({std::abs(c.getRed()-colour.getRed()),std::abs(c.getGreen()-colour.getGreen()),std::abs(c.getBlue()-colour.getBlue())})<=18;
+        // Require the SOLO annotation to be a local text-only change.
+        // Compare frozen snapshots before/after; the retired rail row must
+        // remain identical, and both independent memberships stay visible.
+        auto changed=[&](const juce::Image& a,const juce::Image& b,int bandOrdinal,int top,int height){
+            const auto& band=model.bands[(size_t)bandOrdinal];
+            const int lo=juce::roundToInt(xFor(band.left))+4,hi=juce::roundToInt(xFor(band.right))-4;
+            int n=0;
+            for(int y=top;y<top+height;++y)for(int x=lo;x<hi;++x)
+                if(a.getPixelAt(x,y)!=b.getPixelAt(x,y))++n;
+            return n;
         };
         for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
             if(!mode(tab))return false;pump(220);
+            const auto before=graph->createComponentSnapshot(graph->getLocalBounds());
             solo(1,true);solo(4,true);pump(60);
             auto image=graph->createComponentSnapshot(graph->getLocalBounds());
-            if(!rail(image,1)||!rail(image,4)||rail(image,2))return false;
+            const int rail=juce::roundToInt(plot.getY()+20.f),label=juce::roundToInt(plot.getY()+24.f);
+            if(changed(before,image,1,rail,3)||changed(before,image,4,rail,3)
+                ||changed(before,image,1,label,14)<5||changed(before,image,4,label,14)<5)return false;
             if(!save(image,"surgery-ui-solo-union-"+juce::String(tab)+".png"))return false;
             solo(1,false);pump(40);image=graph->createComponentSnapshot(graph->getLocalBounds());
-            if(rail(image,1)||!rail(image,4))return false;
+            if(changed(before,image,1,label,14)>0||changed(before,image,4,label,14)<5)return false;
             solo(4,false);pump(40);
-            if(rail(graph->createComponentSnapshot(graph->getLocalBounds()),4))return false;
+            if(changed(before,graph->createComponentSnapshot(graph->getLocalBounds()),4,label,14)>0)return false;
         }
         graph->setFrozen(false);
         if(!mode("BAND MODE"))return false;
