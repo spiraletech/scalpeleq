@@ -10,7 +10,8 @@
 #include <memory>
 using namespace scalpel::blood;
 int main(){
-    Field f,reference;Field::Columns input{};
+    auto fStorage=std::make_unique<Field>(),referenceStorage=std::make_unique<Field>();
+    auto& f=*fStorage;auto& reference=*referenceStorage;Field::Columns input{};
     auto bounded=[](const auto& p,float lo,float hi){return std::all_of(p.begin(),p.end(),[=](float x){return std::isfinite(x)&&x>=lo&&x<=hi;});};
     for(int n=0;n<60;++n)f.step(input);
     if(!std::all_of(f.energy().begin(),f.energy().end(),[](float x){return x==0;}))return 1;
@@ -30,7 +31,7 @@ int main(){
     std::array<float,512> db;db.fill(-144);db[400]=-20;db[401]=std::numeric_limits<float>::quiet_NaN();
     const auto c=Field::columns(db);
     if(*std::max_element(c.begin(),c.end())<.66f)return 7;
-    Field active;input.fill(.7f);for(int n=0;n<180;++n)active.step(input);
+    auto activeStorage=std::make_unique<Field>();auto& active=*activeStorage;input.fill(.7f);for(int n=0;n<180;++n)active.step(input);
     const auto a=active.shade(.5f,.4f,.7f,Mode::onyx,{.2f,.65f,.9f});
     const auto b=active.shade(.5f,.4f,.7f,Mode::fusion,{.2f,.65f,.9f});
     const auto h=active.shade(.5f,.4f,.7f,Mode::heatmap,{.2f,.65f,.9f});
@@ -41,7 +42,8 @@ int main(){
     // geometry, dark silence, local pigment and deterministic raster replay.
     {
         using namespace scalpel::optics;
-        Mesh mesh,repeat;
+        auto meshStorage=std::make_unique<Mesh>(),repeatStorage=std::make_unique<Mesh>();
+        auto& mesh=*meshStorage;auto& repeat=*repeatStorage;
         std::array<float,256> frame{};frame.fill(-144.f);
         mesh.build(frame,frame,60.f,active,false,false,0);
         for(const auto& cell:mesh.cells)if(cell.opacity!=0.f)return 10;
@@ -109,7 +111,7 @@ int main(){
     // Wrapped geometry and production depth raster share this proof.
     {
         using scalpel::optics::WrappedAnatomy;
-        WrappedAnatomy mesh;
+        auto meshStorage=std::make_unique<WrappedAnatomy>();auto& mesh=*meshStorage;
         std::array<float,256> frame{};frame.fill(-144.f);
         mesh.build(frame,60.f,active,false);
         for(const auto& n:mesh.nodes)if(n.y!=1.f||n.z!=0.f)return 27;
@@ -273,7 +275,7 @@ int main(){
             double checksum=0;
             std::array<float,256> frame{};
             TemporalAnatomy history;
-            Field fluid;Field::Columns drive{};
+            auto fluidStorage=std::make_unique<Field>();auto& fluid=*fluidStorage;Field::Columns drive{};
             for(int n=-warmup;n<samples;++n){
                 const auto begin=Clock::now();
                 for(int instance=0;instance<instances;++instance){
