@@ -147,6 +147,20 @@ int main(){
         }
         if(front==0||rear==0)return 33;
         using namespace scalpel::optics;
+        // SILK60 transmission lookup must retain the original analytic
+        // Beer-Lambert law within sub-channel precision, including endpoints.
+        float maxTransmissionError=0.f,previousTransmission=1.f;
+        for(int i=0;i<=16384;++i){
+            const float thickness=float(i)/16384;
+            const float actual=WrappedRaster::opticalTransmission(thickness);
+            const float expected=std::exp(-2.4f*thickness);
+            maxTransmissionError=std::max(maxTransmissionError,std::abs(actual-expected));
+            if(actual>previousTransmission||actual<=0.f||actual>1.f)return 57;
+            previousTransmission=actual;
+        }
+        if(maxTransmissionError>1.e-6f||WrappedRaster::opticalTransmission(0.f)!=1.f||
+           WrappedRaster::opticalTransmission(1.f)!=std::exp(-2.4f))return 58;
+        std::cout<<"SILK60 TRANSMISSION: max error="<<maxTransmissionError<<" PASS\n";
         WrappedRaster::Pixel p,q;
         const Cell nearCell{{.8f,.4f,.2f},.5f},farCell{{.2f,.4f,.8f},.5f};
         p.add(2.f,nearCell);p.add(-2.f,farCell);q.add(-2.f,farCell);q.add(2.f,nearCell);

@@ -6,6 +6,20 @@
 namespace scalpel::optics {
 class WrappedRaster final {
 public:
+    // Linear interpolation of Beer–Lambert transmission over thickness [0,1].
+    // 2048 intervals: analytic interpolation error <= 2.4^2/(8*2048^2)
+    // before floating-point rounding. Preserve endpoints and monotonicity.
+    static float opticalTransmission(float thickness) noexcept {
+        constexpr int steps=2048;
+        static const auto table=[] {
+            std::array<float,steps+1> values{};
+            for(int i=0;i<=steps;++i)values[(size_t)i]=std::exp(-2.4f*(float(i)/steps));
+            return values;
+        }();
+        const float p=unit(thickness)*steps;
+        const int k=std::min(steps-1,(int)p);
+        return std::lerp(table[(size_t)k],table[(size_t)k+1],p-k);
+    }
     struct Layer {float z=0;Cell material{};float nx=0,ny=0,nz=1;};
     struct Pixel {
         Layer front{},rear{};
@@ -25,7 +39,7 @@ public:
             const float span=std::max(0.f,front.z-rear.z);
             if(span<1.e-4f)return composite();
             const float thickness=unit(span/std::max(1.f,viewportHeight));
-            const float transmission=std::exp(-2.4f*thickness);
+            const float transmission=WrappedRaster::opticalTransmission(thickness);
             const float mediumAlpha=1.f-transmission;
             const float a=unit(front.material.opacity);
             const float m=(1.f-a)*mediumAlpha;

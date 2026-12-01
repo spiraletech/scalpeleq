@@ -23,10 +23,21 @@ public:
     template<class Frame>
     void build(const Frame& shown,float range,const blood::Field& fluid,bool liquid,
                const TemporalAnatomy* temporal=nullptr,float viewportHeight=255.f,float viewportWidth=921.f) noexcept {
-        constexpr float pi=3.14159265358979323846f;
         range=std::clamp(range,24.f,144.f);
         viewportHeight=std::clamp(viewportHeight,1.f,1024.f);
         viewportWidth=std::clamp(viewportWidth,1.f,4096.f);
+        // The angular lattice is fixed for every frame. Reuse the original
+        // float trigonometry at all rings, including opposite-side samples.
+        struct Angles {std::array<float,V> cosine{},sine{};};
+        static const Angles angles=[] {
+            Angles a;
+            for(int j=0;j<V;++j){
+                const float theta=2.f*3.14159265358979323846f*j/V;
+                a.cosine[(size_t)j]=std::cos(theta);
+                a.sine[(size_t)j]=std::sin(theta);
+            }
+            return a;
+        }();
         const float cs=std::cos(tilt),sn=std::sin(tilt);
         for(int i=0;i<=U;++i){
             const float u=float(i)/U,L=unit((interpolate(shown,u)+range)/range);
@@ -39,13 +50,13 @@ public:
             float lo=1.e9f,hi=-1.e9f,topScale=1.f;
             std::array<float,V> projected{},perspective{};
             for(int j=0;j<V;++j){
-                const float theta=2.f*pi*j/V;
-                const float d=.5f+.5f*std::cos(theta);
+                const float cosTheta=angles.cosine[(size_t)j],sinTheta=angles.sine[(size_t)j];
+                const float d=.5f+.5f*cosTheta;
                 const float displacement=liquid?std::tanh(blood::Field::sample(fluid.displacement(),u,d)*.25f):0.f;
-                const float wy=-h*std::cos(theta);
+                const float wy=-h*cosTheta;
                 // Increase internal radial compliance; the normalized projected
                 // top and bottom remain fixed by the existing floor lock.
-                const float wz=thickness*std::sin(theta)*(1.f+.18f*displacement);
+                const float wz=thickness*sinTheta*(1.f+.18f*displacement);
                 const float y=wy*cs-wz*sn,z=wy*sn+wz*cs;
                 const float scale=focal/(focal-z);
                 auto& n=nodes[(size_t)index(i,j)];
@@ -82,7 +93,7 @@ public:
             f.normalX=nx;f.normalY=ny;f.normalZ=nz;
             f.depth=(a.z+b.z+d.z+nodes[(size_t)f.c].z)*.25f;
             const float u=(i+.5f)/U;
-            const float oppositeDepth=.5f+.5f*std::cos(2.f*pi*oppositeIndex(j)/V);
+            const float oppositeDepth=.5f+.5f*angles.cosine[(size_t)oppositeIndex(j)];
             f.opposite=liquid?unit(blood::Field::sample(fluid.optics(),u,oppositeDepth)):0.f;
             f.diffuse=unit(-.2f*nx-.7f*ny+.685f*nz);
             f.specular=std::pow(unit(-.11f*nx-.38f*ny+.918f*nz),12.f);
