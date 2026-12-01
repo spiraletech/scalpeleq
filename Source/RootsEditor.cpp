@@ -555,7 +555,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         }
                         const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
                         const auto lit=material==3
-                            ?scalpel::optics::matrixGridColour(base,matrixGrid_.at(x,y),strength,illumination)
+                            ?scalpel::optics::matrixGridColour(base,wrappedRaster_.pixel(x,y).valid?matrixGrid_.at(x,y):scalpel::optics::rectilinearMatrixGrid(x+.5f,y+.5f,pixels.width,pixels.height),strength,illumination)
                             :scalpel::optics::interpretedLight(base,depth,illumination,true,heatOn);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
                     }
@@ -1842,8 +1842,7 @@ void BandsEditor::timerCallback(){
         PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"phase"))>=.5f;
     phase_.setEnabled(phaseAvailable);
     phase_.setToggleState(phaseAvailable&&phaseRequested,juce::dontSendNotification);
-    phase_.setTooltip(phaseAvailable?"Adaptive interchannel phase correction for this stereo BAND."
-        :"PHASE inactive: requires an enabled, present STEREO BAND. Saved setting is retained.");
+    // Button hover remains empty under the protected no-tooltip contract.
 thresholdLabel_.setText("COMP THRESHOLD",
                             juce::dontSendNotification);
     updateBandTerritoryButtons();
