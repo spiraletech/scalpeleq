@@ -117,15 +117,19 @@ int main(){
         mesh.build(frame,60.f,active,false);
         for(int i=0;i<=WrappedAnatomy::U;++i){
             const float u=float(i)/WrappedAnatomy::U;
-            float ymin=1.f,ymax=0.f,zmin=1.e9f,zmax=-1.e9f;
+            float ymin=1.f,ymax=0.f,zmin=1.e9f,zmax=-1.e9f,centreY=0.f;
             for(int j=0;j<WrappedAnatomy::V;++j){
                 const auto& n=mesh.nodes[(size_t)WrappedAnatomy::index(i,j)];
                 if(!bounded(std::array{n.x,n.y},0,1)||!std::isfinite(n.z))return 28;
                 ymin=std::min(ymin,n.y);ymax=std::max(ymax,n.y);zmin=std::min(zmin,n.z);zmax=std::max(zmax,n.z);
+                centreY+=n.worldY/float(WrappedAnatomy::V);
                 if(WrappedAnatomy::oppositeIndex(WrappedAnatomy::oppositeIndex(j))!=j)return 29;
             }
             const float top=1.f-scalpel::blood::unit((scalpel::optics::interpolate(frame,u)+60.f)/60.f);
             if(std::abs(ymin-top)>1.e-5f||zmax<=zmin||ymax!=1.f||mesh.bottom[(size_t)i]!=1.f)return 30;
+            // The ring's world-space centre must follow the contour above
+            // the fixed floor, not remain locally centred at zero.
+            if(std::abs(centreY-255.f*(1.f-.5f*(1.f-top)))>.001f)return 46;
         }
         for(int i=0;i<WrappedAnatomy::U;++i){
             const auto& seam=mesh.faces[(size_t)i*WrappedAnatomy::V+WrappedAnatomy::V-1];

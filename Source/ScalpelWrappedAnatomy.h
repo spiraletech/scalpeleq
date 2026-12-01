@@ -47,7 +47,12 @@ public:
                 const float y=wy*cs-wz*sn,z=wy*sn+wz*cs;
                 const float scale=focal/(focal-z);
                 auto& n=nodes[(size_t)index(i,j)];
-                n.worldY=y;n.worldZ=z;n.z=z;
+                // Ring-local y is suitable for perspective projection, but
+                // not for normals along the frequency axis. Include the
+                // actual baseline-anchored centreline in world coordinates.
+                // Otherwise neighbouring rings are lit as if their centres
+                // all occupied the same horizontal plane.
+                n.worldY=(viewportHeight-h)+y;n.worldZ=z;n.z=z;
                 projected[j]=y*scale;perspective[j]=scale;
                 if(projected[j]<lo){lo=projected[j];topScale=scale;}
                 hi=std::max(hi,projected[j]);
