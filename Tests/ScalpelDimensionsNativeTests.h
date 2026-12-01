@@ -19,7 +19,7 @@ inline bool verifyScalpelDimensions(){
         if(b->getComponentID()=="black-blood-vital")vital=b;
         if(b->getButtonText()=="X-RAY")xray=b;
     }
-    if(!vital||!xray||vital->isVisible()||vital->getBounds()!=controls::function(2).toNearestInt()
+    if(!vital||!xray||vital->isVisible()||vital->getBounds()!=controls::function(0).toNearestInt()
         ||xray->getBounds()!=juce::Rectangle<int>(1084,190,124,34))return fail(__LINE__);
     const auto* constraint=e->getConstrainer();
     if(!constraint||std::abs(constraint->getFixedAspectRatio()-editorAspect)>1.e-9||constraint->getMinimumHeight()!=524||constraint->getMaximumHeight()!=1048)return fail(__LINE__);
@@ -108,7 +108,7 @@ inline bool verifyScalpelDimensions(){
     };
     for(int i=0;i<4;++i){
         auto* b=button(opticalLabels[(size_t)i]);
-        if(!b||!b->isVisible()||b->getBounds()!=controls::function(i).toNearestInt())return fail(__LINE__);
+        if(!b||!b->isVisible()||b->getBounds()!=controls::function(i==0?2:i==2?0:i).toNearestInt())return fail(__LINE__);
         if(!click(opticalLabels[(size_t)i])||!lowerExclusive(i))return fail(__LINE__);
         if(i==2){
             if(p.apvts.getRawParameterValue("black_blood_enabled")->load()<.5f)return fail(__LINE__);
