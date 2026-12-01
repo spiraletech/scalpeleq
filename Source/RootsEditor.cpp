@@ -91,7 +91,34 @@ juce::Point<float> BandsGraph::boundaryPoint(int node,const scalpel::bands::Mode
     const int bandOrdinal=node/2;
     const auto anchor=node%2==0?Anchor::left:Anchor::right;
     const float x=freqToX((float)model.frequency(bandOrdinal,anchor));
-    return {juce::jlimit(graph.getX()+10.f,graph.getRight()-10.f,x),graph.getCentreY()};
+    // Pack display handles on the protected common rail without modifying
+    // frequency, routing or saved link state. Equal-frequency right/left
+    // handles remain independently targetable.
+    constexpr float radius=10.f, spacing=22.f;
+    const float lo=graph.getX()+radius,hi=graph.getRight()-radius;
+    std::array<int,prism::bands::v2::kNodes> order{};
+    std::array<float,prism::bands::v2::kNodes> positions{};
+    int count=0;
+    for(int i=0;i<prism::bands::v2::kNodes;++i){
+        if(!model.bands[(size_t)(i/2)].present)continue;
+        order[(size_t)count++]=i;
+        positions[(size_t)i]=freqToX((float)model.frequency(i/2,i%2?Anchor::right:Anchor::left));
+    }
+    std::sort(order.begin(),order.begin()+count,[&](int a,int b){
+        if(positions[(size_t)a]!=positions[(size_t)b])return positions[(size_t)a]<positions[(size_t)b];
+        if(a%2!=b%2)return a%2>b%2;
+        return a<b;
+    });
+    if(count==0||!model.bands[(size_t)bandOrdinal].present)
+        return {juce::jlimit(lo,hi,x),graph.getCentreY()};
+    const float step=count>1?juce::jmin(spacing,(hi-lo)/(float)(count-1)):spacing;
+    for(int i=0;i<count;++i){
+        const auto k=(size_t)order[(size_t)i];
+        const float lower=i==0?lo:positions[(size_t)order[(size_t)(i-1)]]+step;
+        const float upper=hi-step*(float)(count-1-i);
+        positions[k]=juce::jlimit(juce::jmin(lower,upper),upper,positions[k]);
+    }
+    return {positions[(size_t)node],graph.getCentreY()};
 }
 int BandsGraph::hitNode(juce::Point<float> p,bool cycleCoincidentBand)const{
     float nearest=18.0f;
@@ -743,15 +770,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             const auto& band=bandModel.bands[(size_t)bandOrdinal];
             if(!band.present||!(soloMask&(1u<<bandOrdinal)))continue;
             const float lo=freqToX((float)band.left),hi=freqToX((float)band.right);
-            const auto pigment=colour(bandOrdinal);
-            // Full territory wash plus crisp upper rail; no fabricated
-            // floor response. MUTE remains a separate lower marker.
-            g.setColour(pigment.withAlpha(.085f));
-            g.fillRect(lo,r.getY(),hi-lo,r.getHeight());
-            g.setColour(pigment.brighter(.35f));
-            g.fillRect(lo,r.getY()+20.f,hi-lo,3.f);
-            if(hi-lo>=34.f)
-                scalpel::omnis::text(g,"SOLO",{lo,r.getY()+24.f,hi-lo,14.f},10,.93f,true);
+            // SOLO is text-only. Never paint a second coloured band or rail.
+            const float w=juce::jmin(juce::jmax(34.f,hi-lo),r.getWidth());
+            const float x=juce::jlimit(r.getX(),r.getRight()-w,(lo+hi-w)*.5f);
+            g.setColour(colour(bandOrdinal).brighter(.35f));
+            scalpel::omnis::text(g,"BAND",{x,r.getY()+24.f,w,14.f},10,.93f,true);
         }
     }
     // MUTE is a territory command, not the selected band's gain response.
@@ -787,11 +810,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         const auto anchor=i%2?scalpel::bands::Anchor::right:
                                 scalpel::bands::Anchor::left;
         const auto persistentLink=bandModel.link(bandOrdinal,anchor);
-        const auto linked=bandModel.touchingNeighbor(bandOrdinal,anchor);
+        const auto linked=persistentLink;
         const int linkedNode=linked.band<0?-1:
             linked.band*2+(linked.anchor==scalpel::bands::Anchor::right);
-        if(linkedNode>=0&&i>linkedNode)continue; // one fused shared magnet
-        const bool focused=bandOrdinal==selectedBandTerritory||linked.band==selectedBandTerritory;
+        const bool focused=bandOrdinal==selectedBandTerritory;
         if(focused!=(pass==1))continue;
         const float hz=(float)bandModel.frequency(bandOrdinal,anchor);
         const float guideX=freqToX(hz);
@@ -810,24 +832,21 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         g.setColour(col.withAlpha(enabled?(focused?0.24f:0.045f):0.025f));
         g.fillEllipse(x-10,y-10,20,20);
         const auto disabled=juce::Colour(polished?0xff49545b:0xff6d6056);
-        if(linked.band>=0){
-            const auto partner=colour(linked.band);
-            const auto leftColour=anchor==scalpel::bands::Anchor::right?col:partner;
-            const auto rightColour=anchor==scalpel::bands::Anchor::right?partner:col;
-            const auto bounds=juce::Rectangle<float>(x-6.5f,y-6.5f,13.f,13.f);
-            {
-                juce::Graphics::ScopedSaveState half(g);
-                g.reduceClipRegion(juce::Rectangle<float>(x-7.f,y-7.f,7.f,14.f).toNearestInt());
-                g.setColour(enabled?leftColour:disabled);g.fillEllipse(bounds);
+        if(linkedNode>=0&&i<linkedNode){
+            const auto partner=boundaryPoint(linkedNode,bandModel);
+            const float left=juce::jmin(x,partner.x)+9.f;
+            const float right=juce::jmax(x,partner.x)-9.f;
+            if(right>left){
+                g.setColour(juce::Colours::white.withAlpha(.8f));
+                g.drawLine(left,y,right,y,2.f);
             }
-            {
-                juce::Graphics::ScopedSaveState half(g);
-                g.reduceClipRegion(juce::Rectangle<float>(x,y-7.f,7.f,14.f).toNearestInt());
-                g.setColour(enabled?rightColour:disabled);g.fillEllipse(bounds);
-            }
-        }else{
-            g.setColour(enabled?col:disabled);g.fillEllipse(x-6.5f,y-6.5f,13,13);
         }
+        // The true frequency guide stays fixed; a displaced handle gets
+        // a fine leader on the rail, not a fabricated EQ frequency.
+        if(std::abs(x-guideX)>1.f){
+            g.setColour(col.withAlpha(.55f));g.drawLine(guideX,y,x,y,1.f);
+        }
+        g.setColour(enabled?col:disabled);g.fillEllipse(x-6.5f,y-6.5f,13,13);
         if(enabled||i==selected_||solo||focused){
             g.setColour(linked.band>=0?juce::Colours::white:
                 (solo?juce::Colours::white:col.brighter(0.65f)));
@@ -1068,8 +1087,8 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
     const double pointerHz=xToFreq(freqToX(dragStartHz_)+e.position.x-dragStartX_);
     const double next=snappedFrequency(pointerHz,e.mods.isCtrlDown(),bandOrdinal,anchor);
     const bool wasFree=model.touchingNeighbor(bandOrdinal,anchor).band<0;
-    if(model.moveSeam(bandOrdinal,anchor,next)&&wasFree&&!e.mods.isCtrlDown()
-       &&model.link(bandOrdinal,anchor).band<0&&snapTargetHz_>0.0){
+    if(model.moveSeam(bandOrdinal,anchor,next)&&!e.mods.isCtrlDown()
+       &&model.link(bandOrdinal,anchor).band<0&&(!wasFree||snapTargetHz_>0.0)){
         bool connected=false;
         for(int other=0;other<7&&!connected;++other){
             if(other==bandOrdinal||!model.bands[(size_t)other].present
@@ -1962,8 +1981,9 @@ void BandsEditor::layoutRack(){
     }
     const std::array<juce::Button*,4> b{&mono_,&solo_,&phase_,&limit_};
     for(int i=0;i<4;++i){place(carveSlotButtons_[(size_t)i],controls::function(i));place(*b[(size_t)i],controls::function(i));}
-    for(int i=0;i<4;++i)if(i!=2)place(opticalButtons_[(size_t)i],controls::function(i));
-    place(vitalButton_,controls::function(2));
+    // Captain WP09D.55: swap physical positions, not saved optical mode IDs.
+    for(int i=0;i<4;++i)if(i!=2)place(opticalButtons_[(size_t)i],controls::function(i==0?2:i));
+    place(vitalButton_,controls::function(0));
     selection_.setBounds(42,540,190,20);
     place(heatToggle_,controls::power(false));place(freezeButton_,controls::power(true));
     transitionShield_.setBounds(content.getSmallestIntegerContainer());transitionShield_.toFront(false);
