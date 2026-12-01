@@ -498,7 +498,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=scalpel::blood::unit((v-top)/level);
-                        auto cell=wrappedRaster_.pixel(x,y).volume(basePigment,r.getHeight(),history.focus);
+                        auto cell=wrappedRaster_.refractedVolume(x,y,basePigment,r.getHeight(),history.focus);
                         if(cell.opacity<=0.f){
                             // Retain narrow measured peaks between optical rings.
                             cell={scalpel::optics::scale(basePigment,.42f+.27f*std::sin(juce::MathConstants<float>::pi*depth)),.88f*scalpel::blood::smooth(level/.035f)};

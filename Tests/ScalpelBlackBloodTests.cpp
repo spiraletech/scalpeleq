@@ -165,16 +165,38 @@ int main(){
            empty.volume(pigmentVolume,255.f,.3f).opacity!=0.f)return 44;
         if(!bounded(std::array{dv.colour.r,dv.colour.g,dv.colour.b,dv.opacity},0,1))return 45;
         std::cout<<"VOLUME: thickness-dependent absorption and scattering, order-independent depth, edge and silence PASS\n";
+        // VITRUM: bounded deflection; transparent and disconnected
+        // neighbours are never used. Rear colour changes cannot change alpha.
+        WrappedRaster::Pixel glass,disjoint,thin;
+        glass.add(65.f,nearCell,.6f,-.6f,.529f);glass.add(-65.f,farCell);
+        disjoint.add(300.f,nearCell);disjoint.add(250.f,farCell);
+        thin.add(2.f,nearCell,.6f,-.6f,.529f);
+        const auto offset=WrappedRaster::refractionOffset(glass,255.f);
+        const auto noOffset=WrappedRaster::refractionOffset(thin,255.f);
+        const auto shifted=glass.volume(pigmentVolume,255.f,.3f,&nearCell.colour);
+        const auto direct=glass.volume(pigmentVolume,255.f,.3f);
+        if(offset[0]>=0.f||offset[1]<=0.f||std::abs(offset[0])>2.2f||std::abs(offset[1])>2.2f||
+           noOffset[0]!=0.f||noOffset[1]!=0.f||
+           WrappedRaster::compatibleRear(glass,disjoint)||WrappedRaster::compatibleRear(glass,empty)||
+           !WrappedRaster::compatibleRear(glass,glass)||
+           shifted.opacity!=direct.opacity||shifted.colour.r<=direct.colour.r)return 47;
         WrappedRaster raster(180,72);
         raster.render(mesh,frame,60.f,0,nullptr);
-        int filled=0,dual=0;
+        int filled=0,dual=0,refracted=0;
         for(int y=0;y<72;++y)for(int x=0;x<180;++x){
             const auto& pixel=raster.pixel(x,y);const auto cell=pixel.composite();
             if(!bounded(std::array{cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity},0,1))return 39;
             if(pixel.valid)++filled;
             if(pixel.valid&&pixel.front.z-pixel.rear.z>.01f)++dual;
+            const auto originalVolume=pixel.volume(pigmentVolume,255.f,.3f);
+            const auto refractedVolume=raster.refractedVolume(x,y,pigmentVolume,255.f,.3f);
+            if(!bounded(std::array{refractedVolume.colour.r,refractedVolume.colour.g,refractedVolume.colour.b,refractedVolume.opacity},0,1)||
+               originalVolume.opacity!=refractedVolume.opacity)return 48;
+            if(std::abs(originalVolume.colour.r-refractedVolume.colour.r)>1.e-5f)++refracted;
         }
         if(filled<500||dual<filled/2)return 40;
+        if(refracted==0)return 49;
+        std::cout<<"VITRUM: bounded interior rear sampling, unchanged alpha, no disconnected sampling PASS\n";
         // Fixed floor in all display ranges, with/without liquid and history.
         TemporalAnatomy history;for(int n=0;n<120;++n)history.advance(frame,1./60.);
         for(float range:{24.f,60.f,144.f})for(bool liquid:{false,true}){
