@@ -481,28 +481,28 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                 // The optical lattice is intentionally coarser than the FFT.
                 // Restore narrow measured peaks that fall between mesh columns,
                 // and apply thermal pigment at full raster resolution. Keep the
-                // irregular rear boundary; do not manufacture a new envelope.
+                // fixed outer floor; keep irregular anatomy inside the body.
                 for(int x=0;x<pixels.width;++x){
                     const float u=(x+.5f)/pixels.width;
                     const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
                     if(level<=0.f)continue;
                     const float top=1.f-level;
                     const float strength=prism::roots::visual::heatmapStrength(sampleContour(bands_,u));
-                    const float pos=u*scalpel::optics::WrappedAnatomy::U;
-                    const int col=juce::jlimit(0,scalpel::optics::WrappedAnatomy::U-1,(int)pos);
-                    const float bottom=std::lerp(mesh.bottom[(size_t)col],mesh.bottom[(size_t)col+1],pos-col);
+                    // Fill to the actual graph floor, not a coarse interpolated
+                    // mesh boundary. Every active spectral column stays attached.
+                    auto basePigment=scalpel::optics::anatomical(u);
+                    if(material==1)basePigment=scalpel::optics::mix(basePigment,scalpel::optics::fusion(u),.40f);
+                    if(material==3)basePigment=scalpel::optics::mix(basePigment,scalpel::optics::rgb(0x7eaca0),.38f);
                     for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
-                        if(v<top||v>=bottom)continue;
-                        const float depth=scalpel::blood::unit((v-top)/juce::jmax(.0001f,bottom-top));
+                        if(v<top)continue;
+                        const float depth=scalpel::blood::unit((v-top)/level);
                         auto cell=wrappedRaster_.pixel(x,y).composite();
                         if(cell.opacity<=0.f){
                             // Retain narrow measured peaks between optical rings.
-                            auto pigment=scalpel::optics::anatomical(u);
-                            if(material==1)pigment=scalpel::optics::mix(pigment,scalpel::optics::fusion(u),.40f);
-                            if(material==3)pigment=scalpel::optics::mix(pigment,scalpel::optics::rgb(0x7eaca0),.38f);
-                            cell={scalpel::optics::scale(pigment,.42f+.27f*std::sin(juce::MathConstants<float>::pi*depth)),.88f*scalpel::blood::smooth(level/.035f)};
+                            cell={scalpel::optics::scale(basePigment,.42f+.27f*std::sin(juce::MathConstants<float>::pi*depth)),.88f*scalpel::blood::smooth(level/.035f)};
                         }
+                        cell=scalpel::optics::anchorFloor(cell,basePigment,depth,level);
                         auto current=juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity);
                         if(heatOn&&strength>0.f){
                             const auto pigment=scalpel::optics::heatPigment({current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()},strength,depth);

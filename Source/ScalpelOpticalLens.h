@@ -58,15 +58,15 @@ struct Mesh {
             const float curl=std::clamp((left+right-2*L)*18.f,-1.f,1.f);
             const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
             const float tension=history.focus*(.06f+.04f*history.fast);
-            const float recess=L*(.035f+.10f*smooth(std::abs(curl))+.025f*history.context);
+            // Preserve interior curvature, but never lift the outer floor.
             for(int y=0;y<=layers;++y){
                 const float d=float(y)/layers,arch=(y==0||y==layers)?0.f:std::max(0.f,std::sin(pi*d));
                 const float motion=liquid?std::tanh(blood::Field::sample(fluid.displacement(),u,d)*.25f):0.f;
                 // Shared vertices. Depth is an inflated cross-section, not a stack of lines.
-                // Top edge remains anchored to measured contour; lower edge hangs above floor.
+                // Top edge remains anchored to measured contour; lower edge stays on the floor.
                 const float z=L*arch*(.42f+.06f*curl+.05f*motion+tension);
                 const float lateral=.012f*arch*L*(1.f-2.f*u)+.005f*arch*motion*L;
-                const float body=std::lerp(1.f-L,1.f-recess,d);
+                const float body=std::lerp(1.f-L,1.f,d);
                 vertex(x,y)={unit(u+lateral),unit(body+.035f*z*curl),z};
             }
         }
@@ -134,6 +134,19 @@ inline RGB heatPigment(RGB material,float measuredStrength,float depth) noexcept
     const auto pigment=thermal(unit(.26f+.94f*measuredStrength-.36f*depth));
     const float contrast=.55f+.45f*brightness;
     return mix(material,scale(pigment,contrast),.88f*smooth(measuredStrength/.16f)*(.86f+.14f*(1.f-depth)));
+}
+// Finish only pixels INSIDE the displayed measured silhouette. Preserve the
+// inner mesh, but give its deepest material a continuous visible foundation.
+// No baseline line, fabricated silent energy, or movement of the FFT contour.
+inline Cell anchorFloor(Cell cell,RGB pigment,float depth,float level) noexcept {
+    level=unit(level);depth=unit(depth);
+    if(level<=0.f)return {};
+    const float presence=smooth(level/.035f);
+    const float footing=smooth((depth-.82f)/.18f);
+    const RGB base=scale(pigment,.36f);
+    cell.colour=mix(cell.colour,base,.42f*footing);
+    cell.opacity=std::max(unit(cell.opacity),.80f*presence*footing);
+    return cell;
 }
 inline RGB rim(float u,float energy,int mode,bool heat,bool xray) noexcept {
     if(xray)return rgb(0xb8bcc0);

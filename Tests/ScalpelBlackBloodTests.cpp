@@ -117,15 +117,15 @@ int main(){
         mesh.build(frame,60.f,active,false);
         for(int i=0;i<=WrappedAnatomy::U;++i){
             const float u=float(i)/WrappedAnatomy::U;
-            float ymin=1.f,zmin=1.e9f,zmax=-1.e9f;
+            float ymin=1.f,ymax=0.f,zmin=1.e9f,zmax=-1.e9f;
             for(int j=0;j<WrappedAnatomy::V;++j){
                 const auto& n=mesh.nodes[(size_t)WrappedAnatomy::index(i,j)];
                 if(!bounded(std::array{n.x,n.y},0,1)||!std::isfinite(n.z))return 28;
-                ymin=std::min(ymin,n.y);zmin=std::min(zmin,n.z);zmax=std::max(zmax,n.z);
+                ymin=std::min(ymin,n.y);ymax=std::max(ymax,n.y);zmin=std::min(zmin,n.z);zmax=std::max(zmax,n.z);
                 if(WrappedAnatomy::oppositeIndex(WrappedAnatomy::oppositeIndex(j))!=j)return 29;
             }
             const float top=1.f-scalpel::blood::unit((scalpel::optics::interpolate(frame,u)+60.f)/60.f);
-            if(std::abs(ymin-top)>1.e-5f||zmax<=zmin)return 30;
+            if(std::abs(ymin-top)>1.e-5f||zmax<=zmin||ymax!=1.f||mesh.bottom[(size_t)i]!=1.f)return 30;
         }
         for(int i=0;i<WrappedAnatomy::U;++i){
             const auto& seam=mesh.faces[(size_t)i*WrappedAnatomy::V+WrappedAnatomy::V-1];
@@ -153,6 +153,25 @@ int main(){
             if(pixel.valid&&pixel.front.z-pixel.rear.z>.01f)++dual;
         }
         if(filled<500||dual<filled/2)return 40;
+        // Fixed floor in all display ranges, with/without liquid and history.
+        TemporalAnatomy history;for(int n=0;n<120;++n)history.advance(frame,1./60.);
+        for(float range:{24.f,60.f,144.f})for(bool liquid:{false,true}){
+            mesh.build(frame,range,active,liquid,&history);
+            for(int i=0;i<=WrappedAnatomy::U;++i){
+                float base=0.f;
+                for(int j=0;j<WrappedAnatomy::V;++j)
+                    base=std::max(base,mesh.nodes[(size_t)WrappedAnatomy::index(i,j)].y);
+                if(base!=1.f||mesh.bottom[(size_t)i]!=1.f)return 42;
+            }
+        }
+        const auto pigment=anatomical(.25f);
+        const Cell original{{.2f,.3f,.4f},.3f};
+        const auto upper=anchorFloor(original,pigment,.4f,.8f);
+        const auto foot=anchorFloor({},pigment,1.f,.8f);
+        const auto quiet=anchorFloor({},pigment,1.f,0.f);
+        if(upper.colour.r!=original.colour.r||upper.opacity!=original.opacity||
+           foot.opacity<.79f||foot.colour.r<=0.f||quiet.opacity!=0.f)return 43;
+        std::cout<<"FLOOR LOCK: fixed lower geometry, interior-only depth, all ranges, liquid/history and silent coverage PASS\n";
         frame.fill(-144.f);mesh.build(frame,60.f,active,false);
         raster.render(mesh,frame,60.f,0,nullptr);
         for(int y=0;y<72;++y)for(int x=0;x<180;++x)if(raster.pixel(x,y).valid)return 41;

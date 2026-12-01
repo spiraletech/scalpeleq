@@ -31,9 +31,10 @@ public:
         for(int i=0;i<=U;++i){
             const float u=float(i)/U,L=unit((interpolate(shown,u)+range)/range);
             const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
-            const float rear=L*(.035f+.025f*history.context);
-            bottom[(size_t)i]=1.f-rear;
-            const float h=.5f*(L-rear)*viewportHeight;
+            // Captain floor lock: temporal anatomy may alter depth, never
+            // detach the projected body from the display-range baseline.
+            bottom[(size_t)i]=1.f;
+            const float h=.5f*L*viewportHeight;
             const float thickness=h*(.88f+.16f*history.focus);
             float lo=1.e9f,hi=-1.e9f,topScale=1.f;
             std::array<float,V> projected{},perspective{};
@@ -55,9 +56,9 @@ public:
                 auto& n=nodes[(size_t)index(i,j)];
                 const float t=hi-lo>1.e-6f?unit((projected[j]-lo)/(hi-lo)):0.f;
                 // Normalize the projected ring to the authoritative measured
-                // top and recessed bottom; perspective affects depth, not dB.
-                n.y=std::lerp(1.f-L,1.f-rear,t);
-                const float offset=std::clamp((u-.5f)*(perspective[j]-topScale),-.012f*L,.012f*L);
+                // top and fixed bottom; perspective affects depth, not dB.
+                n.y=std::lerp(1.f-L,1.f,t);
+                const float offset=std::clamp((u-.5f)*(perspective[j]-topScale),-.012f*L,.012f*L)*(1.f-smooth(t));
                 n.x=unit(u+offset);
             }
         }
