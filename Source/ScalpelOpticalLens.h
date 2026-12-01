@@ -52,7 +52,7 @@ struct Mesh {
             const float curl=std::clamp((left+right-2*L)*18.f,-1.f,1.f);
             const float recess=L*(.035f+.10f*smooth(std::abs(curl)));
             for(int y=0;y<=layers;++y){
-                const float d=float(y)/layers,arch=std::sin(pi*d);
+                const float d=float(y)/layers,arch=(y==0||y==layers)?0.f:std::max(0.f,std::sin(pi*d));
                 const float motion=liquid?std::tanh(blood::Field::sample(fluid.displacement(),u,d)*.25f):0.f;
                 // Shared vertices. Depth is an inflated cross-section, not a stack of lines.
                 // Top edge remains anchored to measured contour; lower edge hangs above floor.
@@ -81,7 +81,7 @@ struct Mesh {
             auto base=anatomical(u);
             if(mode==1)base=mix(base,fusion(u),.27f);
             if(mode==3)base=mix(base,rgb(0x7eaca0),.24f);
-            if(heat)base=mix(base,thermal(unit(.19f+.94f*energy-.29f*d)),.62f*smooth(energy/.12f));
+            if(heat||mode==2)base=mix(base,thermal(unit(.19f+.94f*energy-.29f*d)),(mode==2?.82f:.62f)*smooth(energy/.12f));
             auto colour=scale(base,radiance);
             cells[(size_t)y*columns+x]={colour,presence*(.90f-.13f*d)};
         }

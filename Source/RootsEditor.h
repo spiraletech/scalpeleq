@@ -277,6 +277,7 @@ private:
     scalpel::xray::FluidVolume3D mercury3D_;
     double mercuryElapsed_=1.0/60.0;
     unsigned mercuryPaintCount_=0;
+    std::array<float,7> opticalCacheKey_{};
     float mercuryPhase_=0;
     scalpel::xray::LiquidSurface<> mercurySurface_;
     juce::Image responseOverlay_;

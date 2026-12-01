@@ -49,7 +49,7 @@ int main(){
         for(int x=0;x<=columns;++x){
             const float u=float(x)/columns;
             if(std::abs(mesh.vertex(x,0).y-unit(-interpolate(frame,u)/60.f))>1.e-5f)return 12;
-            if(mesh.vertex(x,0).z!=0.f||mesh.vertex(x,8).z<=0.f||mesh.vertex(x,16).y>1.f)return 13;
+            if(mesh.vertex(x,0).z!=0.f||mesh.vertex(x,8).z<=0.f||mesh.vertex(x,16).z!=0.f||mesh.vertex(x,16).y>1.f)return 13;
         }
         int count=0;const auto put=[&](int x,int y,Cell c){if(x>=0&&x<720&&y>=0&&y<144&&bounded(std::array{c.colour.r,c.colour.g,c.colour.b,c.opacity},0,1))++count;};
         for(int y=0;y<layers;++y)for(int x=0;x<columns;++x){

@@ -458,10 +458,12 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     // Unified optical compositor: one pigment, one surface and one depth
     // projection. X-RAY owns connected shaded faces, never vertical bars.
     // Heat remains a separately switchable material pigment, not a 92% wash.
-    const bool needsNewFrame=!frozen_||mercuryPaintCount_++==0;
+    const std::array<float,7> opticalKey{rangeDb,morph,float(heatOn),float(xrayActive_),float(bloodActive_),float(opticalMode_),float(mode_)};
+    const bool needsNewFrame=!frozen_||mercuryPaintCount_==0||opticalKey!=opticalCacheKey_;
     const bool optical=xrayActive_||bloodActive_||heatOn||mode_==3;
     if(optical){
         if(needsNewFrame){
+            opticalCacheKey_=opticalKey;mercuryPaintCount_=1;
             mercuryMaterial_.clear(mercuryMaterial_.getBounds());
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::writeOnly);
             if(xrayActive_){
