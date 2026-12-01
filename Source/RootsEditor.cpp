@@ -297,6 +297,17 @@ void RootsGraph::selectNode(int i){
     if(onSelectNode)onSelectNode(selected_);
     repaint();
 }
+bool RootsGraph::toggleBandMuteFromMenu(int root){
+    if(root<0||root>=7||!loadBandModel().bands[(size_t)root].present)return false;
+    const auto id=PRISMVSTAudioProcessor::bandMuteId(root);
+    auto* parameter=processor_.apvts.getParameter(id);
+    if(!parameter)return false;
+    parameter->beginChangeGesture();
+    parameter->setValueNotifyingHost(pval(processor_.apvts,id)>=.5f?0.f:1.f);
+    parameter->endChangeGesture();
+    repaint();
+    return true;
+}
 void RootsGraph::showRootMenu(int root,juce::Component& button){
     selectNode(juce::jlimit(0,6,root)*2);
     popup(&button);
@@ -375,7 +386,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     }
     g.setOpacity(1);g.drawImage(staticFrame_,full);
     const auto bandModel=loadBandModel();
-    for(int root=0;root<scalpel::bands::count;++root) {
+    if(mode_!=3)for(int root=0;root<scalpel::bands::count;++root) {
         const auto& band=bandModel.bands[(size_t)root];
         if(!band.present||pval(processor_.apvts,
             PRISMVSTAudioProcessor::rootsRootControlId(root,"on"))<0.5f)continue;
@@ -483,7 +494,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                 const int b=(int)p;
                 const float db=std::lerp(displayBands[(size_t)b],displayBands[(size_t)std::min(b+1,N-1)],p-b);
                 const float level=scalpel::blood::unit((db+rangeDb)/rangeDb);
-                const auto tint=surgery::synesthesia::read(meaning,u);
+                const auto tint=opticalMode_==2?surgery::synesthesia::palette(u):surgery::synesthesia::read(meaning,u);
                 const float top=1-level;
                 for(int y=0;y<pixels.height;++y){
                     const float v=(y+.5f)/pixels.height;
@@ -556,6 +567,25 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     // Intentionally no outlined "heat bubbles": they obscured the true
     // contour and made HEAT MAP resemble a trail of rigid copper coins.
     g.restoreState();
+    // ANALYZE is a measurement lens, not a second band editor.
+    // No band tint, magnets, CARVE nodes, horizontal handle rail or
+    // selected-band telemetry. Preserve the real spectrum and hover.
+    if(mode_==3){
+        const auto metrics=spectralMetrics();
+        const auto output=displayDomain_==1?"MID OUT":displayDomain_==2?"SIDE OUT":"STEREO OUT";
+        const juce::String status=juce::String(output)+"  /  "+
+            (metrics.signalPresent?hzText(metrics.loudestHz)+" Hz  /  "+juce::String(metrics.loudestDb,1)+" dBFS":juce::String("NO SIGNAL"));
+        scalpel::omnis::text(g,status,r.reduced(12.f).removeFromTop(15.f),11,.82f,true,0,-1);
+        if(hover_&&r.contains(mouse_)){
+            const float hz=xToFreq(mouse_.x);
+            const auto bin=prism::analysis::LabBands::indexForFrequency(hz);
+            g.setColour(juce::Colours::white.withAlpha(.23f));
+            g.drawVerticalLine(juce::roundToInt(mouse_.x),r.getY(),r.getBottom());
+            const auto value=hzText(hz)+" Hz / "+juce::String(bands_[(size_t)bin],1)+" dBFS";
+            scalpel::omnis::text(g,value,r.reduced(12.f).removeFromTop(15.f),11,.9f,false,0,1);
+        }
+        return;
+    }
     // No GPU readiness label in Floor 01: it was misleading and no GPU
     // device is initialized by the active X-RAY paint path.
 
@@ -902,6 +932,7 @@ int RootsGraph::hitCarveNode(juce::Point<float> point) const {
 }
 void RootsGraph::mouseDown(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
+    if(mode_==3){repaint();return;}
     if(!e.mods.isPopupMenu()&&mode_==1){
         const int tab=hitCarveTab(e.position);
         if(tab>=0){
@@ -953,6 +984,7 @@ void RootsGraph::mouseDown(const juce::MouseEvent& e){
     }
 }
 void RootsGraph::mouseDrag(const juce::MouseEvent& e){
+    if(mode_==3){mouse_=e.position;hover_=true;repaint();return;}
     if(draggingCarve_>=0){
         const int root=selected_/2,slot=draggingCarve_;
         const auto id=[root,slot](const char* s){
@@ -1035,7 +1067,7 @@ void RootsGraph::mouseUp(const juce::MouseEvent&){
 }
 void RootsGraph::mouseMove(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
-    const bool movable=hitNode(e.position)>=0||hitBandInterior(e.position)>=0;
+    const bool movable=mode_!=3&&(hitNode(e.position)>=0||hitBandInterior(e.position)>=0);
     setMouseCursor(juce::MouseCursor(movable?
         juce::MouseCursor::DraggingHandCursor:
         juce::MouseCursor::NormalCursor));
@@ -1043,7 +1075,7 @@ void RootsGraph::mouseMove(const juce::MouseEvent& e){
 }
 void RootsGraph::mouseExit(const juce::MouseEvent&){hover_=false;repaint();}
 void RootsGraph::mouseDoubleClick(const juce::MouseEvent& e){
-    if(e.mods.isPopupMenu())return;
+    if(mode_==3||e.mods.isPopupMenu())return;
     // Finish any gesture opened by the second mouse-down before resetting.
     const int tab=mode_==1?hitCarveTab(e.position):-1;
     const int carve=tab>=0?tab:(mode_==1?hitCarveNode(e.position):-1);
@@ -1148,6 +1180,7 @@ void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
             routing.addItem(10+domain,domains[domain],changeDomain(candidate,domain),
                 (int)model.bands[(size_t)root].domain==domain);
         }
+        menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(root))>=.5f);
         menu.addSubMenu("BAND EQ DOMAIN",routing);
         juce::PopupMenu qMenu;
         constexpr std::array<double,5> qChoices{0.5,1.0,1.5,2.0,4.0};
@@ -1180,6 +1213,7 @@ void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
     menu.showMenuAsync(options,[safe,root,changeDomain](int id){
             if(safe==nullptr||id<=0)return;
             auto& graph=*safe;
+            if(id==30){graph.toggleBandMuteFromMenu(root);return;}
             auto layout=graph.loadBandModel();
             if(id>=20 && id<=24){
                 if(!layout.bands[(size_t)root].present)return;
@@ -1321,19 +1355,6 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     off_.onClick=[this]{setSelectedEnabled(false,false);};
     on_.setTooltip("Enable selected BAND processing; MUTE stays independent.");
     off_.setTooltip("Bypass selected BAND effects without muting its audio.");
-    mute_.setClickingTogglesState(false);
-    mute_.setTooltip("Mute the selected frequency territory in its assigned domain, independently of ON/OFF.");
-    mute_.onClick=[this]{
-        const auto id=PRISMVSTAudioProcessor::bandMuteId(node_/2);
-        if(auto* parameter=processor_.apvts.getParameter(id)){
-            parameter->beginChangeGesture();
-            parameter->setValueNotifyingHost(pval(processor_.apvts,id)>=.5f?0.f:1.f);
-            parameter->endChangeGesture();
-        }
-        mute_.setToggleState(pval(processor_.apvts,id)>=.5f,juce::dontSendNotification);
-        graph_.repaint();
-    };
-    addAndMakeVisible(mute_);
     static constexpr const char* labels[]{"BAND MODE","CARVE","ANALYZE"};
     for(int i=0;i<3;++i){
         auto& b=modeButtons_[(size_t)i];
@@ -1453,6 +1474,7 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     // Optical modes inherit the protected lower 2x2 control block.
     const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","HEATMAP","MATRIX"};
     for(int i=0;i<4;++i){
+        if(i==2)continue; // legacy optical HEATMAP remains host-automatable.
         auto& b=opticalButtons_[(size_t)i];
         b.setButtonText(opticalLabels[(size_t)i]);
         b.setClickingTogglesState(false);
@@ -1600,7 +1622,6 @@ void RootsEditor::bindNode(int n){
     phaseA_=std::make_unique<ButtonA>(processor_.apvts,rid("phase"),phase_);
     limitA_=std::make_unique<ButtonA>(processor_.apvts,rid("limit_on"),limit_);
     monoA_=std::make_unique<ButtonA>(processor_.apvts,rid("mono"),mono_);
-    mute_.setToggleState(pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(node_/2))>=.5f,juce::dontSendNotification);
     // ON/OFF issue explicit parameter commands; a ButtonAttachment would
     // also write its toggle state on click and race that command.
     soloA_=std::make_unique<ButtonA>(processor_.apvts,
@@ -1692,7 +1713,6 @@ void RootsEditor::setMode(int next){
     limit_.setVisible(mode_==0);
     on_.setVisible(mode_==0);
     off_.setVisible(mode_==0);
-    mute_.setVisible(mode_==0);
     solo_.setVisible(mode_==0);
     mono_.setVisible(mode_==0);
     const bool analyze=mode_==3;
@@ -1706,7 +1726,8 @@ void RootsEditor::setMode(int next){
     displayRange_.setVisible(analyze);displayRangeLabel_.setVisible(analyze);
     heatToggle_.setVisible(analyze);
     freezeButton_.setVisible(analyze);
-    for(auto& b:opticalButtons_)b.setVisible(analyze);
+    for(int i=0;i<4;++i)opticalButtons_[(size_t)i].setVisible(analyze&&i!=2);
+    vitalButton_.setVisible(analyze);
     selection_.setVisible(carve);
     status_.setVisible(false);
     detector_.setVisible(false);detectorLabel_.setVisible(false);
@@ -1813,8 +1834,6 @@ thresholdLabel_.setText("COMP THRESHOLD",
         PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"on"))>=.5f;
     on_.setToggleState(bandOn,juce::dontSendNotification);
     off_.setToggleState(!bandOn,juce::dontSendNotification);
-    mute_.setToggleState(pval(processor_.apvts,
-        PRISMVSTAudioProcessor::bandMuteId(node_/2))>=.5f,juce::dontSendNotification);
     const bool carveOn=pval(processor_.apvts,
         PRISMVSTAudioProcessor::carveId(node_/2,carveSlot_,"on"))>=.5f;
     carveOn_.setToggleState(carveOn,juce::dontSendNotification);
@@ -1909,7 +1928,6 @@ void RootsEditor::layoutRack(){
     graph_.setBounds(analyzer.toNearestInt());
     for(int i=0;i<3;++i){modeButtons_[(size_t)i].setBounds(scalpel::reference::tab(scalpel::reference::modePages[(size_t)i]));masterButtons_[(size_t)i].setBounds(scalpel::reference::masterButton(i));}
     masterLabel_.setBounds(21,170,89,20);graphPower_.setBounds(33,394,64,34);graphPower_.toFront(false);
-    vitalButton_.setBounds(1084,154,125,34);
     xrayButton_.setBounds(1084,190,124,34);peakHold_.setBounds(1084,362,124,34);
     // Integer native hit rectangles with fractional logical translation retain the
     // accepted centers; body and hit testing use the same component transform.
@@ -1918,7 +1936,6 @@ void RootsEditor::layoutRack(){
         c.setTransform(juce::AffineTransform::translation(r.getX()-bounds.getX(),r.getY()-bounds.getY()).followedBy(l.transform()));
     };
     place(on_,controls::power(false));place(off_,controls::power(true));
-    place(mute_,controls::mute());
     place(carveOn_,controls::power(false));place(carveOff_,controls::power(true));
     const auto labelAt=[](juce::Label& label,float x,float baseline,float width,float size){
         const auto r=juce::Rectangle<float>(x-width*.5f,baseline-20.f,width,26).toNearestInt();
@@ -1940,7 +1957,8 @@ void RootsEditor::layoutRack(){
     }
     const std::array<juce::Button*,4> b{&mono_,&solo_,&phase_,&limit_};
     for(int i=0;i<4;++i){place(carveSlotButtons_[(size_t)i],controls::function(i));place(*b[(size_t)i],controls::function(i));}
-    for(int i=0;i<4;++i)place(opticalButtons_[(size_t)i],controls::function(i));
+    for(int i=0;i<4;++i)if(i!=2)place(opticalButtons_[(size_t)i],controls::function(i));
+    place(vitalButton_,controls::function(2));
     selection_.setBounds(42,540,190,20);
     place(heatToggle_,controls::power(false));place(freezeButton_,controls::power(true));
     transitionShield_.setBounds(content.getSmallestIntegerContainer());transitionShield_.toFront(false);

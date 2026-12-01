@@ -429,14 +429,17 @@ bool runQualityTests(){
             if(muteId!="band"+juce::String(root+1)+"_mute"||!fresh->apvts.getParameter(muteId)
                ||fresh->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootControlId(root,"mute")))return false;
             const auto onId=PRISMVSTAudioProcessor::rootsRootControlId(root,"on");
-            juce::TextButton* mute=nullptr;
-            for(auto* c:ui->getChildren())if(auto* b=dynamic_cast<juce::TextButton*>(c);b&&b->isVisible()&&b->getButtonText()=="MUTE")mute=b;
-            if(!mute||!mute->onClick||mute->getToggleState())return false;
-            mute->onClick();
-            if(!mute->getToggleState()||fresh->apvts.getRawParameterValue(muteId)->load()<.5f||fresh->apvts.getRawParameterValue(onId)->load()<.5f)return false;
+            RootsGraph* bandGraph=nullptr;
+            for(auto* c:ui->getChildren()){
+                if(auto* b=dynamic_cast<juce::TextButton*>(c);b&&b->isVisible()&&b->getButtonText()=="MUTE")return false;
+                if(auto* g=dynamic_cast<RootsGraph*>(c))bandGraph=g;
+            }
+            if(!bandGraph||fresh->apvts.getRawParameterValue(muteId)->load()>=.5f)return false;
+            if(!bandGraph->toggleBandMuteFromMenu(root))return false;
+            if(fresh->apvts.getRawParameterValue(muteId)->load()<.5f||fresh->apvts.getRawParameterValue(onId)->load()<.5f)return false;
             if(!clickVisible("OFF")||fresh->apvts.getRawParameterValue(muteId)->load()<.5f)return false;
-            mute->onClick();
-            if(mute->getToggleState()||fresh->apvts.getRawParameterValue(muteId)->load()>=.5f||fresh->apvts.getRawParameterValue(onId)->load()>=.5f)return false;
+            if(!bandGraph->toggleBandMuteFromMenu(root))return false;
+            if(fresh->apvts.getRawParameterValue(muteId)->load()>=.5f||fresh->apvts.getRawParameterValue(onId)->load()>=.5f)return false;
             if(!clickVisible("ON"))return false;
             if(!click(*ui,"CARVE"))return false;
             for(int slot=0;slot<4;++slot){

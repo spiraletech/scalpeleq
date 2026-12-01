@@ -19,7 +19,7 @@ inline bool verifyScalpelDimensions(){
         if(b->getComponentID()=="black-blood-vital")vital=b;
         if(b->getButtonText()=="X-RAY")xray=b;
     }
-    if(!vital||!xray||vital->getBounds()!=juce::Rectangle<int>(1084,154,125,34)
+    if(!vital||!xray||vital->isVisible()||vital->getBounds()!=controls::function(2).toNearestInt()
         ||xray->getBounds()!=juce::Rectangle<int>(1084,190,124,34))return fail(__LINE__);
     const auto* constraint=e->getConstrainer();
     if(!constraint||std::abs(constraint->getFixedAspectRatio()-editorAspect)>1.e-9||constraint->getMinimumHeight()!=524||constraint->getMaximumHeight()!=1048)return fail(__LINE__);
@@ -76,7 +76,7 @@ inline bool verifyScalpelDimensions(){
                     if(std::abs(r.getCentreX()-135.f)>.002f||std::abs(r.getCentreY()-(bottom?676.142857f:610.142857f))>.002f)return fail(__LINE__);
                 }else{
                     const bool right=t=="SOLO"||t=="LIMIT"||t=="C2"||t=="C4"||t=="FUSION"||t=="MATRIX";
-                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="HEATMAP"||t=="MATRIX";
+                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="VITAL"||t=="MATRIX";
                     if(std::abs(r.getCentreX()-(right?1166.f:991.f))>.002f||std::abs(r.getCentreY()-(bottom?665.142857f:598.142857f))>.002f)return fail(__LINE__);
                 }
                 const auto actual=b->getBounds().toFloat().transformedBy(b->getTransform()).getCentre();
@@ -99,14 +99,20 @@ inline bool verifyScalpelDimensions(){
     if(totalDials!=8||!save(comparison,"omnis-et017-eight-rotaries.png")||!save(actualControls,"omnis-et017-eight-controls-native.png"))return fail(__LINE__);
     // Freeze and heat remain independent; mode changes/presentation do not turn one into the other.
     // Optical selection shares the native CARVE 2x2 rectangles.
-    const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","HEATMAP","MATRIX"};
+    const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","VITAL","MATRIX"};
     for(int i=0;i<4;++i){
         auto* b=button(opticalLabels[(size_t)i]);
-        if(!b||!b->isVisible()||b->getBounds()!=scalpel::omnis::controls::function(i).toNearestInt())return fail(__LINE__);
+        if(!b||!b->isVisible()||b->getBounds()!=controls::function(i).toNearestInt())return fail(__LINE__);
         if(!click(opticalLabels[(size_t)i]))return fail(__LINE__);
-        if(p.apvts.getRawParameterValue("black_blood_optics")->load()!=(float)i)return fail(__LINE__);
-        for(int j=0;j<4;++j){auto* key=button(opticalLabels[(size_t)j]);if(!key||key->getToggleState()!=(j==i))return fail(__LINE__);}
+        if(i==2){
+            if(p.apvts.getRawParameterValue("black_blood_enabled")->load()<.5f)return fail(__LINE__);
+            if(!click("VITAL")||p.apvts.getRawParameterValue("black_blood_enabled")->load()>=.5f)return fail(__LINE__);
+        }else{
+            if(p.apvts.getRawParameterValue("black_blood_optics")->load()!=(float)i)return fail(__LINE__);
+            for(int j:{0,1,3}){auto* key=button(opticalLabels[(size_t)j]);if(!key||key->getToggleState()!=(j==i))return fail(__LINE__);}
+        }
     }
+    if(button("HEATMAP")||button("MUTE"))return fail(__LINE__);
     if(!click("PHANTOM"))return fail(__LINE__);
     // All three dials must control live host parameters bidirectionally,
     // not merely draw an approved ring. Verify centers and reopen recall.

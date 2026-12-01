@@ -90,11 +90,8 @@ protected:
         scalpel::aura::draw(g,getLocalBounds().toFloat(),band,
             scalpel::aura::state(isEnabled(),down,getToggleState(),over),
             travel_.sample(juce::Time::getMillisecondCounterHiRes()));
-        // Retain the existing keyboard-only focus affordance.
-        if(hasKeyboardFocus(false)){
-            g.setColour(juce::Colours::white.withAlpha(.72f));
-            g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(2.f),4.f,.8f);
-        }
+        // Selection is communicated by the registered C01 asset, never
+        // an unrelated white rectangle. Keep the keyboard focus behavior.
     }
 private:
     scalpel::aura::State auraState() const noexcept {
@@ -199,6 +196,7 @@ public:
     int selectedNode() const noexcept{return selected_;}
     void selectNode(int node);
     void showRootMenu(int root,juce::Component& button);
+    bool toggleBandMuteFromMenu(int root);
     surgery::SpectralSnapshot spectralMetrics() const noexcept {
         return surgery::summarizeSpectrum(bands_);
     }
@@ -357,7 +355,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> jukeModeA_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reducedMotionA_;
     juce::TextButton heatToggle_{"SONAR ON"},freezeButton_{"FREEZE"};
-    juce::TextButton mono_{"MONO"},on_{"ON"},off_{"OFF"},mute_{"MUTE"},solo_{"SOLO"},
+    juce::TextButton mono_{"MONO"},on_{"ON"},off_{"OFF"},solo_{"SOLO"},
         phase_{"PHASE CORRECTION"},limit_{"LIMIT"};
     int mode_=0,carveSlot_=0;
     std::array<juce::TextButton,3> modeButtons_,masterButtons_;

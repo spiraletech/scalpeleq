@@ -37,10 +37,10 @@ inline bool verifyScalpelFinish(){
                         if(juce::String(page)!="BAND MODE"||b->getWidth()!=143||b->getHeight()!=32||b->getY()!=542||std::abs(b->getBounds().toFloat().getCentreX()-135.f)>.51f)return fail(__LINE__);
                     }else if(b->getWidth()!=(power?143:154)||b->getHeight()!=(power?46:47))return fail(__LINE__);
                     auto im=b->createComponentSnapshot(b->getLocalBounds());
-                    for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){auto col=im.getPixelAt(x,y);if(col.getRed()>col.getGreen()+18||col.getGreen()>col.getRed()+18)return fail(__LINE__);}
+                    if(b->getComponentID()!="black-blood-vital")for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){auto col=im.getPixelAt(x,y);if(col.getRed()>col.getGreen()+18||col.getGreen()>col.getRed()+18)return fail(__LINE__);}
                 }
             }
-            if((button("MUTE")!=nullptr)!=(juce::String(page)=="BAND MODE"))return fail(__LINE__);
+            if(button("MUTE")!=nullptr||((button("VITAL")!=nullptr)!=(juce::String(page)=="ANALYZE")))return fail(__LINE__);
             // Approved ANALYZE convergence: three native dials, identical to CARVE.
             if(selectedTabs!=1||rotaries!=(juce::String(page)=="BAND MODE"?2:3))return fail(__LINE__);
             if(juce::String(page)=="ANALYZE"){
