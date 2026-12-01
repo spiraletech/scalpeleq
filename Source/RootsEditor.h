@@ -265,7 +265,7 @@ private:
     juce::Image spectralHeat_{juce::Image::ARGB,PRISMVSTAudioProcessor::labBars,224,true};
     std::array<float,PRISMVSTAudioProcessor::labBars> heatLevels_{};
     bool heatValid_=false;
-    std::array<float,3> paintOptions_{};
+    std::array<float,5> paintOptions_{};
     surgery::weather::Interpretation weatherInterpretation_;
     surgery::weather::Field weatherField_;
     juce::Image weatherImage_{juce::Image::RGB,128,64,true};
@@ -347,7 +347,7 @@ private:
     std::array<RootSelectorButton,7> rootButtons_;
     std::array<double,7> peakWarningUntilMs_{};
     std::uint64_t lastPeakRevision_=0;
-    juce::Slider gain_,limitAmount_,analyzerSlope_,analyzerMemory_;
+    juce::Slider gain_,limitAmount_,analyzerSlope_,analyzerMemory_,traceMorph_,displayRange_;
     SurgeryFineWheelSlider threshold_;
     juce::ComboBox analyzerDepth_,weatherMode_,jukeMode_;
     juce::Label jukeModeLabel_;
@@ -374,9 +374,9 @@ private:
     std::unique_ptr<ScalpelCarveGainAttachment> carveDepthA_;
     std::unique_ptr<ButtonA> carveOnA_,carveDynamicA_;
     juce::Label title_,selection_,status_,gainLabel_,thresholdLabel_,
-        analyzerDepthLabel_,analyzerSlopeLabel_,analyzerMemoryLabel_,analyzerLegend_;
+        analyzerDepthLabel_,analyzerSlopeLabel_,analyzerMemoryLabel_,analyzerLegend_,traceMorphLabel_,displayRangeLabel_;
     using ComboA=juce::AudioProcessorValueTreeState::ComboBoxAttachment;
-    std::unique_ptr<SliderA> gainA_,thresholdA_,limitAmountA_,analyzerSlopeA_,analyzerMemoryA_;
+    std::unique_ptr<SliderA> gainA_,thresholdA_,limitAmountA_,analyzerSlopeA_,analyzerMemoryA_,traceMorphA_,displayRangeA_;
     std::unique_ptr<ComboA> analyzerDepthA_;
     std::unique_ptr<ButtonA> heatA_;
     std::unique_ptr<ButtonA> monoA_,onA_,soloA_,phaseA_,limitA_;

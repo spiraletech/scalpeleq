@@ -21,6 +21,8 @@ inline bool verifyWeatherUI(){
         set(*visual,"scalpel_xray",mode%2); // GUI-only visual mode cannot alter audio/FFT.
         set(*visual,"black_blood_optics",(float)(mode/2));
         set(*visual,"black_blood_enabled",(mode/2)%2);
+        set(*visual,"analyze_trace_morph",(float)mode*10.f);
+        set(*visual,"analyze_display_range",24.f+(float)mode*15.f);
         juce::AudioBuffer<float> a(2,512),b(2,512);double difference=0;std::size_t allocations=0;
         for(int block=0;block<40;++block){
             for(int ch=0;ch<2;++ch)for(int i=0;i<512;++i){const float v=(float)(.12*std::sin((block*512+i)*juce::MathConstants<double>::twoPi*1000/rate))+(random.nextFloat()*2-1)*.02f;a.setSample(ch,i,v);b.setSample(ch,i,v);}

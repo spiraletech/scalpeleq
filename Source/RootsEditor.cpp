@@ -198,8 +198,8 @@ juce::Colour RootsGraph::colour(int root) const {
 void RootsGraph::updateAnalyzer(
     const std::array<float,PRISMVSTAudioProcessor::labBars>& values,
     const std::array<float,PRISMVSTAudioProcessor::labBars>& pk){
-    const std::array<float,3> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope")};
-    if(options!=paintOptions_){paintOptions_=options;repaint();}
+    const std::array<float,5> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range")};
+    if(options!=paintOptions_){paintOptions_=options;mercuryPaintCount_=0;repaint();}
     if(!frozen_&&displayDomain_!=processor_.getAnalyzerDomain()){
         displayDomain_=processor_.getAnalyzerDomain();
         spectrumEnvelope_.reset();
@@ -391,9 +391,26 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     // Single live FFT envelope. X is 20-20k logarithmic Hz; Y is measured dBFS.
     // The area beneath the one curve is closed at the -rangeDb graph floor.
     // Display slope or spectral colouring never changes the audio path.
-    // Measurement still extends below -144 dBFS. X-RAY uses the locked
-    // 0..-60 dBFS presentation scale without modifying analyzer precision.
-    const float rangeDb=scalpel::dbaxis::rangeDb;
+    // Projection and morph are applied to a local presentation copy only.
+    // The measured FFT, peak data, hover readout and audio remain authoritative.
+    const float rangeDb=juce::jlimit(24.f,144.f,pval(processor_.apvts,"analyze_display_range"));
+    const float morph=juce::jlimit(0.f,1.f,pval(processor_.apvts,"analyze_trace_morph")*.01f);
+    auto displayBands=bands_;
+    if(morph>0.f){
+        // Bounded five-bin triangular smoothing, zero is exact bypass.
+        // Smooth in linear amplitude to avoid dragging narrow peaks toward
+        // the silence floor; a flat spectrum and silence remain invariant.
+        for(size_t i=0;i<bands_.size();++i){
+            double sum=0.;
+            for(int k=-2;k<=2;++k){
+                const auto j=(size_t)juce::jlimit(0,(int)bands_.size()-1,(int)i+k);
+                sum+=(3-std::abs(k))*std::pow(10.,bands_[j]/20.);
+            }
+            const float smoothed=(float)(20.*std::log10(std::max(1.e-12,sum/9.)));
+            displayBands[i]=std::lerp(bands_[i],smoothed,morph);
+        }
+    }
+    const auto project=[&](float db){return r.getY()+r.getHeight()*juce::jlimit(0.f,1.f,-db/rangeDb);};
     constexpr float slope=0.f; // The dBFS ruler reports the measured spectrum without hidden tilt.
     const bool heatOn=pval(processor_.apvts,"aura_color")>=0.5f&&(weatherStyle_<=2||weatherStyle_==7);
     juce::Path spectrumPath,filledPath,peakPath;
@@ -401,10 +418,10 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     for(int i=0;i<N;++i){
         const float frequency=prism::analysis::LabBands::centreFrequency(i);
         const float x=freqToX(frequency);
-        const float db=surgery::displayDb(bands_[(size_t)i],frequency,slope,rangeDb);
-        const float y=scalpel::dbaxis::toY(db,r.getY(),r.getHeight());
+        const float db=surgery::displayDb(displayBands[(size_t)i],frequency,slope,rangeDb);
+        const float y=project(db);
         const float peak=surgery::displayDb(peaks_[(size_t)i],frequency,slope,rangeDb);
-        const float py=scalpel::dbaxis::toY(peak,r.getY(),r.getHeight());
+        const float py=project(peak);
         if(i==0){
             spectrumPath.startNewSubPath(x,y);
             peakPath.startNewSubPath(x,py);
@@ -433,12 +450,12 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             const float u=(x+.5f)/(float)width;
             const float hz=(float)prism::roots::visual::heatmapFrequencyAt(x,width);
             const int bin=prism::analysis::LabBands::indexForFrequency(hz);
-            const float contour=surgery::displayDb(bands_[(size_t)bin],hz,slope,rangeDb);
+            const float contour=surgery::displayDb(displayBands[(size_t)bin],hz,slope,rangeDb);
             const auto tone=surgery::synesthesia::palette(u);
             for(int y=0;y<height;++y){
                 const float v=(y+.5f)/(float)height;
                 const float alpha=prism::roots::visual::underCurveAlpha(
-                    bands_[(size_t)bin],contour,v);
+                    bands_[(size_t)bin],contour*60.f/rangeDb,v);
                 heatPixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(
                     tone.r,tone.g,tone.b,alpha));
             }
@@ -464,8 +481,8 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                 const float u=(x+.5f)/pixels.width;
                 const float p=juce::jlimit(0.f,(float)N-1,u*N-.5f);
                 const int b=(int)p;
-                const float db=std::lerp(bands_[(size_t)b],bands_[(size_t)std::min(b+1,N-1)],p-b);
-                const float level=scalpel::blood::unit((db+60.f)/60.f);
+                const float db=std::lerp(displayBands[(size_t)b],displayBands[(size_t)std::min(b+1,N-1)],p-b);
+                const float level=scalpel::blood::unit((db+rangeDb)/rangeDb);
                 const auto tint=surgery::synesthesia::read(meaning,u);
                 const float top=1-level;
                 for(int y=0;y<pixels.height;++y){
@@ -503,7 +520,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         for(int i=0;i<N;i+=4){
             const float hz=prism::analysis::LabBands::centreFrequency(i);
             const float db=surgery::displayDb(bands_[(size_t)i],hz,slope,rangeDb);
-            const float y=scalpel::dbaxis::toY(db,r.getY(),r.getHeight());
+            const float y=project(db);
             const float strength=juce::jlimit(0.f,1.f,(db+rangeDb)/rangeDb);
             if(strength<=0)continue;
             const float x=freqToX(hz);
@@ -1406,6 +1423,22 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     analyzerSlopeA_=std::make_unique<SliderA>(processor_.apvts,"analyzer_slope",analyzerSlope_);
     analyzerMemoryA_=std::make_unique<SliderA>(processor_.apvts,"aura_memory",analyzerMemory_);
     analyzerMemory_.setNumDecimalPlacesToDisplay(2);
+    analyzerMemory_.setTextValueSuffix(" s");
+    analyzerMemory_.setDoubleClickReturnValue(true,.18);
+    traceMorphLabel_.setText("TRACE MORPH",juce::dontSendNotification);
+    displayRangeLabel_.setText("DISPLAY RANGE",juce::dontSendNotification);
+    for(auto* label:{&traceMorphLabel_,&displayRangeLabel_})addAndMakeVisible(*label);
+    rotary(traceMorph_," %",0.0);rotary(displayRange_," dB",60.0);
+    traceMorph_.setComponentID("analyze-trace-morph");
+    displayRange_.setComponentID("analyze-display-range");
+    analyzerMemory_.setComponentID("analyze-visual-decay");
+    traceMorph_.setTooltip("Visual-only frequency smoothing. 0% preserves the measured trace.");
+    displayRange_.setTooltip("Vertical spectrum projection range. Does not alter FFT or DSP.");
+    addAndMakeVisible(traceMorph_);addAndMakeVisible(displayRange_);
+    traceMorphA_=std::make_unique<SliderA>(processor_.apvts,"analyze_trace_morph",traceMorph_);
+    displayRangeA_=std::make_unique<SliderA>(processor_.apvts,"analyze_display_range",displayRange_);
+    traceMorph_.setNumDecimalPlacesToDisplay(0);
+    displayRange_.setNumDecimalPlacesToDisplay(0);
     heatToggle_.setTooltip("Measured spectral heat map. Frequency sets colour; level sets intensity.");
     heatToggle_.setClickingTogglesState(true);
     addAndMakeVisible(heatToggle_);
@@ -1664,6 +1697,8 @@ void RootsEditor::setMode(int next){
     analyzerSlopeLabel_.setVisible(false);
     analyzerMemory_.setVisible(analyze);
     analyzerMemoryLabel_.setVisible(analyze);
+    traceMorph_.setVisible(analyze);traceMorphLabel_.setVisible(analyze);
+    displayRange_.setVisible(analyze);displayRangeLabel_.setVisible(analyze);
     heatToggle_.setVisible(analyze);
     freezeButton_.setVisible(analyze);
     for(auto& b:opticalButtons_)b.setVisible(analyze);
@@ -1890,7 +1925,8 @@ void RootsEditor::layoutRack(){
     };
     dial(gain_,gainLabel_,328);dial(threshold_,thresholdLabel_,518);
     dial(carveFrequency_,carveFrequencyLabel_,340);dial(carveDepth_,carveDepthLabel_,568);dial(carveQ_,carveQLabel_,796);
-    dial(analyzerMemory_,analyzerMemoryLabel_,568);
+    dial(analyzerMemory_,analyzerMemoryLabel_,340);
+    dial(traceMorph_,traceMorphLabel_,568);dial(displayRange_,displayRangeLabel_,796);
     for(int i=0;i<2;++i){
         const auto body=controls::carousel(i!=0);
         const auto hit=body.withSizeKeepingCentre(std::ceil(body.getWidth()),std::ceil(body.getHeight()));
