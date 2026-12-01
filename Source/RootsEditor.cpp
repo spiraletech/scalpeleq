@@ -1176,12 +1176,6 @@ void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
         menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(root))>=.5f);
         menu.addSubMenu("BAND EQ DOMAIN",routing);
         menu.addSeparator();
-        using scalpel::bands::Anchor;
-        const bool leftLinked=model.link(root,Anchor::left).band>=0;
-        const bool rightLinked=model.link(root,Anchor::right).band>=0;
-        if(leftLinked)menu.addItem(4,"UNLINK LEFT MAGNET");
-        if(rightLinked)menu.addItem(5,"UNLINK RIGHT MAGNET");
-        if(leftLinked||rightLinked)menu.addSeparator();
         menu.addItem(3,"REMOVE BAND");
     }else{
         if(bandButton==nullptr)return;
@@ -1214,8 +1208,6 @@ void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
                 return;
             }
             if(id==3)layout.remove(root);
-            if(id==4||id==5)
-                layout.unlink(root,id==4?scalpel::bands::Anchor::left:scalpel::bands::Anchor::right);
             if(id==6&&!layout.restore(root))return;
             graph.storeBandModel(layout);
             if(id==6)graph.selectNode(root*2);
