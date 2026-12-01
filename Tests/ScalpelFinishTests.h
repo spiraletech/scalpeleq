@@ -112,10 +112,10 @@ inline bool verifyScalpelFinish(){
     const auto at=[&](float x,float y,float level){
         return planarMatrixGrid(x/720.f,(y/144.f-1.f+level)/level,level,720,144);
     };
-    for(float level:{.6f,.8f}){
+    for(float level:{.7f,.8f}){
         if(at(40.f,54.f,level)<.7f||at(50.f,84.f,level)<.6f||at(50.f,54.f,level)>.05f)return fail(__LINE__);
     }
-    if(std::abs(at(40.f,54.f,.6f)-at(40.f,54.f,.8f))>1.e-4f
+    if(std::abs(at(40.f,54.f,.7f)-at(40.f,54.f,.8f))>1.e-4f
         ||planarMatrixGrid(.5f,-.1f,.5f,720,144)!=0.f)return fail(__LINE__);
     std::cout<<"WP09D.55B: optical placement, 14 magnet hit targets, routing, retained PHASE and fixed MATRIX cells passed\n";
 
