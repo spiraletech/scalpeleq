@@ -468,7 +468,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::writeOnly);
             if(xrayActive_){
                 scalpel::optics::Mesh mesh;
-                mesh.build(displayBands,bands_,rangeDb,blood_,bloodActive_,heatOn,opticalMode_);
+                mesh.build(displayBands,bands_,rangeDb,blood_,bloodActive_,heatOn,opticalMode_,r.getWidth()/juce::jmax(1.f,r.getHeight()));
                 const auto put=[&](int x,int y,scalpel::optics::Cell cell){
                     pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity));
                 };

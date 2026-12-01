@@ -51,6 +51,13 @@ int main(){
             if(std::abs(mesh.vertex(x,0).y-unit(-interpolate(frame,u)/60.f))>1.e-5f)return 12;
             if(mesh.vertex(x,0).z!=0.f||mesh.vertex(x,8).z<=0.f||mesh.vertex(x,16).z!=0.f||mesh.vertex(x,16).y>1.f)return 13;
         }
+        // Reference color calibration: localized crimson in bass; upper
+        // mids remain near-neutral silver. Both aspect ratios remain bounded.
+        const auto red=anatomical(.18f),silver=anatomical(.76f),violet=anatomical(.04f);
+        if(red.r<red.g+.20f||silver.b-silver.r>.10f||violet.b<=violet.g)return 16;
+        repeat.build(frame,frame,60.f,active,false,false,0,4.5f);
+        for(const auto& cell:repeat.cells)
+            if(!bounded(std::array{cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity},0,1))return 17;
         int count=0;const auto put=[&](int x,int y,Cell c){if(x>=0&&x<720&&y>=0&&y<144&&bounded(std::array{c.colour.r,c.colour.g,c.colour.b,c.opacity},0,1))++count;};
         for(int y=0;y<layers;++y)for(int x=0;x<columns;++x){
             const auto& a=mesh.vertex(x,y);const auto& b=mesh.vertex(x+1,y);

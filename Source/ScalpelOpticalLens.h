@@ -25,9 +25,13 @@ inline RGB thermal(float energy) noexcept {
     return ramp(std::array<unsigned,5>{0x201526,0x57304f,0xa43a40,0xdb8154,0xeac997},energy);
 }
 inline RGB anatomical(float u) noexcept {
-    // LAB-109 screenshot: violet left, local crimson bass, neutral silver upper mids.
-    constexpr std::array<unsigned,8> stops{0x8a7995,0xa05364,0x914653,0x726276,0x8d8e9a,0x89969b,0x869298,0x949da4};
-    return ramp(stops,u);
+    // WP09D.2: reference-calibrated pigment anchors, nonuniform log-frequency
+    // coordinates. These are new fitted parameters, not original LAB-109 code.
+    constexpr std::array<float,10> positions{0.f,.10f,.18f,.25f,.36f,.50f,.63f,.76f,.89f,1.f};
+    constexpr std::array<unsigned,10> stops{0x90849e,0x94657f,0x8f4b62,0x966e89,0x8f8ba3,0x9a9fab,0x878f96,0x99a3a9,0x959fa6,0x9da6ac};
+    u=unit(u);
+    const auto i=(size_t)std::clamp((int)(std::upper_bound(positions.begin(),positions.end(),u)-positions.begin())-1,0,8);
+    return mix(rgb(stops[i]),rgb(stops[i+1]),smooth((u-positions[i])/(positions[i+1]-positions[i])));
 }
 inline RGB scale(RGB c,float n) noexcept {return {unit(c.r*n),unit(c.g*n),unit(c.b*n)};}
 inline float interpolate(const auto& frame,float u) noexcept {
@@ -43,8 +47,9 @@ struct Mesh {
     const Vertex& vertex(int x,int y) const noexcept{return vertices[(size_t)y*(columns+1)+x];}
     const Cell& cell(int x,int y) const noexcept{return cells[(size_t)y*columns+x];}
     template<class Frame>
-    void build(const Frame& shown,const Frame& measured,float range,const blood::Field& fluid,bool liquid,bool heat,int mode) noexcept {
+    void build(const Frame& shown,const Frame& measured,float range,const blood::Field& fluid,bool liquid,bool heat,int mode,float aspect=2.05f) noexcept {
         constexpr float pi=3.14159265359f;
+        aspect=std::clamp(aspect,1.f,8.f);
         const auto height=[&](float u){return unit((interpolate(shown,u)+range)/range);};
         for(int x=0;x<=columns;++x){
             const float u=float(x)/columns,L=height(u);
@@ -65,25 +70,30 @@ struct Mesh {
         for(int y=0;y<layers;++y)for(int x=0;x<columns;++x){
             const float u=(x+.5f)/columns,d=(y+.5f)/layers,L=height(u);
             const auto& a=vertex(x,y);const auto& b=vertex(x+1,y);const auto& c=vertex(x,y+1);
-            const float dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
-            const float ex=c.x-a.x,ey=c.y-a.y,ez=c.z-a.z;
+            // Normals operate in physical viewport proportions, not a square
+            // coordinate field that changes shading as the graph widens.
+            const float dx=(b.x-a.x)*aspect,dy=b.y-a.y,dz=b.z-a.z;
+            const float ex=(c.x-a.x)*aspect,ey=c.y-a.y,ez=c.z-a.z;
             float nx=dy*ez-dz*ey,ny=dz*ex-dx*ez,nz=dx*ey-dy*ex;
             const float norm=std::sqrt(nx*nx+ny*ny+nz*nz);
             if(norm>1.e-10f){nx/=norm;ny/=norm;nz/=norm;}
             const float light=unit(-.28f*nx-.48f*ny+.83f*nz);
-            const float shoulder=std::sin(pi*d);
-            const float rear=1.f-smooth((d-.58f)/.42f);
+            const float bass=1.f-smooth((u-.22f)/.20f);
+            const float q=(d-.43f)/.27f;
+            const float reflection=std::exp(-q*q);
+            const float broad=std::lerp(.43f+.61f*reflection,.90f+.10f*reflection,bass);
+            const float rear=1.f-(.48f-.26f*bass)*smooth((d-.56f)/.44f);
             const float energy=unit((interpolate(measured,u)+60.f)/60.f);
             const float local=liquid?blood::Field::sample(fluid.optics(),u,d):0.f;
             const float presence=smooth(L/.035f);
             // Broad diffuse silver ridge, dark rear, bounded Fresnel shoulder.
-            const float radiance=presence*(.22f+.56f*shoulder*rear+.19f*light+.09f*local);
+            const float radiance=presence*(broad*rear*(.88f+.19f*light)+.09f*local);
             auto base=anatomical(u);
             if(mode==1)base=mix(base,fusion(u),.27f);
             if(mode==3)base=mix(base,rgb(0x7eaca0),.24f);
             if(heat||mode==2)base=mix(base,thermal(unit(.19f+.94f*energy-.29f*d)),(mode==2?.82f:.62f)*smooth(energy/.12f));
             auto colour=scale(base,radiance);
-            cells[(size_t)y*columns+x]={colour,presence*(.90f-.13f*d)};
+            cells[(size_t)y*columns+x]={colour,presence*(.96f-.10f*d)};
         }
     }
 };
