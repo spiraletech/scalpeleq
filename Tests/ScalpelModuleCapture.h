@@ -225,9 +225,12 @@ inline bool captureScalpelModule(const juce::String& modulePath){
     // Same source segment per case, but temporal material histories and GUI
     // scheduling may differ; this is evidence for inspection, not equality.
     for(const auto& specimen:opticalCases){
+        // Capture both swapped companion identities against the same real
+        // vocal fixture, in addition to the existing five music cases.
         if(juce::String(specimen.name)!="FUSION"&&juce::String(specimen.name)!="HEATMAP"&&
            juce::String(specimen.name)!="MATRIX"&&juce::String(specimen.name)!="XRAY"&&
-           juce::String(specimen.name)!="XRAY-LIQUID")continue;
+           juce::String(specimen.name)!="XRAY-LIQUID"&&juce::String(specimen.name)!="PHANTOM"&&
+           juce::String(specimen.name)!="LIQUID")continue;
         setVisual(optical,specimen.mode/3.f);setVisual(liquid,specimen.liquid?1.f:0.f);
         setVisual(heat,specimen.heat?1.f:0.f);setVisual(xray,specimen.xray?1.f:0.f);
         feedMusic();
