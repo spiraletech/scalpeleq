@@ -1423,7 +1423,8 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     analyzerSlopeA_=std::make_unique<SliderA>(processor_.apvts,"analyzer_slope",analyzerSlope_);
     analyzerMemoryA_=std::make_unique<SliderA>(processor_.apvts,"aura_memory",analyzerMemory_);
     analyzerMemory_.setNumDecimalPlacesToDisplay(2);
-    analyzerMemory_.setTextValueSuffix(" s");
+    // Preserve the established two-decimal OLED readout; units in tooltip.
+    analyzerMemory_.setTooltip("Visual spectrum release time in seconds. 0.00 disables persistence.");
     analyzerMemory_.setDoubleClickReturnValue(true,.18);
     traceMorphLabel_.setText("TRACE MORPH",juce::dontSendNotification);
     displayRangeLabel_.setText("DISPLAY RANGE",juce::dontSendNotification);
