@@ -178,6 +178,26 @@ inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
         g.drawRoundedRectangle(r,(power||analyze)?14.67f:(master||graphPower)?8.5f:12.f,1.5f);
     }
     const float alpha=!enabled?.12f:active?(power||nav?1.f:master?.88f:.86f):power?.12f:nav?.43f:master?.23f:.33f;
+    if(b.getComponentID()=="black-blood-vital"){
+        // Exact approved VITAL 02 solid heart with ECG cutline.
+        juce::Graphics::ScopedSaveState saved(g);
+        const auto centre=r.getCentre();
+        g.addTransform(juce::AffineTransform::translation(centre.x-72.f,centre.y-28.f));
+        juce::Path heart;
+        heart.startNewSubPath(72,40);
+        heart.cubicTo(61,33,52,25,56,19);
+        heart.cubicTo(60,13,68,14,72,21);
+        heart.cubicTo(76,14,84,13,88,19);
+        heart.cubicTo(92,25,83,33,72,40);
+        heart.closeSubPath();
+        g.setColour(juce::Colour(active?0xffbd3441:0xff8f9296).withMultipliedAlpha(enabled?1.f:.35f));
+        g.fillPath(heart);
+        juce::Path ecg;ecg.startNewSubPath(57,27);ecg.lineTo(65,27);ecg.lineTo(69,22);
+        ecg.lineTo(73,34);ecg.lineTo(78,23);ecg.lineTo(82,27);ecg.lineTo(88,27);
+        g.setColour(juce::Colour(0xff202124));
+        g.strokePath(ecg,juce::PathStrokeType(1.7f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+        return;
+    }
     if(t=="GRAPH POWER"){
         const auto c=r.getCentre();juce::Path arc;arc.addCentredArc(c.x,c.y,7,7,0,.65f,juce::MathConstants<float>::twoPi-.65f,true);
         g.setColour(juce::Colours::white.withAlpha(active?.88f:.23f));g.strokePath(arc,juce::PathStrokeType(1.4f));g.drawLine(c.x,c.y-10,c.x,c.y-1,1.4f);return;

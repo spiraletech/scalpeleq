@@ -232,39 +232,29 @@ void RootsGraph::updateAnalyzer(
 }
 void RootsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double elapsed,bool active,bool reduced,double memory,int style){
     style=style>0?7:0; // All retained legacy values resolve to Standard+.
-    if(xrayActive_)mercuryElapsed_=elapsed;
+    if(bloodActive_)mercuryElapsed_=elapsed;
     const bool visible=active&&style>0;
     const bool changed=visible!=weatherActive_||style!=weatherStyle_;
     weatherActive_=visible;
     // Off gates visibility immediately. Freeze keeps simulation and mode held.
     if(!visible&&changed)repaint();
     if(frozen_)return;
-    if(xrayActive_){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
+    if(bloodActive_){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
         weatherInterpretation_.update(elapsed,memory,true);
-        // X-RAY is independent of SONAR, even on sustained steady notes.
-        if(xrayActive_){
-            mercurySurface_.advance(bands_,elapsed,reduced);
-            repaint();
-        }
+        // BLACK BLOOD has already advanced from the held FFT above.
         return;
     }
     if(snapshot)weatherInterpretation_.accept(*snapshot);
     auto key=[](const surgery::weather::Meaning& f){return std::array<float,16>{f.bass,f.centroid,f.flux,f.width,f.rate,f.density,f.level,f.storm,f.flash,f.flashPosition,f.musicEnergy[0],f.musicEnergy[1],f.musicEnergy[2],f.musicEnergy[3],f.rms,f.crest};};
     const auto previous=key(weatherInterpretation_.state());const auto previousPhase=visualPhase_;
     const auto& meaning=weatherInterpretation_.update(elapsed,memory,reduced);
-    if(xrayActive_)mercurySurface_.advance(bands_,elapsed,reduced);
-    if(xrayActive_&&meaning.level>0.01f)
-        mercuryPhase_=std::fmod(mercuryPhase_+(float)(std::clamp(elapsed,0.,.25)*
-            (.24f+1.1f*meaning.level+1.8f*meaning.flux)*(reduced?.5f:1.f)),64.f);
-    if(visible||xrayActive_)
+    if(visible||xrayActive_||bloodActive_)
         visualPhase_=std::fmod(visualPhase_+(float)(std::clamp(elapsed,0.,.25)*
             meaning.level*(reduced?.035:1.)),64.f);
     if(!visible){
-        // X-RAY is independent of SONAR mode. Keep its mercury simulation
-        // updating from measured music even with SONAR presentation OFF.
-        if(xrayActive_&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))repaint();
+        if((xrayActive_||bloodActive_)&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))repaint();
         return;
     }
     const bool fieldChanged=style==1&&weatherField_.update(weatherInterpretation_,elapsed,memory,reduced,false);
@@ -454,7 +444,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             }
         }
     }
-    if(!xrayActive_){
+    if(!bloodActive_){
         // Standard Scalpel graph is smoked graphite, never Surgery's bright
         // cyan/blue filled histogram. HEAT MAP adds frequency-locked spectral colour.
         juce::ColourGradient graphite(juce::Colour(0xff282d33).withAlpha(.64f),
@@ -501,9 +491,27 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         // energy and by its own column's visible FFT contour.
         juce::Graphics::ScopedSaveState heatLayer(g);
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.setOpacity(xrayActive_?.92f:.85f); // Restore WP07 independent measured HEAT MAP visibility.
+        g.setOpacity((xrayActive_||bloodActive_)?.92f:.85f); // Restore WP07 independent measured HEAT MAP visibility.
         g.drawImage(spectralHeat_,r);
         g.setOpacity(1.f);
+    }
+    // X-RAY is an independent measured structural overlay, not a material.
+    // Draw sparse FFT cross-sections only inside the true spectrum silhouette.
+    if(xrayActive_){
+        juce::Graphics::ScopedSaveState inspection(g);
+        g.reduceClipRegion(filledPath);
+        for(int i=0;i<N;i+=4){
+            const float hz=prism::analysis::LabBands::centreFrequency(i);
+            const float db=surgery::displayDb(bands_[(size_t)i],hz,slope,rangeDb);
+            const float y=scalpel::dbaxis::toY(db,r.getY(),r.getHeight());
+            const float strength=juce::jlimit(0.f,1.f,(db+rangeDb)/rangeDb);
+            if(strength<=0)continue;
+            const float x=freqToX(hz);
+            g.setColour(juce::Colour(0xffb9d4df).withAlpha(.28f*strength));
+            g.drawLine(x,y,x,r.getBottom(),.7f);
+            g.setColour(juce::Colour(0xffdce8ed).withAlpha(.62f*strength));
+            g.drawLine(x-1.7f,y,x+1.7f,y,.9f);
+        }
     }
     // Two restrained, stationary glow layers follow ONLY the measured path.
     // Existing attack/release supplies persistence; no clock-driven shimmer,
@@ -1421,6 +1429,11 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
         };
         addAndMakeVisible(b);
     }
+    vitalButton_.setComponentID("black-blood-vital");
+    vitalButton_.setTooltip("VITAL: activate BLACK BLOOD material. Display only.");
+    vitalButton_.setClickingTogglesState(true);
+    addAndMakeVisible(vitalButton_);
+    vitalAttachment_=std::make_unique<ButtonA>(processor_.apvts,"black_blood_enabled",vitalButton_);
     addAndMakeVisible(xrayButton_);
     xrayAttachment_=std::make_unique<ButtonA>(processor_.apvts,"scalpel_xray",xrayButton_);
     freezeButton_.setClickingTogglesState(true);
@@ -1778,6 +1791,8 @@ thresholdLabel_.setText("COMP THRESHOLD",
     graph_.updateAnalyzer(bars,peaks);
     const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
     graph_.setXray(xray);
+    const bool blood=pval(processor_.apvts,"black_blood_enabled")>=.5f;
+    graph_.setBlackBlood(blood);
     const int optical=juce::jlimit(0,3,juce::roundToInt(pval(processor_.apvts,"black_blood_optics")));
     graph_.setOpticalMode(optical);
     for(int i=0;i<4;++i)opticalButtons_[(size_t)i].setToggleState(i==optical,juce::dontSendNotification);
@@ -1789,7 +1804,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
     const int juke=juce::roundToInt(pval(processor_.apvts,"juke_mode"));
     const bool sonar=pval(processor_.apvts,"aura_color")>=.5f,reduced=pval(processor_.apvts,"sonar_reduced_motion")>=.5f;
     if(weatherMode_.getSelectedId()!=style+1)weatherMode_.setSelectedId(style+1,juce::dontSendNotification);
-    graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||xray,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
+    graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||xray||blood,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
     // The old Surgery JUKE exterior is intentionally retired. X-RAY alone
     // consumes shared weather measurements and repaints its own graph bounds.
     const auto state=processor_.getRootsMeter();
@@ -1854,6 +1869,7 @@ void RootsEditor::layoutRack(){
     graph_.setBounds(analyzer.toNearestInt());
     for(int i=0;i<3;++i){modeButtons_[(size_t)i].setBounds(scalpel::reference::tab(scalpel::reference::modePages[(size_t)i]));masterButtons_[(size_t)i].setBounds(scalpel::reference::masterButton(i));}
     masterLabel_.setBounds(21,170,89,20);graphPower_.setBounds(33,394,64,34);graphPower_.toFront(false);
+    vitalButton_.setBounds(1084,154,125,34);
     xrayButton_.setBounds(1084,190,124,34);peakHold_.setBounds(1084,362,124,34);
     // Integer native hit rectangles with fractional logical translation retain the
     // accepted centers; body and hit testing use the same component transform.

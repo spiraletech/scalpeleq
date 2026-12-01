@@ -829,6 +829,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     p.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"black_blood_optics",1},"BLACK BLOOD Optical Mode",
         juce::StringArray{"ONYX","FUSION","HEATMAP","MATRIX"},0));
+    p.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID{"black_blood_enabled",1},"BLACK BLOOD Material",false));
     return { p.begin(), p.end() };
 }
 
@@ -1589,6 +1591,7 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             }
             addDefault("master_output_domain");
             addDefault("black_blood_optics",0.0);
+            addDefault("black_blood_enabled",0.0);
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             sanitizeCrossovers();
             // Resolve old sessions that persisted more than one SOLO flag.

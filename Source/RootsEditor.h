@@ -216,10 +216,14 @@ public:
     }
     int opticalMode() const noexcept{return opticalMode_;}
     void setXray(bool active) {
-        if(xrayActive_!=active){
-            xrayActive_=active;
-            mercuryPaintCount_=0;
-            if(!active){mercury3D_.reset();blood_.clear();} // no retained GPU device
+        if(xrayActive_!=active){xrayActive_=active;repaint();}
+    }
+    bool xrayActive() const noexcept{return xrayActive_;}
+    bool blackBloodActive() const noexcept{return bloodActive_;}
+    void setBlackBlood(bool active){
+        if(bloodActive_!=active){
+            bloodActive_=active;mercuryPaintCount_=0;
+            if(!active){mercury3D_.reset();blood_.clear();}
             repaint();
         }
     }
@@ -251,7 +255,7 @@ private:
     surgery::LiveSpectrumEnvelope<PRISMVSTAudioProcessor::labBars> spectrumEnvelope_;
     int displayDomain_=0;
     std::array<float,surgery::kRoots> peakReadouts_ {};
-    bool hover_=false,frozen_=false,xrayActive_=false;
+    bool hover_=false,frozen_=false,xrayActive_=false,bloodActive_=false;
     juce::Point<float> mouse_;
     std::array<float,3> dynamicsReadout_{-144.f,0.f,0.f};
     std::array<float,2049> responseDb_{};
@@ -361,9 +365,9 @@ private:
     std::array<juce::TextButton,4> carveSlotButtons_;
     juce::Slider carveFrequency_,carveDepth_;
     SurgeryFineWheelSlider carveQ_;
-    juce::TextButton xrayButton_{"X-RAY"};
+    juce::TextButton xrayButton_{"X-RAY"},vitalButton_{"VITAL"};
     std::array<juce::TextButton,4> opticalButtons_;
-    std::unique_ptr<ButtonA> xrayAttachment_;
+    std::unique_ptr<ButtonA> xrayAttachment_,vitalAttachment_;
     juce::TextButton carveOn_{"ON"},carveOff_{"OFF"},carveDynamic_{"DYNAMIC"};
     juce::Label carveFrequencyLabel_,carveDepthLabel_,carveQLabel_;
     std::unique_ptr<SurgeryLogSliderAttachment> carveFrequencyA_,carveQA_;

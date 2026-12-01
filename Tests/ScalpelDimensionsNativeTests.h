@@ -14,6 +14,13 @@ inline bool verifyScalpelDimensions(){
     PRISMVSTAudioProcessor p;p.prepareToPlay(48000,512);
     std::unique_ptr<juce::AudioProcessorEditor> e(p.createEditor());
     if(e->getWidth()!=defaultWidth||e->getHeight()!=defaultHeight)return fail(__LINE__);
+    juce::Button* vital=nullptr;juce::Button* xray=nullptr;
+    for(auto* child:e->getChildren())if(auto* b=dynamic_cast<juce::Button*>(child)){
+        if(b->getComponentID()=="black-blood-vital")vital=b;
+        if(b->getButtonText()=="X-RAY")xray=b;
+    }
+    if(!vital||!xray||vital->getBounds()!=juce::Rectangle<int>(1084,154,125,34)
+        ||xray->getBounds()!=juce::Rectangle<int>(1084,190,124,34))return fail(__LINE__);
     const auto* constraint=e->getConstrainer();
     if(!constraint||std::abs(constraint->getFixedAspectRatio()-editorAspect)>1.e-9||constraint->getMinimumHeight()!=524||constraint->getMaximumHeight()!=1048)return fail(__LINE__);
     e->addToDesktop(0);e->setVisible(true);pump(30);
