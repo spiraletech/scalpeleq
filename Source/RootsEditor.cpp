@@ -90,8 +90,39 @@ juce::Point<float> BandsGraph::boundaryPoint(int node,const scalpel::bands::Mode
     using scalpel::bands::Anchor;
     const int bandOrdinal=node/2;
     const auto anchor=node%2==0?Anchor::left:Anchor::right;
-    const float x=freqToX((float)model.frequency(bandOrdinal,anchor));
-    return {juce::jlimit(graph.getX()+10.f,graph.getRight()-10.f,x),graph.getCentreY()};
+    // One rail, one marker per touching same-domain seam. Spread only
+    // colliding independent handles in screen space; guides remain at true Hz.
+    std::array<int,14> representative{},order{};
+    std::array<float,14> positions{};
+    int used=0;
+    for(int i=0;i<14;++i){
+        representative[(size_t)i]=i;
+        if(!model.bands[(size_t)(i/2)].present)continue;
+        const auto a=i%2?Anchor::right:Anchor::left;
+        const auto neighbor=model.touchingNeighbor(i/2,a);
+        const int partner=neighbor.band<0?i:neighbor.band*2+(neighbor.anchor==Anchor::right);
+        const int key=std::min(i,partner);
+        representative[(size_t)i]=key;
+        if(key!=i)continue;
+        order[(size_t)used++]=i;
+        positions[(size_t)i]=freqToX((float)model.frequency(i/2,a));
+    }
+    std::sort(order.begin(),order.begin()+used,[&](int a,int b){
+        return positions[(size_t)a]==positions[(size_t)b]?a<b:positions[(size_t)a]<positions[(size_t)b];});
+    const float left=graph.getX()+10.f,right=graph.getRight()-10.f;
+    const float spacing=used>1?std::min(20.f,(right-left)/(used-1)):20.f;
+    for(int j=0;j<used;++j){
+        auto& x=positions[(size_t)order[(size_t)j]];
+        x=std::clamp(x,left,right);
+        if(j>0)x=std::max(x,positions[(size_t)order[(size_t)(j-1)]]+spacing);
+    }
+    for(int j=used-1;j>=0;--j){
+        auto& x=positions[(size_t)order[(size_t)j]];
+        x=std::min(x,j==used-1?right:positions[(size_t)order[(size_t)(j+1)]]-spacing);
+    }
+    const float x=model.bands[(size_t)bandOrdinal].present?positions[(size_t)representative[(size_t)node]]:
+        juce::jlimit(left,right,freqToX((float)model.frequency(bandOrdinal,anchor)));
+    return {x,graph.getCentreY()};
 }
 int BandsGraph::hitNode(juce::Point<float> p,bool cycleCoincidentBand)const{
     float nearest=18.0f;
@@ -744,12 +775,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             if(!band.present||!(soloMask&(1u<<bandOrdinal)))continue;
             const float lo=freqToX((float)band.left),hi=freqToX((float)band.right);
             const auto pigment=colour(bandOrdinal);
-            // Full territory wash plus crisp upper rail; no fabricated
-            // floor response. MUTE remains a separate lower marker.
-            g.setColour(pigment.withAlpha(.085f));
-            g.fillRect(lo,r.getY(),hi-lo,r.getHeight());
+            // Text only. Do not add a second territory wash or coloured rail.
             g.setColour(pigment.brighter(.35f));
-            g.fillRect(lo,r.getY()+20.f,hi-lo,3.f);
             if(hi-lo>=34.f)
                 scalpel::omnis::text(g,"SOLO",{lo,r.getY()+24.f,hi-lo,14.f},10,.93f,true);
         }
@@ -1067,21 +1094,9 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
                                   scalpel::bands::Anchor::left;
     const double pointerHz=xToFreq(freqToX(dragStartHz_)+e.position.x-dragStartX_);
     const double next=snappedFrequency(pointerHz,e.mods.isCtrlDown(),bandOrdinal,anchor);
-    const bool wasFree=model.touchingNeighbor(bandOrdinal,anchor).band<0;
-    if(model.moveSeam(bandOrdinal,anchor,next)&&wasFree&&!e.mods.isCtrlDown()
-       &&model.link(bandOrdinal,anchor).band<0&&snapTargetHz_>0.0){
-        bool connected=false;
-        for(int other=0;other<7&&!connected;++other){
-            if(other==bandOrdinal||!model.bands[(size_t)other].present
-               ||model.bands[(size_t)other].domain!=model.bands[(size_t)bandOrdinal].domain)
-                continue;
-            const auto otherAnchor=anchor==scalpel::bands::Anchor::left?
-                scalpel::bands::Anchor::right:scalpel::bands::Anchor::left;
-            if(model.frequency(other,otherAnchor)==next)
-                connected=model.connect(bandOrdinal,anchor,other,otherAnchor);
-        }
-        if(connected)snapTargetHz_=0.0;
-    }
+    // A fast pointer sweep must not tunnel through a neighboring magnet.
+    // Collision is resolved at the first reachable seam and latched.
+    model.moveMagnet(bandOrdinal,anchor,next);
     storeBandModel(model);
     repaint();
 }
@@ -1962,8 +1977,8 @@ void BandsEditor::layoutRack(){
     }
     const std::array<juce::Button*,4> b{&mono_,&solo_,&phase_,&limit_};
     for(int i=0;i<4;++i){place(carveSlotButtons_[(size_t)i],controls::function(i));place(*b[(size_t)i],controls::function(i));}
-    for(int i=0;i<4;++i)if(i!=2)place(opticalButtons_[(size_t)i],controls::function(i));
-    place(vitalButton_,controls::function(2));
+    for(int i=0;i<4;++i)if(i!=2)place(opticalButtons_[(size_t)i],controls::function(i==0?2:i));
+    place(vitalButton_,controls::function(0));
     selection_.setBounds(42,540,190,20);
     place(heatToggle_,controls::power(false));place(freezeButton_,controls::power(true));
     transitionShield_.setBounds(content.getSmallestIntegerContainer());transitionShield_.toFront(false);

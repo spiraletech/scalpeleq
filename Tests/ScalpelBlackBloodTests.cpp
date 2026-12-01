@@ -473,6 +473,9 @@ int main(){
             if(depth>=0.f&&depth<=1.f){planarLines+=b>.4f;planarBackground+=b<.1f;}
         }
         if(visible<500||lines*20<visible||lines*100>visible*90||planarLines<200||planarBackground<200)return 81;
+        // Same global horizontal row at two different contour heights.
+        if(std::abs(planarMatrixGrid(.213f,1.f-32.f/72.f,.5f,360,144)
+                    -planarMatrixGrid(.213f,1.f-32.f/108.f,.75f,360,144))>1.e-5f)return 84;
         const auto dim=matrixGridColour(rgb(0x72978a),1.f,.1f,.82f);
         const auto lit=matrixGridColour(rgb(0x72978a),1.f,.9f,1.f);
         if(lit.g<=dim.g||lit.g<=lit.r||lit.g<=lit.b||!bounded(std::array{lit.r,lit.g,lit.b},0,1))return 82;

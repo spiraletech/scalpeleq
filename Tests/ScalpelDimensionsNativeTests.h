@@ -19,7 +19,7 @@ inline bool verifyScalpelDimensions(){
         if(b->getComponentID()=="black-blood-vital")vital=b;
         if(b->getButtonText()=="X-RAY")xray=b;
     }
-    if(!vital||!xray||vital->isVisible()||vital->getBounds()!=controls::function(2).toNearestInt()
+    if(!vital||!xray||vital->isVisible()||vital->getBounds()!=controls::function(0).toNearestInt()
         ||xray->getBounds()!=juce::Rectangle<int>(1084,190,124,34))return fail(__LINE__);
     const auto* constraint=e->getConstrainer();
     if(!constraint||std::abs(constraint->getFixedAspectRatio()-editorAspect)>1.e-9||constraint->getMinimumHeight()!=524||constraint->getMaximumHeight()!=1048)return fail(__LINE__);
@@ -76,7 +76,7 @@ inline bool verifyScalpelDimensions(){
                     if(std::abs(r.getCentreX()-135.f)>.002f||std::abs(r.getCentreY()-(bottom?676.142857f:610.142857f))>.002f)return fail(__LINE__);
                 }else{
                     const bool right=t=="SOLO"||t=="LIMIT"||t=="C2"||t=="C4"||t=="FUSION"||t=="MATRIX";
-                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="LIQUID"||t=="MATRIX";
+                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="MATRIX";
                     if(std::abs(r.getCentreX()-(right?1166.f:991.f))>.002f||std::abs(r.getCentreY()-(bottom?665.142857f:598.142857f))>.002f)return fail(__LINE__);
                 }
                 const auto actual=b->getBounds().toFloat().transformedBy(b->getTransform()).getCentre();
@@ -108,7 +108,7 @@ inline bool verifyScalpelDimensions(){
     };
     for(int i=0;i<4;++i){
         auto* b=button(opticalLabels[(size_t)i]);
-        if(!b||!b->isVisible()||b->getBounds()!=controls::function(i).toNearestInt())return fail(__LINE__);
+        if(!b||!b->isVisible()||b->getBounds()!=controls::function(i==0?2:i==2?0:i).toNearestInt())return fail(__LINE__);
         if(!click(opticalLabels[(size_t)i])||!lowerExclusive(i))return fail(__LINE__);
         if(i==2){
             if(p.apvts.getRawParameterValue("black_blood_enabled")->load()<.5f)return fail(__LINE__);
