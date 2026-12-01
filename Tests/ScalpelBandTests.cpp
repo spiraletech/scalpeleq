@@ -427,6 +427,58 @@ int main(){
     const double baselineM=.18/std::sqrt(2),baselineS=.12/std::sqrt(2);
     assert(mid.first>baselineM*1.08&&std::abs(mid.second-baselineS)<.005);
     assert(side.second>baselineS*1.08&&std::abs(side.first-baselineM)<.005);
+    // WP09D.55A: MID route must immediately leave SIDE untouched, including
+    // legacy SPACE and the residual MONO envelope after a live domain switch.
+    for(int rate:{44100,48000,96000,192000}){
+        Engine engine(rate);
+        auto low=engine.get(6),high=engine.get(7);
+        low.hz=250;high.hz=500;low.space=0;low.enabled=true;
+        engine.config(6,low);engine.config(7,high);
+        engine.setBandTerritoryMono(3,true);
+        constexpr int frames=256;
+        std::array<float,frames> l{},r{};
+        auto fill=[&](int block){
+            for(int i=0;i<frames;++i){
+                const double t=(block*frames+i)/(double)rate;
+                const double m=.15*std::sin(2*std::numbers::pi*350*t);
+                const double s=.2*std::cos(2*std::numbers::pi*350*t);
+                l[(size_t)i]=(float)(m+s);r[(size_t)i]=(float)(m-s);
+            }
+        };
+        for(int block=0;block<rate/frames;++block){fill(block);engine.process(l.data(),r.data(),frames);}
+        low.domain=high.domain=Domain::mid;engine.config(6,low);engine.config(7,high);
+        engine.setBandTerritoryGain(3,9);
+        double worst=0;
+        for(int block=rate/frames;block<rate/frames+32;++block){
+            fill(block);const auto inputL=l,inputR=r;
+            engine.process(l.data(),r.data(),frames);
+            for(int i=0;i<frames;++i)
+                worst=std::max(worst,std::abs(.5*((double)l[(size_t)i]-r[(size_t)i]-inputL[(size_t)i]+inputR[(size_t)i])));
+        }
+        if(worst>2e-6){std::cerr<<"MID legacy SPACE/MONO side leakage: "<<rate<<' '<<worst<<'\n';return 89;}
+    }
+    // Phase research: independently measure the actual engine, not only the
+    // center-frequency fixture. Broad-band phase offsets are not a single
+    // universal rotation. Log the empirical error and energy for review.
+    for(int rate:{44100,48000,96000,192000})for(double hz:{270.,350.,475.}){
+        auto measure=[&](bool enabled){
+            Engine engine(rate);auto lo=engine.get(6),hi=engine.get(7);
+            lo.hz=250;hi.hz=500;lo.phase=enabled;
+            engine.config(6,lo);engine.config(7,hi);
+            std::vector<float> l(rate),r(rate);
+            for(int i=0;i<rate;++i){const double p=2*std::numbers::pi*hz*i/rate;
+                l[(size_t)i]=(float)(.25*std::sin(p));r[(size_t)i]=(float)(.18*std::sin(p-1.1));}
+            engine.process(l.data(),r.data(),l.size());
+            double ls=0,lc=0,rs=0,rc=0,e=0;
+            for(int i=rate/2;i<rate;++i){const double p=2*std::numbers::pi*hz*i/rate;
+                const auto a=l[(size_t)i],b=r[(size_t)i];ls+=a*std::sin(p);lc+=a*std::cos(p);
+                rs+=b*std::sin(p);rc+=b*std::cos(p);e+=(double)a*a+(double)b*b;}
+            return std::pair{std::abs(std::remainder(std::atan2(rc,rs)-std::atan2(lc,ls),2*std::numbers::pi)),std::sqrt(e/rate)};
+        };
+        const auto dry=measure(false),wet=measure(true);
+        if(!std::isfinite(wet.first)||!std::isfinite(wet.second)||wet.second>dry.second*1.5)return 90;
+        std::cout<<"PHASE EDGE diagnostic "<<rate<<' '<<hz<<' '<<dry.first<<' '<<wet.first<<' '<<wet.second/dry.second<<'\n';
+    }
     // SOLO audition must obey the selected EQ DOMAIN even at neutral gain.
     const auto soloMid=domainRms(prism::bands::v2::Domain::mid,true);
     const auto soloSide=domainRms(prism::bands::v2::Domain::side,true);
