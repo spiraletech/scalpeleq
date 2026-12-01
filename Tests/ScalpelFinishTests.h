@@ -44,6 +44,9 @@ inline bool verifyScalpelFinish(){
             // Approved ANALYZE convergence: three native dials, identical to CARVE.
             if(selectedTabs!=1||rotaries!=(juce::String(page)=="BAND MODE"?2:3))return fail(__LINE__);
             if(juce::String(page)=="ANALYZE"){
+                const auto* liquid=button("LIQUID");const auto* phantom=button("PHANTOM");
+                if(!liquid||!phantom||liquid->getBounds()!=scalpel::omnis::controls::function(0).toNearestInt()
+                    ||phantom->getBounds()!=scalpel::omnis::controls::function(2).toNearestInt())return fail(__LINE__);
                 const std::array<const char*,3> ids{"analyze-visual-decay","analyze-trace-morph","analyze-display-range"};
                 const std::array<int,3> centers{340,568,796};
                 for(size_t i=0;i<ids.size();++i){
@@ -57,6 +60,65 @@ inline bool verifyScalpelFinish(){
         }
     }
     if(snapshot()!=baseline)return fail(__LINE__);
+    // WP09D.55B: the same native coordinates drive rendering and hit tests.
+    BandsGraph* graph=nullptr;
+    for(auto* c:e->getChildren())if(auto* candidate=dynamic_cast<BandsGraph*>(c))graph=candidate;
+    if(!graph||!choose("BAND MODE"))return fail(__LINE__);
+    const auto checkSpacing=[&]{
+        const auto layout=p->magneticBandModel();
+        for(int i=0;i<14;++i)for(int j=i+1;j<14;++j)
+            if(layout.bands[(size_t)(i/2)].present&&layout.bands[(size_t)(j/2)].present
+                &&graph->magnetDisplayPoint(i).getDistanceFrom(graph->magnetDisplayPoint(j))<19.9f)return false;
+        return true;
+    };
+    const auto original=p->magneticBandModel();
+    if(!checkSpacing())return fail(__LINE__);
+    for(int band=0;band<7;++band){
+        for(int domain:{1,2,0}){
+            if(!graph->setBandDomainFromMenu(band,domain)||!checkSpacing())return fail(__LINE__);
+            const auto model=p->magneticBandModel();
+            if(!model.valid()||(int)model.bands[(size_t)band].domain!=domain)return fail(__LINE__);
+            for(int other=0;other<7;++other){
+                if(model.bands[(size_t)other].left!=original.bands[(size_t)other].left
+                    ||model.bands[(size_t)other].right!=original.bands[(size_t)other].right
+                    ||(int)model.bands[(size_t)other].domain!=(other==band?domain:0))return fail(__LINE__);
+            }
+        }
+    }
+    auto connected=original;
+    if(!connected.connect(1,scalpel::bands::Anchor::right,2,scalpel::bands::Anchor::left))return fail(__LINE__);
+    p->setMagneticBandModel(connected);
+    if(!checkSpacing()||p->magneticBandModel().link(1,scalpel::bands::Anchor::right).band!=2)return fail(__LINE__);
+    p->setMagneticBandModel(original);
+    graph->selectNode(4);
+    const auto phaseId=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"phase");
+    auto* phaseParam=p->apvts.getParameter(phaseId);
+    auto* phaseButton=button("PHASE CORRECTION");
+    if(!phaseParam||!phaseButton)return fail(__LINE__);
+    phaseParam->setValueNotifyingHost(1.f);
+    const auto pump=[](){juce::MessageManager::getInstance()->runDispatchLoopUntil(80);};
+    pump();
+    if(!phaseButton->isEnabled()||!phaseButton->getToggleState())return fail(__LINE__);
+    for(int domain:{1,2,0}){
+        if(!graph->setBandDomainFromMenu(2,domain))return fail(__LINE__);
+        pump();
+        if(phaseButton->isEnabled()!=(domain==0)||phaseButton->getToggleState()!=(domain==0)
+            ||phaseParam->getValue()!=1.f)return fail(__LINE__);
+    }
+    phaseParam->setValueNotifyingHost(0.f);
+    pump();
+    // A fixed cell must not move when the FFT envelope changes.
+    using scalpel::optics::planarMatrixGrid;
+    const auto at=[&](float x,float y,float level){
+        return planarMatrixGrid(x/720.f,(y/144.f-1.f+level)/level,level,720,144);
+    };
+    for(float level:{.6f,.8f}){
+        if(at(40.f,54.f,level)<.7f||at(50.f,84.f,level)<.6f||at(50.f,54.f,level)>.05f)return fail(__LINE__);
+    }
+    if(std::abs(at(40.f,54.f,.6f)-at(40.f,54.f,.8f))>1.e-4f
+        ||planarMatrixGrid(.5f,-.1f,.5f,720,144)!=0.f)return fail(__LINE__);
+    std::cout<<"WP09D.55B: optical placement, 14 magnet hit targets, routing, retained PHASE and fixed MATRIX cells passed\n";
+
     for(const auto* page:{"BAND MODE","CARVE"}){
         if(!choose(page)||!choose("ON"))return fail(__LINE__);
         if(!button("ON")->getToggleState()||button("OFF")->getToggleState())return fail(__LINE__);
