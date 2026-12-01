@@ -536,6 +536,11 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         }
         juce::Graphics::ScopedSaveState measuredClip(g);
         g.reduceClipRegion(filledPath);
+        // Band territory painting leaves a translucent solid brush (typically
+        // alpha .017). JUCE image drawing inherits the current fill opacity.
+        // The material already encodes its own per-pixel alpha: restore unity
+        // before the bitmap draw, independently of selected band or page.
+        g.setOpacity(1.f);
         g.setImageResamplingQuality(xrayActive_?juce::Graphics::mediumResamplingQuality:juce::Graphics::highResamplingQuality);
         g.drawImage(mercuryMaterial_,r);
     }else{

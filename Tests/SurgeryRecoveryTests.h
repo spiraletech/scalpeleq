@@ -58,8 +58,13 @@ inline bool verifySonarRecovery(){
                 if(difference>=5)++visible;contrast+=difference;++count;
             }
             evidence<<signal<<','<<tab<<','<<metrics.loudestHz<<','<<metrics.loudestDb<<','<<visible<<','<<contrast/count<<'\n';
-            if(signal==2&&(visible<10000||contrast/count<2)){std::cerr<<"Recovery: pink-noise heat is invisible\n";return false;}
-            if(visible<80){std::cerr<<"Recovery: no visible heat for "<<signal<<' '<<tab<<"\n";return false;}
+            if((signal==2&&(visible<10000||contrast/count<2))||visible<80){
+                const auto prefix="surgery-ui-recovery-failure-"+juce::String(signal)+"-"+tab;
+                save(on,prefix+"-heat-on.png");save(off,prefix+"-heat-off.png");
+                std::cerr<<"Recovery: "<<(visible<80?"no visible heat":"pink-noise heat is invisible")
+                    <<" for "<<signal<<' '<<tab<<"; visible="<<visible<<", contrast="<<contrast/count<<'\n';
+                return false;
+            }
             set("aura_color",1);graph->setFrozen(false);pump(25);
             if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-recovery-signal"+juce::String(signal)+"-"+tab+".png"))return false;
         }
