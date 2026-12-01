@@ -422,6 +422,12 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         }
     }
     const auto project=[&](float db){return r.getY()+r.getHeight()*juce::jlimit(0.f,1.f,-db/rangeDb);};
+    // Every visual layer uses the same continuous log-frequency address.
+    const auto sampleContour=[](const auto& frame,float u){
+        const float p=juce::jlimit(0.f,(float)frame.size()-1,u*(float)frame.size()-.5f);
+        const int i=(int)p;
+        return std::lerp(frame[(size_t)i],frame[(size_t)std::min(i+1,(int)frame.size()-1)],p-i);
+    };
     constexpr float slope=0.f; // The dBFS ruler reports the measured spectrum without hidden tilt.
     const bool heatOn=pval(processor_.apvts,"aura_color")>=0.5f&&(weatherStyle_<=2||weatherStyle_==7);
     juce::Path spectrumPath,filledPath,peakPath;
@@ -460,13 +466,12 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         for(int x=0;x<width;++x){
             const float u=(x+.5f)/(float)width;
             const float hz=(float)prism::roots::visual::heatmapFrequencyAt(x,width);
-            const int bin=prism::analysis::LabBands::indexForFrequency(hz);
-            const float contour=surgery::displayDb(displayBands[(size_t)bin],hz,slope,rangeDb);
+            const float contour=surgery::displayDb(sampleContour(displayBands,u),hz,slope,rangeDb);
             const auto tone=surgery::synesthesia::palette(u);
             for(int y=0;y<height;++y){
                 const float v=(y+.5f)/(float)height;
                 const float alpha=prism::roots::visual::underCurveAlpha(
-                    bands_[(size_t)bin],contour*60.f/rangeDb,v);
+                    sampleContour(bands_,u),contour*60.f/rangeDb,v);
                 heatPixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(
                     tone.r,tone.g,tone.b,alpha));
             }
@@ -490,9 +495,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             const auto& meaning=weatherInterpretation_.state();
             for(int x=0;x<pixels.width;++x){
                 const float u=(x+.5f)/pixels.width;
-                const float p=juce::jlimit(0.f,(float)N-1,u*N-.5f);
-                const int b=(int)p;
-                const float db=std::lerp(displayBands[(size_t)b],displayBands[(size_t)std::min(b+1,N-1)],p-b);
+                const float db=sampleContour(displayBands,u);
                 const float level=scalpel::blood::unit((db+rangeDb)/rangeDb);
                 const auto tint=opticalMode_==2?surgery::synesthesia::palette(u):surgery::synesthesia::read(meaning,u);
                 const float top=1-level;
@@ -518,6 +521,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         // Full-height transparent image: each pixel is gated by measured
         // energy and by its own column's visible FFT contour.
         juce::Graphics::ScopedSaveState heatLayer(g);
+        g.reduceClipRegion(filledPath);
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
         g.setOpacity((xrayActive_||bloodActive_)?.92f:.85f); // Restore WP07 independent measured HEAT MAP visibility.
         g.drawImage(spectralHeat_,r);

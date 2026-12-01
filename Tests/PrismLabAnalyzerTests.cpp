@@ -70,6 +70,41 @@ int main() {
             return fail(4,"release and peak-hold behavior");
         std::cout<<"PROOF 4 PASS: independent release and peak hold\n";
     }
-    std::cout<<"PRISM LAB -> ROOTS FOUR ANALYZER PROOFS PASSED\n";
+    // Proof 5: real Hann-windowed bass tones, not a synthetic display curve.
+    // Direct DFT of low bins keeps this fixture independent of JUCE and verifies
+    // 44.1/48/96 kHz off-bin and bin-centred response without overshoot.
+    for(double rate:{44100.,48000.,96000.}){
+        for(double hz:{37.,55.,73.,110.}){
+            LabBands lab;
+            std::array<float,n/2+1> bins{};
+            const int limit=std::min(n/2,(int)std::ceil(350.*n/rate));
+            constexpr double pi=3.14159265358979323846;
+            for(int k=0;k<=limit;++k){
+                double re=0,im=0;
+                for(int j=0;j<n;++j){
+                    const double x=.5*std::sin(2*pi*hz*j/rate)*(.5-.5*std::cos(2*pi*j/(n-1)));
+                    const double angle=2*pi*k*j/n;
+                    re+=x*std::cos(angle);im-=x*std::sin(angle);
+                }
+                bins[(size_t)k]=(float)std::hypot(re,im);
+            }
+            lab.processMagnitudes(bins.data(),(int)bins.size(),n,rate);
+            const auto& frame=lab.frame();
+            float maximum=LabBands::floorDb;int identicalRun=1,worstRun=1;
+            for(int i=0;i<LabBands::count;++i){
+                const float f=LabBands::centreFrequency(i);
+                if(f>220.f)break;
+                const float db=frame[(size_t)i].db;
+                if(!std::isfinite(db))return fail(5,"nonfinite bass");
+                maximum=std::max(maximum,db);
+                if(i>0&&db>-30.f&&std::abs(db-frame[(size_t)i-1].db)<.0001f)++identicalRun;
+                else identicalRun=1;
+                worstRun=std::max(worstRun,identicalRun);
+            }
+            if(maximum>-5.9f||maximum<-8.f||worstRun>2)return fail(5,"bass plateau or amplitude drift");
+        }
+    }
+    std::cout<<"PROOF 5 PASS: continuous bass magnitude at 44.1/48/96 kHz, bounded amplitude and no repeated-bin plateau\\n";
+    std::cout<<"PRISM LAB -> ROOTS FIVE ANALYZER PROOFS PASSED\\n";
     return 0;
 }
