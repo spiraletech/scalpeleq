@@ -147,11 +147,11 @@ inline bool captureScalpelModule(const juce::String& modulePath){
         juce::roundToInt(lens.getCentreY()+6.f)};
     ok=ok&&capture("surgery-ui-VST3-HOVER-ACTIONS.png",hover);
     ok=ok&&hit(bandAction(0))&&hit(bandAction(1))&&hit(bandAction(2))&&hit(bandAction(3));
-    ok=ok&&setText("ROOT 1 ROOT Gain","24")&&setText("BAND 1 Dynamics Mode","176E")
+    ok=ok&&setText("BAND 1 Gain","24")&&setText("BAND 1 Dynamics Mode","176E")
         &&setText("BAND 1 Comp Calibration","-9");
     pump(65);
     ok=ok&&capture("scalpel-VST3-10842-UNIFIED-GRAPH.png",hover);
-    ok=ok&&setText("ROOT 1 ROOT Gain","0")&&setText("BAND 1 Dynamics Mode","Off")
+    ok=ok&&setText("BAND 1 Gain","0")&&setText("BAND 1 Dynamics Mode","Off")
         &&setText("BAND 1 Comp Calibration","0");
     ok=ok&&hit(tab(3))&&capture("surgery-ui-VST3-ANALYZE-1344x786.png");
     // WP09D native optical evidence: same built module and real Windows HWND,
@@ -269,10 +269,10 @@ inline bool captureScalpelModule(const juce::String& modulePath){
     // not artwork or replacement waveforms. Restore the capture fixture below.
     ok=ok&&hitBand(2)&&hit(tab(0));
     for(int p=0;p<=2;++p){
-        ok=ok&&setText("ROOT 3 Compression Threshold",juce::String(-30*p));pump(80);
+        ok=ok&&setText("BAND 3 Compression Threshold",juce::String(-30*p));pump(80);
         ok=ok&&capture("surgery-ui-VST3-CALIBRATION-THRESHOLD-"+juce::String(p*50)+".png");
     }
-    ok=ok&&setText("ROOT 3 Compression Threshold","0")&&hit(tab(1))&&hit(carveSlot(3));
+    ok=ok&&setText("BAND 3 Compression Threshold","0")&&hit(tab(1))&&hit(carveSlot(3));
     for(int p=0;p<=2;++p){
         const double q=.3*std::pow(96./.3,p*.5);
         ok=ok&&setText("CARVE 3/4 Q",juce::String(q,6));pump(80);
