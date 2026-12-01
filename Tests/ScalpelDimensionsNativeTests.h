@@ -91,6 +91,16 @@ inline bool verifyScalpelDimensions(){
     }
     if(totalDials!=6||!save(comparison,"omnis-et017-six-rotaries.png")||!save(actualControls,"omnis-et017-six-controls-native.png"))return fail(__LINE__);
     // Freeze and heat remain independent; mode changes/presentation do not turn one into the other.
+    // Optical selection shares the native CARVE 2x2 rectangles.
+    const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","HEATMAP","MATRIX"};
+    for(int i=0;i<4;++i){
+        auto* b=button(opticalLabels[(size_t)i]);
+        if(!b||!b->isVisible()||b->getBounds()!=scalpel::omnis::controls::function(i).toNearestInt())return fail(__LINE__);
+        if(!click(opticalLabels[(size_t)i]))return fail(__LINE__);
+        if(p.apvts.getRawParameterValue("black_blood_optics")->load()!=(float)i)return fail(__LINE__);
+        for(int j=0;j<4;++j){auto* key=button(opticalLabels[(size_t)j]);if(!key||key->getToggleState()!=(j==i))return fail(__LINE__);}
+    }
+    if(!click("PHANTOM"))return fail(__LINE__);
     auto* heat=button("HEAT MAP");auto* freeze=button("FREEZE");if(!heat||!freeze)return fail(__LINE__);
     const bool heatBefore=heat->getToggleState();if(!click("FREEZE")||!freeze->getToggleState()||heat->getToggleState()!=heatBefore)return fail(__LINE__);
     if(!click("HEAT MAP")||!freeze->getToggleState()||heat->getToggleState()==heatBefore)return fail(__LINE__);

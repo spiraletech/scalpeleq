@@ -165,7 +165,7 @@ inline const juce::Image& analyzeCommandGlyph(bool heat){
 inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
     auto r=b.getLocalBounds().toFloat().reduced(.8f);const auto t=b.getButtonText();
     const bool analyze=t=="HEAT MAP"||t=="FREEZE"||t=="RESUME";
-    const bool function=t=="MONO"||t=="SOLO"||t.startsWith("PHASE")||t=="LIMIT"||t=="C1"||t=="C2"||t=="C3"||t=="C4";
+    const bool function=t=="MONO"||t=="SOLO"||t.startsWith("PHASE")||t=="LIMIT"||t=="C1"||t=="C2"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="FUSION"||t=="HEATMAP"||t=="MATRIX";
     const bool power=t=="ON"||t=="OFF"||t=="MUTE",graphPower=t=="GRAPH POWER",nav=navigation(t),master=b.getComponentID().startsWith("master-output-");
     const bool active=b.getToggleState()||down;const bool enabled=b.isEnabled();
     if(nav){

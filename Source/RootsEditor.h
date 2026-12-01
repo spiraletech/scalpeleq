@@ -361,7 +361,8 @@ private:
     std::array<juce::TextButton,4> carveSlotButtons_;
     juce::Slider carveFrequency_,carveDepth_;
     SurgeryFineWheelSlider carveQ_;
-    XrayModeButton xrayButton_;
+    juce::TextButton xrayButton_{"X-RAY"};
+    std::array<juce::TextButton,4> opticalButtons_;
     std::unique_ptr<ButtonA> xrayAttachment_;
     juce::TextButton carveOn_{"ON"},carveOff_{"OFF"},carveDynamic_{"DYNAMIC"};
     juce::Label carveFrequencyLabel_,carveDepthLabel_,carveQLabel_;

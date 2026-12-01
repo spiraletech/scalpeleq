@@ -501,7 +501,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         // energy and by its own column's visible FFT contour.
         juce::Graphics::ScopedSaveState heatLayer(g);
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.setOpacity(xrayActive_?(opticalMode_==2?.85f:.12f):.85f);
+        g.setOpacity(xrayActive_?.92f:.85f); // Restore WP07 independent measured HEAT MAP visibility.
         g.drawImage(spectralHeat_,r);
         g.setOpacity(1.f);
     }
@@ -1403,19 +1403,24 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     addAndMakeVisible(heatToggle_);
     heatA_=std::make_unique<ButtonA>(processor_.apvts,"aura_color",heatToggle_);
     xrayButton_.setClickingTogglesState(true);
-    xrayButton_.setTooltip("X-RAY: left click toggles, right click selects ONYX / FUSION / HEATMAP / MATRIX. Display only.");
-    xrayButton_.onContext=[this]{
-        juce::PopupMenu menu;
-        const int selected=juce::roundToInt(pval(processor_.apvts,"black_blood_optics"));
-        for(int i=0;i<4;++i)menu.addItem(i+1,scalpel::blood::names[i],true,selected==i);
-        juce::Component::SafePointer<RootsEditor> safe(this);
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&xrayButton_),[safe](int result){
-            if(safe==nullptr||result<1||result>4)return;
-            if(auto* p=safe->processor_.apvts.getParameter("black_blood_optics")){
-                p->beginChangeGesture();p->setValueNotifyingHost(p->convertTo0to1((float)(result-1)));p->endChangeGesture();
+    xrayButton_.setTooltip("X-RAY: toggle visual inspection. Display only.");
+    // Optical modes inherit the protected lower 2x2 control block.
+    const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","HEATMAP","MATRIX"};
+    for(int i=0;i<4;++i){
+        auto& b=opticalButtons_[(size_t)i];
+        b.setButtonText(opticalLabels[(size_t)i]);
+        b.setClickingTogglesState(false);
+        b.setTooltip("Select BLACK BLOOD optical material. Display only.");
+        b.onClick=[this,i]{
+            if(auto* p=processor_.apvts.getParameter("black_blood_optics")){
+                p->beginChangeGesture();
+                p->setValueNotifyingHost(p->convertTo0to1((float)i));
+                p->endChangeGesture();
             }
-        });
-    };
+            timerCallback();
+        };
+        addAndMakeVisible(b);
+    }
     addAndMakeVisible(xrayButton_);
     xrayAttachment_=std::make_unique<ButtonA>(processor_.apvts,"scalpel_xray",xrayButton_);
     freezeButton_.setClickingTogglesState(true);
@@ -1648,6 +1653,7 @@ void RootsEditor::setMode(int next){
     analyzerMemoryLabel_.setVisible(analyze);
     heatToggle_.setVisible(analyze);
     freezeButton_.setVisible(analyze);
+    for(auto& b:opticalButtons_)b.setVisible(analyze);
     selection_.setVisible(carve);
     status_.setVisible(false);
     detector_.setVisible(false);detectorLabel_.setVisible(false);
@@ -1772,7 +1778,9 @@ thresholdLabel_.setText("COMP THRESHOLD",
     graph_.updateAnalyzer(bars,peaks);
     const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
     graph_.setXray(xray);
-    graph_.setOpticalMode(juce::roundToInt(pval(processor_.apvts,"black_blood_optics")));
+    const int optical=juce::jlimit(0,3,juce::roundToInt(pval(processor_.apvts,"black_blood_optics")));
+    graph_.setOpticalMode(optical);
+    for(int i=0;i<4;++i)opticalButtons_[(size_t)i].setToggleState(i==optical,juce::dontSendNotification);
     const double now=juce::Time::getMillisecondCounterHiRes()/1000.;
     const double elapsed=weatherTick_>0?now-weatherTick_:1./60.;weatherTick_=now;
     surgery::weather::Snapshot weatherSnapshot;
@@ -1875,6 +1883,7 @@ void RootsEditor::layoutRack(){
     }
     const std::array<juce::Button*,4> b{&mono_,&solo_,&phase_,&limit_};
     for(int i=0;i<4;++i){place(carveSlotButtons_[(size_t)i],controls::function(i));place(*b[(size_t)i],controls::function(i));}
+    for(int i=0;i<4;++i)place(opticalButtons_[(size_t)i],controls::function(i));
     selection_.setBounds(42,540,190,20);
     place(heatToggle_,controls::power(false));place(freezeButton_,controls::power(true));
     transitionShield_.setBounds(content.getSmallestIntegerContainer());transitionShield_.toFront(false);
