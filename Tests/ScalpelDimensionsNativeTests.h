@@ -108,6 +108,36 @@ inline bool verifyScalpelDimensions(){
         for(int j=0;j<4;++j){auto* key=button(opticalLabels[(size_t)j]);if(!key||key->getToggleState()!=(j==i))return fail(__LINE__);}
     }
     if(!click("PHANTOM"))return fail(__LINE__);
+    // All three dials must control live host parameters bidirectionally,
+    // not merely draw an approved ring. Verify centers and reopen recall.
+    const std::array<const char*,3> ids{"analyze-visual-decay","analyze-trace-morph","analyze-display-range"};
+    const std::array<const char*,3> params{"aura_memory","analyze_trace_morph","analyze_display_range"};
+    const std::array<int,3> centers{340,568,796};
+    const std::array<float,3> targets{.39f,27.f,96.f};
+    for(size_t i=0;i<ids.size();++i){
+        juce::Slider* slider=nullptr;
+        for(auto* child:e->getChildren())if(child->getComponentID()==ids[i])slider=dynamic_cast<juce::Slider*>(child);
+        auto* parameter=p.apvts.getParameter(params[i]);
+        if(!slider||!parameter||!slider->isVisible()||slider->getBounds()!=controls::dial(centers[i]))return fail(__LINE__);
+        const float before=p.apvts.getRawParameterValue(params[i])->load();
+        slider->setValue(targets[i],juce::sendNotificationSync);pump(20);
+        if(std::abs(p.apvts.getRawParameterValue(params[i])->load()-targets[i])>.011f)return fail(__LINE__);
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(before));pump(20);
+        if(std::abs(slider->getValue()-before)>.011)return fail(__LINE__);
+    }
+    // Fresh editor creation is measured without forcing a test size.
+    // Session restore must keep new visual parameter values, not DSP changes.
+    {
+        juce::MemoryBlock state;
+        auto* parameter=p.apvts.getParameter("analyze_display_range");
+        const float previous=p.apvts.getRawParameterValue("analyze_display_range")->load();
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(96.f));
+        p.getStateInformation(state);
+        auto restored=std::make_unique<PRISMVSTAudioProcessor>();
+        restored->setStateInformation(state.getData(),(int)state.getSize());
+        if(std::abs(restored->apvts.getRawParameterValue("analyze_display_range")->load()-96.f)>.01f)return fail(__LINE__);
+        parameter->setValueNotifyingHost(parameter->convertTo0to1(previous));pump(20);
+    }
     auto* heat=button("HEAT MAP");auto* freeze=button("FREEZE");if(!heat||!freeze)return fail(__LINE__);
     const bool heatBefore=heat->getToggleState();if(!click("FREEZE")||!freeze->getToggleState()||heat->getToggleState()!=heatBefore)return fail(__LINE__);
     if(!click("HEAT MAP")||!freeze->getToggleState()||heat->getToggleState()==heatBefore)return fail(__LINE__);

@@ -666,12 +666,12 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         juce::Graphics::ScopedSaveState clipped(g);
         g.reduceClipRegion(r.toNearestInt());
         const float left=freqToX(lowHz),right=freqToX(highHz);
-        const float thresholdY=scalpel::dbaxis::toY((float)threshold,r.getY(),r.getHeight());
+        const float thresholdY=project((float)threshold);
         g.setColour(scalpel::finish::accent.withAlpha(.8f));
         const float dashes[]{3.f,3.f};
         g.drawDashedLine({left,thresholdY,right,thresholdY},dashes,2,1.f);
-        if(dynamicsReadout_[0]>-60.f){
-            const float levelY=scalpel::dbaxis::toY(std::min(0.f,dynamicsReadout_[0]),r.getY(),r.getHeight());
+        if(dynamicsReadout_[0]>-rangeDb){
+            const float levelY=project(std::min(0.f,dynamicsReadout_[0]));
             g.fillEllipse((left+right)*.5f-2.f,levelY-2.f,4.f,4.f);
         }
     }
@@ -1427,7 +1427,11 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     analyzerMemory_.setDoubleClickReturnValue(true,.18);
     traceMorphLabel_.setText("TRACE MORPH",juce::dontSendNotification);
     displayRangeLabel_.setText("DISPLAY RANGE",juce::dontSendNotification);
-    for(auto* label:{&traceMorphLabel_,&displayRangeLabel_})addAndMakeVisible(*label);
+    for(auto* label:{&traceMorphLabel_,&displayRangeLabel_}){
+        addAndMakeVisible(*label);
+        label->setColour(juce::Label::textColourId,scalpel::finish::text);
+        label->setJustificationType(juce::Justification::centred);
+    }
     rotary(traceMorph_," %",0.0);rotary(displayRange_," dB",60.0);
     traceMorph_.setComponentID("analyze-trace-morph");
     displayRange_.setComponentID("analyze-display-range");
