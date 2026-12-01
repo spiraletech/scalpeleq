@@ -68,6 +68,9 @@ int main(){
         const auto cold=surface(.15f,.2f,.8f,0,false,false,active);
         const auto warm=surface(.15f,.2f,.8f,0,true,false,active);
         if(warm.r<=cold.r||warm.r<=warm.b)return 15;
+        const auto zero=heatPigment(cold,0.f,.2f);
+        const auto colored=heatPigment(cold,.7f,.2f);
+        if(zero.r!=cold.r||zero.g!=cold.g||zero.b!=cold.b||colored.r<=cold.r||colored.r<=colored.b)return 26;
         std::cout<<"OPTICS: bounded connected mesh, authoritative top contour, depth, raster coverage, silent material and thermal distinction PASS\\n";
     }
     // Causal local temporal anatomy. Deterministic replay, no neighboring

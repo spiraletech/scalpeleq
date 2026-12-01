@@ -124,6 +124,17 @@ inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,c
     }
     return scale(pigment,light*(.55f+.45f*smooth(energy/.12f)));
 }
+// Apply thermal pigment to the actual subpixel material coverage. Preserve
+// the local normal/reflection brightness instead of painting a flat RGB wash.
+// No color change at the legacy calibrated -60 dBFS threshold.
+inline RGB heatPigment(RGB material,float measuredStrength,float depth) noexcept {
+    measuredStrength=unit(measuredStrength);depth=unit(depth);
+    if(measuredStrength<=0.f)return material;
+    const float brightness=unit(.2126f*material.r+.7152f*material.g+.0722f*material.b);
+    const auto pigment=thermal(unit(.26f+.94f*measuredStrength-.36f*depth));
+    const float contrast=.55f+.45f*brightness;
+    return mix(material,scale(pigment,contrast),.88f*smooth(measuredStrength/.16f)*(.86f+.14f*(1.f-depth)));
+}
 inline RGB rim(float u,float energy,int mode,bool heat,bool xray) noexcept {
     if(xray)return rgb(0xb8bcc0);
     if(heat||mode==2)return mix(rgb(0xa5829a),rgb(0xe9c891),smooth(energy/.2f));
