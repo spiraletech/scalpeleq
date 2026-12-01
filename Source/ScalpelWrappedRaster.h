@@ -79,9 +79,7 @@ public:
             const float presence=smooth(level/.035f);
             if(presence<=0.f)continue;
             const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
-            auto base=anatomical(u);
-            if(material==1)base=mix(base,fusion(u),.40f);
-            if(material==3)base=mix(base,rgb(0x7eaca0),.38f);
+            const auto base=xrayPigment(u,material);
             for(int j=0;j<WrappedAnatomy::V;++j){
                 const auto& face=mesh.faces[(size_t)i*WrappedAnatomy::V+j];
                 const auto& a=mesh.nodes[(size_t)face.a];const auto& b=mesh.nodes[(size_t)face.b];

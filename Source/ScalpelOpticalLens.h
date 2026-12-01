@@ -34,6 +34,14 @@ inline RGB anatomical(float u) noexcept {
     const auto i=(size_t)std::clamp((int)(std::upper_bound(positions.begin(),positions.end(),u)-positions.begin())-1,0,8);
     return mix(rgb(stops[i]),rgb(stops[i+1]),smooth((u-positions[i])/(positions[i+1]-positions[i])));
 }
+// One companion pigment for both the wrapped faces and narrow-peak/floor
+// fallback. MATRIX replaces the anatomical red/violet pigment instead of
+// mixing complementary hues into a grey or red-biased body.
+inline RGB xrayPigment(float u,int material) noexcept {
+    if(material==3)return rgb(0x72978a); // existing R98 MATRIX surface pigment
+    const auto base=anatomical(u);
+    return material==1?mix(base,fusion(u),.40f):base;
+}
 inline RGB scale(RGB c,float n) noexcept {return {unit(c.r*n),unit(c.g*n),unit(c.b*n)};}
 inline float interpolate(const auto& frame,float u) noexcept {
     const float p=std::clamp(u*(float)frame.size()-.5f,0.f,(float)frame.size()-1);

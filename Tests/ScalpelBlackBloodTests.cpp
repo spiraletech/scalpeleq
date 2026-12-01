@@ -199,6 +199,27 @@ int main(){
         }
         if(filled<500||dual<filled/2)return 40;
         if(refracted==0)return 49;
+        // R98 MATRIX identity: green remains dominant through the entire
+        // wrapped raster, volume, refraction and anchored lower material.
+        raster.render(mesh,frame,60.f,3,nullptr);
+        int matrixVisible=0,matrixGreen=0;
+        for(int y=0;y<72;++y)for(int x=0;x<180;++x){
+            const auto& p=raster.pixel(x,y);
+            if(!p.valid)continue;
+            const float u=(x+.5f)/180;
+            const auto pigment=xrayPigment(u,3);
+            const auto result=raster.refractedVolume(x,y,pigment,255.f,.3f);
+            if(result.opacity<.25f)continue;
+            ++matrixVisible;
+            if(result.colour.g>result.colour.r&&result.colour.g>result.colour.b)++matrixGreen;
+            const auto foot=anchorFloor(result,pigment,1.f,.8f);
+            if(foot.colour.g<=foot.colour.r)return 51;
+        }
+        if(matrixVisible<500||matrixGreen*100<matrixVisible*98)return 52;
+        const auto base=xrayPigment(.18f,0),originalPigment=anatomical(.18f);
+        if(base.r!=originalPigment.r||base.g!=originalPigment.g||base.b!=originalPigment.b)return 53;
+        std::cout<<"MATRIX: "<<matrixGreen<<"/"<<matrixVisible<<" green-dominant volume pixels PASS\n";
+        raster.render(mesh,frame,60.f,0,nullptr);
         std::cout<<"VITRUM: bounded interior rear sampling, unchanged alpha, no disconnected sampling PASS\n";
         // Fixed floor in all display ranges, with/without liquid and history.
         TemporalAnatomy history;for(int n=0;n<120;++n)history.advance(frame,1./60.);

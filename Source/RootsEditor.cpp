@@ -490,9 +490,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                     const float strength=prism::roots::visual::heatmapStrength(sampleContour(bands_,u));
                     // Fill to the actual graph floor, not a coarse interpolated
                     // mesh boundary. Every active spectral column stays attached.
-                    auto basePigment=scalpel::optics::anatomical(u);
-                    if(material==1)basePigment=scalpel::optics::mix(basePigment,scalpel::optics::fusion(u),.40f);
-                    if(material==3)basePigment=scalpel::optics::mix(basePigment,scalpel::optics::rgb(0x7eaca0),.38f);
+                    const auto basePigment=scalpel::optics::xrayPigment(u,material);
                     const auto history=temporalAnatomy_.sample(u);
                     for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
