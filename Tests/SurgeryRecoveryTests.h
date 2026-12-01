@@ -104,6 +104,47 @@ inline bool verifySonarRecovery(){
         processor->copyPrismLabBars(before,pk);graph->selectNode(8);processor->copyPrismLabBars(after,ap);
         if(before!=after||pk!=ap)return false;graph->selectNode(0);
     }
+    // WP09D.16: a common, measured broadband contour for all legal X-RAY
+    // companions. Seed the fluid before freezing, capture LIQUID first
+    // because disabling it clears its internal field. No input between images.
+    if(!mode("ANALYZE"))return false;
+    graph->setFrozen(false);
+    set("scalpel_xray",1);set("black_blood_optics",0);
+    set("aura_color",0);set("black_blood_enabled",1);
+    set("analyze_display_range",60);set("analyze_trace_morph",0);
+    pump(60);if(!feed(2,.3f,80))return false;
+    graph->setFrozen(true);
+    const auto common=graph->spectralMetrics();
+    if(!common.signalPresent)return false;
+    std::ofstream opticalComparison("surgery-xray-frozen-comparison.csv");
+    opticalComparison<<"companion,peak_hz,peak_db,mean_rgb_delta_vs_phantom,changed_pixels_ge5\n";
+    struct Specimen {const char* name;float optical,liquid,heat;};
+    const Specimen specimens[]={{"LIQUID",0,1,0},{"PHANTOM",0,0,0},{"FUSION",1,0,0},{"MATRIX",3,0,0},{"HEATMAP",0,0,1},{"PHANTOM-REPEAT",0,0,0}};
+    std::array<juce::Image,6> captures;
+    for(size_t i=0;i<captures.size();++i){
+        const auto& s=specimens[i];
+        set("black_blood_optics",s.optical);set("black_blood_enabled",s.liquid);set("aura_color",s.heat);
+        pump(50);
+        const auto measured=graph->spectralMetrics();
+        if(!graph->isFrozen()||measured.loudestHz!=common.loudestHz||measured.loudestDb!=common.loudestDb){
+            std::cerr<<"Recovery: frozen comparison measurement drift "<<s.name<<'\n';return false;
+        }
+        captures[i]=graph->createComponentSnapshot(graph->getLocalBounds());
+        if(!captures[i].isValid()||!save(captures[i],"surgery-ui-XRAY-FROZEN-"+juce::String(s.name)+".png"))return false;
+    }
+    const auto plot=scalpel::reference::plotLocal().toNearestInt().getIntersection(captures[1].getBounds()).reduced(3);
+    for(size_t i=0;i<captures.size();++i){
+        double sum=0;int changed=0,count=0;
+        for(int y=plot.getY();y<plot.getBottom();++y)for(int x=plot.getX();x<plot.getRight();++x){
+            const auto a=captures[i].getPixelAt(x,y),b=captures[1].getPixelAt(x,y);
+            const int dr=std::abs(a.getRed()-b.getRed()),dg=std::abs(a.getGreen()-b.getGreen()),db=std::abs(a.getBlue()-b.getBlue());
+            sum+=(dr+dg+db)/3.;changed+=std::max({dr,dg,db})>=5;++count;
+        }
+        opticalComparison<<specimens[i].name<<','<<common.loudestHz<<','<<common.loudestDb<<','<<sum/std::max(1,count)<<','<<changed<<'\n';
+    }
+    // Evidence only: color-distance statistics are diagnostic, not an
+    // acceptance claim. The floor and existing heat visibility gates remain.
+    set("aura_color",1);pump(25);
     graph->setFrozen(false);if(!feed(4,.03f,80))return false;const float quiet=graph->spectralMetrics().loudestDb;
     if(!feed(4,.3f,40)||graph->spectralMetrics().loudestDb<quiet+12)return false;
     if(!feed(0,0,180))return false;graph->setFrozen(true);
