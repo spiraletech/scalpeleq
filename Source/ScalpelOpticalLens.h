@@ -48,6 +48,13 @@ inline RGB xrayPigment(float u,int material) noexcept {
 inline float liquidReflectance(float optical) noexcept {
     return .32f*std::sqrt(unit(optical));
 }
+// Mechanical resonance: increase sensitivity to actual field displacement,
+// not the underlying spring energy. Keep the certified +/-18% radius cap.
+// Zero or invalid displacement cannot create autonomous movement.
+inline float liquidRadialScale(float displacement) noexcept {
+    if(!std::isfinite(displacement))return 1.f;
+    return 1.f+.18f*std::tanh(1.75f*displacement);
+}
 inline RGB scale(RGB c,float n) noexcept {return {unit(c.r*n),unit(c.g*n),unit(c.b*n)};}
 inline float interpolate(const auto& frame,float u) noexcept {
     const float p=std::clamp(u*(float)frame.size()-.5f,0.f,(float)frame.size()-1);

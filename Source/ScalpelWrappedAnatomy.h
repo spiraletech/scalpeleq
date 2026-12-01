@@ -52,11 +52,11 @@ public:
             for(int j=0;j<V;++j){
                 const float cosTheta=angles.cosine[(size_t)j],sinTheta=angles.sine[(size_t)j];
                 const float d=.5f+.5f*cosTheta;
-                const float displacement=liquid?std::tanh(blood::Field::sample(fluid.displacement(),u,d)*.25f):0.f;
+                const float radial=liquid?liquidRadialScale(blood::Field::sample(fluid.displacement(),u,d)):1.f;
                 const float wy=-h*cosTheta;
-                // Increase internal radial compliance; the normalized projected
-                // top and bottom remain fixed by the existing floor lock.
-                const float wz=thickness*sinTheta*(1.f+.18f*displacement);
+                // Internal radial resonance only. Measured top and bottom
+                // are normalized separately and cannot move with the field.
+                const float wz=thickness*sinTheta*radial;
                 const float y=wy*cs-wz*sn,z=wy*sn+wz*cs;
                 const float scale=focal/(focal-z);
                 auto& n=nodes[(size_t)index(i,j)];

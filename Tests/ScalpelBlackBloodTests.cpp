@@ -284,6 +284,58 @@ int main(){
             if(eligible<500||changed*20<eligible||liquidReflectance(0.f)!=0.f||liquidReflectance(1.f)>.321f)return 56;
             std::cout<<"LIQUID: "<<changed<<"/"<<eligible<<" visibly changed pixels; mean max RGB delta="<<255.*delta/eligible<<" PASS\n";
         }
+        // Mechanical resonance: isolate deformation from brightness and FFT
+        // changes by holding a synthetic displayed contour constant throughout
+        // a localized 12-tick pulse and 348-tick release.
+        {
+            std::array<float,256> held{};held.fill(-25.f);
+            auto pulseField=std::make_unique<Field>();
+            auto dryMesh=std::make_unique<WrappedAnatomy>();
+            dryMesh->build(held,60.f,*pulseField,false);
+            mesh.build(held,60.f,*pulseField,true);
+            for(size_t i=0;i<mesh.nodes.size();++i)
+                if(mesh.nodes[i].worldZ!=dryMesh->nodes[i].worldZ||mesh.nodes[i].y!=dryMesh->nodes[i].y)return 59;
+            if(liquidRadialScale(0.f)!=1.f||liquidRadialScale(100.f)>1.180001f||
+               liquidRadialScale(-100.f)<.819999f||
+               liquidRadialScale(std::numeric_limits<float>::quiet_NaN())!=1.f)return 60;
+            Field::Columns pulse{},silent{};
+            for(int i=0;i<Field::W;++i){
+                const float u=float(i)/(Field::W-1);
+                pulse[(size_t)i]=.9f*std::exp(-std::pow((u-.14f)/.07f,2.f));
+            }
+            float peak=0.f,tail=0.f,remote=0.f;
+            std::ofstream resonance("surgery-xray-mechanical-resonance.csv");
+            resonance<<"tick,seconds,max_radius_fraction,remote_radius_fraction\n";
+            constexpr float pi=3.14159265358979323846f;
+            const float radius=.5f*(35.f/60.f)*255.f*.88f;
+            const float projection=std::cos(WrappedAnatomy::tilt);
+            for(int n=0;n<360;++n){
+                pulseField->step(n<12?pulse:silent);
+                if(n>=16&&n!=29&&n!=59&&n!=119&&n!=239&&n!=359)continue;
+                mesh.build(held,60.f,*pulseField,true);
+                float current=0.f,far=0.f;
+                for(int i=0;i<=WrappedAnatomy::U;++i){
+                    float top=1.f,bottom=0.f;
+                    for(int j=0;j<WrappedAnatomy::V;++j){
+                        const auto idx=(size_t)WrappedAnatomy::index(i,j);
+                        const auto& node=mesh.nodes[idx];
+                        if(!std::isfinite(node.worldZ))return 61;
+                        top=std::min(top,node.y);bottom=std::max(bottom,node.y);
+                        const float sine=std::abs(std::sin(2.f*pi*j/WrappedAnatomy::V));
+                        if(sine<.18f)continue;
+                        const float change=std::abs(node.worldZ-dryMesh->nodes[idx].worldZ)/(radius*sine*projection);
+                        current=std::max(current,change);
+                        if(i>=72)far=std::max(far,change);
+                    }
+                    if(std::abs(top-25.f/60.f)>1.e-5f||bottom!=1.f)return 62;
+                }
+                if(n<16){peak=std::max(peak,current);remote=std::max(remote,far);}
+                if(n==359)tail=current;
+                resonance<<n+1<<','<<(n+1)/60.f<<','<<current<<','<<far<<'\n';
+            }
+            if(peak<.035f||peak>.18f||tail>peak*.15f||remote>peak*.10f)return 63;
+            std::cout<<"MECHANICAL RESONANCE: peak="<<peak<<" tail="<<tail<<" remote="<<remote<<" fixed contour and floor PASS\n";
+        }
         // Fixed floor in all display ranges, with/without liquid and history.
         TemporalAnatomy history;for(int n=0;n<120;++n)history.advance(frame,1./60.);
         for(float range:{24.f,60.f,144.f})for(bool liquid:{false,true}){
