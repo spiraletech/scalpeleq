@@ -116,6 +116,23 @@ inline bool verifySonarRecovery(){
         graph->setFrozen(false);
         if(!mode("BAND MODE"))return false;
     }
+    // Button hover must never produce a tooltip. Check every native
+    // button, including hidden shelf controls, across all three modes.
+    const auto noButtonTooltips=[](auto&& self,juce::Component& parent)->bool{
+        if(auto* button=dynamic_cast<juce::Button*>(&parent)){
+            if(button->getTooltip().isNotEmpty()){
+                std::cerr<<"Recovery: button tooltip drift: "<<button->getButtonText()<<'\n';
+                return false;
+            }
+        }
+        for(auto* child:parent.getChildren())if(!self(self,*child))return false;
+        return true;
+    };
+    for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
+        if(!mode(tab))return false;pump(25);
+        if(!noButtonTooltips(noButtonTooltips,*editor))return false;
+    }
+    if(!mode("BAND MODE"))return false;
     float firstPeak=0;
     for(int signal:{1,2,3,4}){
         graph->setFrozen(false);const auto liveStart=std::chrono::steady_clock::now();const auto paintsBefore=graph->paintedFrames();if(!feed(signal,signal==3?.8f:.3f,64))return false;

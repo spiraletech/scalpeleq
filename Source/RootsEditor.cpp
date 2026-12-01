@@ -1227,7 +1227,6 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     graphPower_.setClickingTogglesState(true);
     const bool initiallyPowered=pval(processor_.apvts,"surgery_bypass")<0.5f;
     graphPower_.setToggleState(initiallyPowered,juce::dontSendNotification);
-    graphPower_.setTooltip("Plugin power: OFF bypasses all audio processing; ON restores processing (5 ms crossfade).");
     const auto powerNow=juce::Time::getMillisecondCounterHiRes();
     ignition_.target(initiallyPowered?1.:0.,powerNow,true);
     graph_.setDisplayVisibility(ignition_.sample(powerNow));
@@ -1322,8 +1321,6 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     off_.setClickingTogglesState(false);
     off_.setTriggeredOnMouseDown(true);
     off_.onClick=[this]{setSelectedEnabled(false,false);};
-    on_.setTooltip("Enable selected BAND processing; MUTE stays independent.");
-    off_.setTooltip("Bypass selected BAND effects without muting its audio.");
     static constexpr const char* labels[]{"BAND MODE","CARVE","ANALYZE"};
     for(int i=0;i<3;++i){
         auto& b=modeButtons_[(size_t)i];
@@ -1342,8 +1339,6 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
         auto& button=masterButtons_[(size_t)i];
         button.setButtonText(domains[i]);
         button.setComponentID("master-output-"+juce::String(i));
-        button.setTooltip(i==0?"Master output: full stereo mix":
-            i==1?"Master output: Mid (center) only":"Master output: Side (difference) only");
         button.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff222327));
         button.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff393b3f));
         button.setColour(juce::TextButton::textColourOffId,juce::Colour(0xffcdd3da));
@@ -1395,9 +1390,6 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     carveOff_.setClickingTogglesState(false);
     carveOff_.setTriggeredOnMouseDown(true);
     carveOff_.onClick=[this]{setSelectedEnabled(true,false);};
-    mono_.setTooltip("Frequency-selective MONO on the selected BAND: Stereo collapses SIDE, Side suppresses SIDE, Mid is already mono.");
-    phase_.setTooltip("Analyzes coherent L/R phase at the center of this stereo band and rotates both channels toward alignment. Stereo bands only.");
-    limit_.setTooltip("Enable fixed-depth LA-2A-inspired optical leveling for the selected band. The hidden automation amount remains compatible with saved sessions.");
     analyzerDepthLabel_.setText("HEAT MAP",juce::dontSendNotification);
     analyzerSlopeLabel_.setText("FREEZE",juce::dontSendNotification);
     analyzerMemoryLabel_.setText("VISUAL DECAY",juce::dontSendNotification);
@@ -1434,12 +1426,10 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     displayRangeA_=std::make_unique<SliderA>(processor_.apvts,"analyze_display_range",displayRange_);
     traceMorph_.setNumDecimalPlacesToDisplay(0);
     displayRange_.setNumDecimalPlacesToDisplay(0);
-    heatToggle_.setTooltip("Measured spectral heat map. Replaces the other optical companion when X-RAY is active.");
     heatToggle_.setClickingTogglesState(true);
     addAndMakeVisible(heatToggle_);
     heatToggle_.onClick=[this]{chooseOpticalCompanion(4,heatToggle_.getToggleState());};
     xrayButton_.setClickingTogglesState(true);
-    xrayButton_.setTooltip("X-RAY: one companion only (HEAT MAP, PHANTOM, FUSION, LIQUID or MATRIX). Display only.");
     // Optical modes inherit the protected lower 2x2 control block.
     const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","HEATMAP","MATRIX"};
     for(int i=0;i<4;++i){
@@ -1447,19 +1437,16 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
         auto& b=opticalButtons_[(size_t)i];
         b.setButtonText(opticalLabels[(size_t)i]);
         b.setClickingTogglesState(false);
-        b.setTooltip("Select BLACK BLOOD optical material. Display only.");
         b.onClick=[this,i]{chooseOpticalCompanion(i);};
         addAndMakeVisible(b);
     }
     vitalButton_.setComponentID("black-blood-vital");
-    vitalButton_.setTooltip("LIQUID: exclusive reactive BLACK BLOOD material. Click again to return to the previous material.");
     vitalButton_.setClickingTogglesState(true);
     addAndMakeVisible(vitalButton_);
     vitalButton_.onClick=[this]{chooseOpticalCompanion(2,vitalButton_.getToggleState());};
     addAndMakeVisible(xrayButton_);
     xrayAttachment_=std::make_unique<ButtonA>(processor_.apvts,"scalpel_xray",xrayButton_);
     freezeButton_.setClickingTogglesState(true);
-    freezeButton_.setTooltip("Freeze measured spectrum and SONAR history; DSP remains live");
     freezeButton_.onClick=[this]{
         graph_.setFrozen(freezeButton_.getToggleState());
         freezeButton_.setButtonText(graph_.isFrozen()?"RESUME":"FREEZE");
@@ -1474,7 +1461,6 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     jukeModeLabel_.setText("JUKE MODE",juce::dontSendNotification);addAndMakeVisible(jukeModeLabel_);
     jukeModeLabel_.setFont(juce::Font(juce::FontOptions("Segoe UI",11.f,juce::Font::plain)));jukeModeLabel_.setColour(juce::Label::textColourId,juce::Colour(0xffb8c5d1));
     reducedMotion_.setClickingTogglesState(true);addAndMakeVisible(reducedMotion_);
-    reducedMotion_.setTooltip("Suppresses weather drift and lightning. Enabled by default. Full motion still limits local flashes to one per 0.75 seconds.");
     reducedMotionA_=std::make_unique<ButtonA>(processor_.apvts,"sonar_reduced_motion",reducedMotion_);
     analyzerLegend_.setText("SONAR 2.1 / VISUAL MODE",juce::dontSendNotification);
     compressor_.addItemList({ "OFF", "176E", "CE1B" },1);
@@ -1492,14 +1478,10 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     }
     for(auto* button:{&bypass_,&compare_,&copy_,&save_,&load_,&peakHold_})addAndMakeVisible(*button);
     peakHold_.onClick=[this]{processor_.resetPeakHold();graph_.clearPeakReadouts();};
-    peakHold_.setTooltip("Reset the held output peak and all seven held band peaks.");
     bypass_.setClickingTogglesState(true);
-    bypass_.setTooltip("5 ms dry bypass crossfade; processing stays warm. Fully bypassed output is exact input.");
     bypassA_=std::make_unique<ButtonA>(processor_.apvts,"surgery_bypass",bypass_);
     compare_.onClick=[this]{processor_.switchComparison();timerCallback();};
     copy_.onClick=[this]{processor_.copyComparison();};
-    compare_.setTooltip("Switch between two complete settings for this plugin instance. Save presets to keep either setting.");
-    copy_.setTooltip("Copy the active comparison into the other slot.");
     save_.onClick=[this]{choosePreset(true);};
     load_.onClick=[this]{choosePreset(false);};
     output_.setSliderStyle(juce::Slider::LinearHorizontal);
