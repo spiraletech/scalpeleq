@@ -1228,11 +1228,12 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
         const char* domains[]{"STEREO","MID","SIDE"};
         for(int domain=0;domain<3;++domain){
             auto candidate=model;
-            routing.addItem(10+domain,domains[domain],candidate.setDomain(bandOrdinal,static_cast<scalpel::bands::Domain>(domain)),
-                (int)model.bands[(size_t)bandOrdinal].domain==domain);
+            const bool available=candidate.setDomain(bandOrdinal,static_cast<scalpel::bands::Domain>(domain));
+            const auto label=juce::String(domains[domain])+(available?"":" (BAND OVERLAP)");
+            routing.addItem(10+domain,label,available,(int)model.bands[(size_t)bandOrdinal].domain==domain);
         }
         menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))>=.5f);
-        menu.addSubMenu("BAND EQ DOMAIN",routing);
+        menu.addSubMenu("BAND EQ DOMAIN: "+juce::String(domains[(int)model.bands[(size_t)bandOrdinal].domain]),routing);
         menu.addSeparator();
         menu.addItem(3,"REMOVE BAND");
     }else{
@@ -1836,8 +1837,18 @@ void BandsEditor::timerCallback(){
         label->setColour(juce::Label::textColourId,labelColour);
     // Threshold remains editable while OFF without activating compression.
     threshold_.setEnabled(true);
-    phase_.setEnabled(pval(processor_.apvts,
-        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"domain"))==0.f);
+    // The saved PHASE request is retained through routing changes, but
+    // display the effective processing state, not a disabled lit switch.
+    const auto layout=processor_.magneticBandModel();
+    const auto& phaseBand=layout.bands[(size_t)(node_/2)];
+    const bool phaseAvailable=phaseBand.present&&phaseBand.domain==scalpel::bands::Domain::stereo
+        &&pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"on"))>=.5f;
+    const bool phaseRequested=pval(processor_.apvts,
+        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"phase"))>=.5f;
+    phase_.setEnabled(phaseAvailable);
+    phase_.setToggleState(phaseAvailable&&phaseRequested,juce::dontSendNotification);
+    phase_.setTooltip(phaseAvailable?"Adaptive interchannel phase correction for this stereo BAND."
+        :"PHASE inactive: requires an enabled, present STEREO BAND. Saved setting is retained.");
 thresholdLabel_.setText("COMP THRESHOLD",
                             juce::dontSendNotification);
     updateBandTerritoryButtons();
