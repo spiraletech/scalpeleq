@@ -1,5 +1,6 @@
 #pragma once
 #include "../Source/RootsEditor.h"
+#include "../Source/ScalpelReferenceLayout.h"
 #include <fstream>
 inline bool verifySonarRecovery(){
     auto processor=std::make_unique<PRISMVSTAudioProcessor>();processor->prepareToPlay(48000,512);
@@ -37,6 +38,8 @@ inline bool verifySonarRecovery(){
     editor->addToDesktop(0);editor->setTopLeftPosition(30,30);editor->setVisible(true);
     std::ofstream evidence("surgery-sonar-recovery.csv");evidence<<"signal,tab,peak_hz,peak_db,heat_pixels_ge5,mean_contrast\n";
     std::ofstream refresh("surgery-sonar-live-refresh.csv");refresh<<"signal,native_paints,elapsed_ms,paint_callbacks_per_second\n";
+    std::ofstream floorReport("surgery-sonar-floor-contact.csv");
+    floorReport<<"signal,tab,eligible_columns,anchored_columns,contact_ratio\n";
     float firstPeak=0;
     for(int signal:{1,2,3,4}){
         graph->setFrozen(false);const auto liveStart=std::chrono::steady_clock::now();const auto paintsBefore=graph->paintedFrames();if(!feed(signal,signal==3?.8f:.3f,64))return false;
@@ -64,6 +67,34 @@ inline bool verifySonarRecovery(){
                 std::cerr<<"Recovery: "<<(visible<80?"no visible heat":"pink-noise heat is invisible")
                     <<" for "<<signal<<' '<<tab<<"; visible="<<visible<<", contrast="<<contrast/count<<'\n';
                 return false;
+            }
+            // Captain FLOOR LOCK: inspect the actual frozen native graph pixels,
+            // not the mesh vertex coordinates. Thermal on/off differencing
+            // rejects static grid and background. Strong interior columns must
+            // remain visibly connected to within two pixels of the graph floor.
+            if(juce::String(tab)=="ANALYZE"&&(signal==1||signal==2)){
+                const auto plot=scalpel::reference::plotLocal().toNearestInt();
+                const auto delta=[&](int x,int y){
+                    const auto a=on.getPixelAt(x,y),b=off.getPixelAt(x,y);
+                    return std::max({std::abs(a.getRed()-b.getRed()),std::abs(a.getGreen()-b.getGreen()),std::abs(a.getBlue()-b.getBlue())});
+                };
+                int eligible=0,anchored=0;
+                for(int x=plot.getX()+4;x<plot.getRight()-4;++x){
+                    int inner=0;
+                    for(int y=plot.getBottom()-16;y<=plot.getBottom()-10;++y)inner=std::max(inner,delta(x,y));
+                    if(inner<12)continue;
+                    ++eligible;
+                    if(delta(x,plot.getBottom()-4)>=5&&delta(x,plot.getBottom()-2)>=5)++anchored;
+                }
+                const float ratio=eligible>0?(float)anchored/eligible:0.f;
+                floorReport<<signal<<','<<tab<<','<<eligible<<','<<anchored<<','<<ratio<<'\n';
+                if(eligible<(signal==1?8:100)||ratio<.80f){
+                    save(on,"surgery-ui-floor-failure-"+juce::String(signal)+"-heat-on.png");
+                    save(off,"surgery-ui-floor-failure-"+juce::String(signal)+"-heat-off.png");
+                    std::cerr<<"Recovery: floor contact "<<ratio<<" ("<<anchored<<"/"<<eligible<<") for signal "<<signal<<'\n';
+                    return false;
+                }
+                if(!save(on,"surgery-ui-floor-locked-"+juce::String(signal)+".png"))return false;
             }
             set("aura_color",1);graph->setFrozen(false);pump(25);
             if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-recovery-signal"+juce::String(signal)+"-"+tab+".png"))return false;
