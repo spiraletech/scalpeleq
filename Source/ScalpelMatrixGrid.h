@@ -38,10 +38,10 @@ public:
         // noodles. The real raster contributes transmission, not line geometry.
         for(int y=0;y<height_;++y)for(int x=0;x<width_;++x){
             const auto& pixel=raster.pixel(x,y);
+            if(!pixel.valid)continue;
             const float grid=rectilinearMatrixGrid(x+.5f,y+.5f,width_,height_);
-            // The caller clips to the actual measured envelope, including
-            // narrow peaks between mesh rings. Keep those cells continuous.
-            const float span=pixel.valid?std::max(0.f,pixel.front.z-pixel.rear.z):0.f;
+            // No structural pigment outside a valid depth pixel.
+            const float span=std::max(0.f,pixel.front.z-pixel.rear.z);
             const float transmission=.68f+.32f*unit(span/24.f);
             lines_[(size_t)y*width_+x]=grid*transmission;
         }
