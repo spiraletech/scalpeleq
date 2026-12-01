@@ -256,11 +256,11 @@ void RootsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     auto key=[](const surgery::weather::Meaning& f){return std::array<float,16>{f.bass,f.centroid,f.flux,f.width,f.rate,f.density,f.level,f.storm,f.flash,f.flashPosition,f.musicEnergy[0],f.musicEnergy[1],f.musicEnergy[2],f.musicEnergy[3],f.rms,f.crest};};
     const auto previous=key(weatherInterpretation_.state());const auto previousPhase=visualPhase_;
     const auto& meaning=weatherInterpretation_.update(elapsed,memory,reduced);
-    if(visible||xrayActive_||bloodActive_)
+    if(visible||xrayActive_||bloodActive_||companion.selected==1)
         visualPhase_=std::fmod(visualPhase_+(float)(std::clamp(elapsed,0.,.25)*
             meaning.level*(reduced?.035:1.)),64.f);
     if(!visible){
-        if((xrayActive_||bloodActive_)&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))repaint();
+        if((xrayActive_||bloodActive_||companion.selected==1)&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))repaint();
         return;
     }
     const bool fieldChanged=style==1&&weatherField_.update(weatherInterpretation_,elapsed,memory,reduced,false);
@@ -439,6 +439,8 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     const auto companion=scalpel::optics::resolveCompanion(xrayActive_,rawHeat,bloodActive_,opticalMode_);
     const bool heatOn=companion.heat,liquidOn=companion.liquid;
     const int material=companion.material;
+    scalpel::optics::MaterialContext materialContext;
+    materialContext.prepare(companion.selected,weatherInterpretation_.state());
     juce::Path spectrumPath,filledPath,peakPath;
     const int N=PRISMVSTAudioProcessor::labBars;
     for(int i=0;i<N;++i){
@@ -478,7 +480,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             if(xrayActive_){
                 scalpel::optics::WrappedAnatomy mesh;
                 mesh.build(displayBands,rangeDb,blood_,liquidOn,&temporalAnatomy_,r.getHeight(),r.getWidth());
-                wrappedRaster_.render(mesh,displayBands,rangeDb,material,&temporalAnatomy_);
+                wrappedRaster_.render(mesh,displayBands,rangeDb,material,&temporalAnatomy_,&materialContext);
                 // The optical lattice is intentionally coarser than the FFT.
                 // Restore narrow measured peaks that fall between mesh columns,
                 // and apply thermal pigment at full raster resolution. Keep the
@@ -491,7 +493,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                     const float strength=prism::roots::visual::heatmapStrength(sampleContour(bands_,u));
                     // Fill to the actual graph floor, not a coarse interpolated
                     // mesh boundary. Every active spectral column stays attached.
-                    const auto basePigment=scalpel::optics::xrayPigment(u,material);
+                    const auto basePigment=scalpel::optics::primaryPigment(u,material,&materialContext);
                     const auto history=temporalAnatomy_.sample(u);
                     for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
@@ -523,7 +525,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=(v-top)/level;
-                        const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr);
+                        const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(rgb.r,rgb.g,rgb.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }
@@ -549,7 +551,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     if(optical&&(heatOn||material==1||material==3)&&!xrayActive_){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
-            const auto col=scalpel::optics::rim(u,prism::roots::visual::heatmapStrength(bands_[(size_t)i]),material,heatOn,false);
+            const auto col=scalpel::optics::rim(u,prism::roots::visual::heatmapStrength(bands_[(size_t)i]),material,heatOn,false,&materialContext);
             g.setColour(juce::Colour::fromFloatRGBA(col.r,col.g,col.b,1.f));
             const float f0=prism::analysis::LabBands::centreFrequency(i-1),f1=prism::analysis::LabBands::centreFrequency(i);
             g.drawLine(freqToX(f0),project(surgery::displayDb(displayBands[(size_t)i-1],f0,slope,rangeDb)),
@@ -1839,7 +1841,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
     const int juke=juce::roundToInt(pval(processor_.apvts,"juke_mode"));
     const bool sonar=pval(processor_.apvts,"aura_color")>=.5f,reduced=pval(processor_.apvts,"sonar_reduced_motion")>=.5f;
     if(weatherMode_.getSelectedId()!=style+1)weatherMode_.setSelectedId(style+1,juce::dontSendNotification);
-    graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||xray||blood,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
+    graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||xray||blood||companion.selected==1,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
     // The old Surgery JUKE exterior is intentionally retired. X-RAY alone
     // consumes shared weather measurements and repaints its own graph bounds.
     const auto state=processor_.getRootsMeter();

@@ -85,7 +85,7 @@ public:
         }
     }
     template<class Frame>
-    void render(const WrappedAnatomy& mesh,const Frame& shown,float range,int material,const TemporalAnatomy* temporal)noexcept{
+    void render(const WrappedAnatomy& mesh,const Frame& shown,float range,int material,const TemporalAnatomy* temporal,const MaterialContext* context=nullptr)noexcept{
         clear();
         for(int i=0;i<WrappedAnatomy::U;++i){
             const float u=(i+.5f)/WrappedAnatomy::U;
@@ -93,7 +93,7 @@ public:
             const float presence=smooth(level/.035f);
             if(presence<=0.f)continue;
             const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
-            const auto base=xrayPigment(u,material);
+            const auto base=primaryPigment(u,material,context);
             for(int j=0;j<WrappedAnatomy::V;++j){
                 const auto& face=mesh.faces[(size_t)i*WrappedAnatomy::V+j];
                 const auto& a=mesh.nodes[(size_t)face.a];const auto& b=mesh.nodes[(size_t)face.b];
@@ -102,9 +102,12 @@ public:
                 const float rim=unit(1.f-std::abs(face.normalZ));
                 const float bass=1.f-smooth((u-.22f)/.20f);
                 const float diffuse=.43f+.34f*face.diffuse+.10f*bass+.07f*rim;
-                const float reflectance=diffuse*history.gain*back+.17f*face.specular+liquidReflectance(face.opposite)+.07f*history.focus;
+                const bool matte=context&&context->phantom&&material==0;
+                const float reflectance=matte
+                    ?diffuse*back+.035f*face.specular
+                    :diffuse*history.gain*back+.17f*face.specular+liquidReflectance(face.opposite)+.07f*history.focus;
                 auto color=scale(base,reflectance);
-                color=mix(color,rgb(0xc5cbd0),.20f*face.specular*presence);
+                color=mix(color,rgb(0xc5cbd0),(matte?.035f:.20f)*face.specular*presence);
                 const float alpha=presence*(.43f+.32f*(1.f-face.transmission));
                 const Cell cell{color,alpha};
                 triangle(a,b,c,cell,face.normalX,face.normalY,face.normalZ);triangle(a,c,d,cell,face.normalX,face.normalY,face.normalZ);

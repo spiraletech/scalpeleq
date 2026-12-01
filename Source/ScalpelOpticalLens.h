@@ -3,6 +3,7 @@
 // No GPU, audio DSP, or claim of recovering the missing original renderer.
 #include "ScalpelBlackBlood.h"
 #include "ScalpelTemporalAnatomy.h"
+#include "SurgerySynesthesia.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -41,6 +42,44 @@ inline RGB xrayPigment(float u,int material) noexcept {
     if(material==3)return rgb(0x72978a); // existing R98 MATRIX surface pigment
     const auto base=anatomical(u);
     return material==1?mix(base,fusion(u),.40f):base;
+}
+// WP09D.33: material identity shared by the actual planar and wrapped
+// renderers. Compute the chromatic field once per frame, not per pixel.
+// SYNESTHESIA is an internal perceptual component, not a new selector.
+struct MaterialContext {
+    static constexpr int samples=97;
+    bool phantom=false,adaptiveFusion=false;
+    std::array<RGB,samples> pigment{};
+    static constexpr float thermalMix=.13f;
+    void prepare(int selected,const surgery::weather::Meaning& meaning) noexcept {
+        phantom=selected==0;adaptiveFusion=selected==1;
+        if(!adaptiveFusion)return;
+        for(int i=0;i<samples;++i){
+            const float u=float(i)/(samples-1);
+            const float local=surgery::synesthesia::localEnergy(meaning,u);
+            // Narrow the old frequency address into a coherent song palette.
+            // Local energy and spectral balance choose pigment; no full
+            // seven-color sweep and no invented pitch/chord classification.
+            const float position=unit(.50f+.26f*(u-.5f)+.20f*(local-meaning.level)
+                                      +.24f*(meaning.centroid-.5f));
+            const auto perceived=surgery::synesthesia::read(meaning,position,.12f*local);
+            auto colour=mix(rgb(0x77777d),RGB{perceived.r,perceived.g,perceived.b},.70f);
+            pigment[(size_t)i]=mix(colour,thermal(local),thermalMix);
+        }
+    }
+    RGB fusionAt(float u)const noexcept{
+        const float p=unit(u)*(samples-1);const int i=(int)p;
+        return mix(pigment[(size_t)i],pigment[(size_t)std::min(i+1,samples-1)],p-i);
+    }
+};
+inline RGB primaryPigment(float u,int material,const MaterialContext* context=nullptr)noexcept{
+    if(context&&context->adaptiveFusion&&material==1)return context->fusionAt(u);
+    if(context&&context->phantom&&material==0){
+        const auto a=anatomical(u);
+        const float l=.2126f*a.r+.7152f*a.g+.0722f*a.b;
+        return {l*.76f,l*.79f,l*.84f};
+    }
+    return xrayPigment(u,material);
 }
 // BLACK BLOOD optical response. Compress the field's display-only
 // reflectance transfer, not its energy state or measured spectrum.
@@ -124,8 +163,13 @@ struct Mesh {
         }
     }
 };
-inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,const blood::Field& field,const TemporalAnatomy* temporal=nullptr) noexcept {
+inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,const blood::Field& field,const TemporalAnatomy* temporal=nullptr,const MaterialContext* context=nullptr) noexcept {
     constexpr float pi=3.14159265359f;
+    // PHANTOM: broad matte graphite, no fluid ridge or glint layer.
+    if(context&&context->phantom&&!heat&&!liquid&&mode==0){
+        const float diffuse=.27f+.50f*std::exp(-2.6f*d);
+        return scale(primaryPigment(u,0,context),diffuse*(.55f+.45f*smooth(energy/.12f)));
+    }
     const float local=liquid?blood::Field::sample(field.optics(),u,d):0.f;
     const float displacement=liquid?blood::Field::sample(field.displacement(),u,d):0.f;
     const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
@@ -135,7 +179,7 @@ inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,c
     const float layer=(mode==3?.22f:.065f)*ridges*std::exp(-2.3f*d);
     const float light=(.16f+.35f*std::exp(-2.8f*d)+.19f*glint +liquidReflectance(local)+layer)*history.gain+.08f*history.focus*glint;
     RGB pigment=rgb(0x53555a);
-    if(mode==1)pigment=mix(rgb(0x77777d),fusion(u),.45f);
+    if(mode==1)pigment=context&&context->adaptiveFusion?context->fusionAt(u):mix(rgb(0x77777d),fusion(u),.45f);
     if(mode==3)pigment=rgb(0x72978a);
     if(heat||mode==2){
         const auto warm=thermal(unit(.20f+.93f*energy-.48f*d));
@@ -169,10 +213,10 @@ inline Cell anchorFloor(Cell cell,RGB pigment,float depth,float level) noexcept 
     cell.opacity=std::max(unit(cell.opacity),.80f*presence*footing);
     return cell;
 }
-inline RGB rim(float u,float energy,int mode,bool heat,bool xray) noexcept {
+inline RGB rim(float u,float energy,int mode,bool heat,bool xray,const MaterialContext* context=nullptr) noexcept {
     if(xray)return rgb(0xb8bcc0);
     if(heat||mode==2)return mix(rgb(0xa5829a),rgb(0xe9c891),smooth(energy/.2f));
-    if(mode==1)return fusion(u);
+    if(mode==1)return context&&context->adaptiveFusion?context->fusionAt(u):fusion(u);
     if(mode==3)return rgb(0xa0c3b5);
     return rgb(0xc0c2c5);
 }

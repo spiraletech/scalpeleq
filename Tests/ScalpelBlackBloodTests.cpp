@@ -374,6 +374,48 @@ int main(){
         }
         if(flat.selected!=deep.selected||flat.heat!=deep.heat||flat.liquid!=deep.liquid||flat.material!=deep.material)return 37;
     }
+    // Material identities: hold geometry and local FFT constant while
+    // changing only interpreted audio features; test real planar and
+    // wrapped shading paths, including the PHANTOM matte separation.
+    {
+        using namespace scalpel::optics;
+        surgery::weather::Meaning bass{},bright{};
+        bass.centroid=.18f;bass.level=.65f;bass.musicEnergy={.9f,.7f,.2f,.1f};
+        bright.centroid=.82f;bright.level=.65f;bright.musicEnergy={.1f,.2f,.7f,.9f};bright.crest=.65f;
+        MaterialContext a,b,phantom,liquid,heat,matrix;
+        a.prepare(1,bass);b.prepare(1,bright);phantom.prepare(0,bass);liquid.prepare(2,bass);
+        heat.prepare(4,bass);matrix.prepare(3,bass);
+        const auto distance=[](RGB x,RGB y){return std::max({std::abs(x.r-y.r),std::abs(x.g-y.g),std::abs(x.b-y.b)});};
+        if(MaterialContext::thermalMix!=.13f||distance(a.fusionAt(.5f),b.fusionAt(.5f))<.06f)return 64;
+        for(int i=0;i<=96;++i){
+            const float u=i/96.f;
+            for(auto c:{a.fusionAt(u),b.fusionAt(u),primaryPigment(u,0,&phantom)})
+                if(!bounded(std::array{c.r,c.g,c.b},0,1))return 65;
+            if(distance(primaryPigment(u,3,&matrix),xrayPigment(u,3))!=0||
+               distance(primaryPigment(u,0,&heat),xrayPigment(u,0))!=0||
+               distance(primaryPigment(u,0,&liquid),xrayPigment(u,0))!=0)return 66;
+        }
+        std::array<float,256> frame{};frame.fill(-25.f);
+        auto mesh=std::make_unique<WrappedAnatomy>();mesh->build(frame,60.f,active,false);
+        WrappedRaster ra(180,72),rb(180,72),rp(180,72);
+        ra.render(*mesh,frame,60.f,1,nullptr,&a);rb.render(*mesh,frame,60.f,1,nullptr,&b);
+        rp.render(*mesh,frame,60.f,0,nullptr,&phantom);
+        int visible=0,changed=0;
+        for(int y=0;y<72;++y)for(int x=0;x<180;++x){
+            const auto& pa=ra.pixel(x,y);const auto& pb=rb.pixel(x,y);const auto& pp=rp.pixel(x,y);
+            if(pa.valid!=pb.valid||pa.valid!=pp.valid)return 67;
+            if(!pa.valid)continue;
+            if(pa.front.z!=pb.front.z||pa.front.z!=pp.front.z||pa.front.material.opacity!=pb.front.material.opacity||pa.front.material.opacity!=pp.front.material.opacity)return 68;
+            ++visible;
+            changed+=distance(pa.front.material.colour,pb.front.material.colour)>.02f;
+        }
+        if(visible<500||changed*2<visible)return 69;
+        if(distance(surface(.5f,.45f,.7f,1,false,false,active,nullptr,&a),
+                    surface(.5f,.45f,.7f,1,false,false,active,nullptr,&b))<.02f)return 70;
+        if(distance(surface(.5f,.45f,.7f,0,false,false,active,nullptr,&phantom),
+                    surface(.5f,.45f,.7f,0,false,true,active,nullptr,&liquid))<.02f)return 71;
+        std::cout<<"SYNESTHESIA: "<<changed<<"/"<<visible<<" changed front pixels at identical geometry; planar and wrapped material identities PASS\n";
+    }
     // SILK60 diagnostic: serial CPU optical kernels representing 1–3
     // editor instances. This is NOT end-to-end host or paint FPS. Includes
     // geometry, depth raster, rear refraction, volume and floor shading;
