@@ -239,6 +239,8 @@ double halfReleaseMs(prism::bands::v2::Compressor profile,int burstMs,double& fi
 
 int main(){
     using prism::bands::v2::Compressor;
+    using prism::bands::v2::Engine;
+    using prism::bands::v2::Domain;
     if(!verifyBandGain())return 86;
     // WP06: main BAND Q is a relative bandwidth control; 1x preserves
     // the existing transfer function, and gain centre/territory stay fixed.
