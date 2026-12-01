@@ -5,6 +5,9 @@
 #include "../Source/ScalpelOpticalCompanion.h"
 #include <iostream>
 #include <limits>
+#include <chrono>
+#include <fstream>
+#include <memory>
 using namespace scalpel::blood;
 int main(){
     Field f,reference;Field::Columns input{};
@@ -230,6 +233,72 @@ int main(){
         if(r.heat&&r.liquid)return 35;
         if((r.heat||r.liquid)&&r.material!=0)return 36;
         if(r.selected!=(heat?4:liquid?2:mode==2?4:mode))return 37;
+    }
+    // SILK60 diagnostic: serial CPU optical kernels representing 1–3
+    // editor instances. This is NOT end-to-end host or paint FPS. Includes
+    // geometry, depth raster, rear refraction, volume and floor shading;
+    // excludes JUCE bitmap upload, host layout, audio and OS scheduling.
+    {
+        using namespace scalpel::optics;
+        using Clock=std::chrono::steady_clock;
+        constexpr int width=720,height=144,samples=30,warmup=4;
+        auto mesh=std::make_unique<WrappedAnatomy>();
+        std::array<std::unique_ptr<WrappedRaster>,3> rasters;
+        for(auto& raster:rasters)raster=std::make_unique<WrappedRaster>(width,height);
+        std::ofstream timings("surgery-xray-silk60-kernel.csv");
+        timings<<"instances,samples,median_ms,p95_ms,max_ms,over_16_667ms,depth_pixel_storage_bytes,checksum\n";
+        for(int instances=1;instances<=3;++instances){
+            std::array<double,samples> elapsed{};
+            double checksum=0;
+            std::array<float,256> frame{};
+            TemporalAnatomy history;
+            Field fluid;Field::Columns drive{};
+            for(int n=-warmup;n<samples;++n){
+                const auto begin=Clock::now();
+                for(int instance=0;instance<instances;++instance){
+                    for(size_t i=0;i<frame.size();++i){
+                        const float u=(i+.5f)/frame.size();
+                        const float centre=.13f+.025f*std::sin(.12f*n+.3f*instance);
+                        frame[i]=-38.f+25.f*std::exp(-std::pow((u-centre)/.10f,2.f))
+                            +9.f*std::exp(-std::pow((u-.43f)/.12f,2.f))-12.f*u
+                            +1.8f*std::sin(45.f*u+.1f*n);
+                    }
+                    // A preconditioned local optical context and fluid
+                    // update exercise the LIQUID companion, not silence.
+                    drive=Field::columns(frame);fluid.step(drive);
+                    history.advance(frame,1./60.);
+                    mesh->build(frame,60.f,fluid,true,&history,255.f,921.f);
+                    auto& raster=*rasters[(size_t)instance];
+                    raster.render(*mesh,frame,60.f,0,&history);
+                    for(int x=0;x<width;++x){
+                        const float u=(x+.5f)/width;
+                        const float level=unit((interpolate(frame,u)+60.f)/60.f);
+                        if(level<=0.f)continue;
+                        const auto pigment=anatomical(u);
+                        const auto focus=history.sample(u).focus;
+                        for(int y=std::max(0,(int)std::floor((1.f-level)*height));y<height;++y){
+                            const float v=(y+.5f)/height;
+                            if(v<1.f-level)continue;
+                            const float depth=unit((v-1.f+level)/level);
+                            auto cell=raster.refractedVolume(x,y,pigment,255.f,focus);
+                            if(cell.opacity<=0.f)cell={scale(pigment,.42f+.27f*std::sin(3.14159265f*depth)),.88f*smooth(level/.035f)};
+                            cell=anchorFloor(cell,pigment,depth,level);
+                            checksum+=cell.colour.r+cell.opacity;
+                        }
+                    }
+                }
+                const double ms=std::chrono::duration<double,std::milli>(Clock::now()-begin).count();
+                if(n>=0)elapsed[(size_t)n]=ms;
+            }
+            std::sort(elapsed.begin(),elapsed.end());
+            const double median=(elapsed[14]+elapsed[15])*.5;
+            const double p95=elapsed[28];
+            const int missed=(int)std::count_if(elapsed.begin(),elapsed.end(),[](double ms){return ms>1000./60.;});
+            const size_t bytes=(size_t)instances*width*height*sizeof(WrappedRaster::Pixel);
+            if(!std::isfinite(checksum)||checksum<=0.)return 50;
+            timings<<instances<<','<<samples<<','<<median<<','<<p95<<','<<elapsed.back()<<','<<missed<<','<<bytes<<','<<checksum<<'\n';
+            std::cout<<"SILK60 KERNEL: instances="<<instances<<" median="<<median<<"ms p95="<<p95<<"ms missed="<<missed<<'/'<<samples<<'\n';
+        }
     }
     std::cout<<"BLACK BLOOD: bounded local energy admission, silence, 720-step replay, four optical modes, peak mapping, render/state independence PASS\n";
 }
