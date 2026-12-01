@@ -330,6 +330,7 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
     }
     if(const auto initial=readMagneticBandModel();initial.valid())
         lastValidBandModel_=initial;
+    apvts.state.setProperty("magneticFactoryLinks",1,nullptr);
 }
 
 PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
@@ -466,7 +467,35 @@ void PRISMVSTAudioProcessor::sanitizeMagneticBandState()
 {
     using namespace scalpel::bands;
     if(sanitizingMagneticState_)return;
-    const auto candidate=readMagneticBandModel();
+    auto candidate=readMagneticBandModel();
+    // Direct host presence/domain changes may invalidate reciprocal links.
+    // Release only the incompatible pair; preserve every accepted frequency.
+    for(int i=0;i<count;++i)for(auto anchor:{Anchor::left,Anchor::right}){
+        const auto connection=candidate.link(i,anchor);
+        if(connection.band<0||connection.band>=count)continue;
+        if(!candidate.bands[(size_t)i].present||!candidate.bands[(size_t)connection.band].present
+           ||candidate.bands[(size_t)i].domain!=candidate.bands[(size_t)connection.band].domain)
+            candidate.unlink(i,anchor);
+    }
+    // A single host frequency edit on a reciprocal pair must move its peer.
+    for(int i=0;i<count;++i)for(auto anchor:{Anchor::left,Anchor::right}){
+        const auto connection=candidate.link(i,anchor);
+        if(connection.band<=i||connection.band>=count)continue;
+        const auto reverse=candidate.link(connection.band,connection.anchor);
+        if(reverse.band!=i||reverse.anchor!=anchor)continue;
+        auto& a=candidate.frequency(i,anchor);
+        auto& b=candidate.frequency(connection.band,connection.anchor);
+        const double oldA=lastValidBandModel_.frequency(i,anchor);
+        const double oldB=lastValidBandModel_.frequency(connection.band,connection.anchor);
+        if(a!=b&&oldA==oldB){
+            if(a==oldA)a=b;
+            else if(b==oldB)b=a;
+        }
+    }
+    if(candidate.valid()&&!readMagneticBandModel().valid()){
+        setMagneticBandModel(candidate);
+        return;
+    }
     if(candidate.valid()) {
         lastValidBandModel_=candidate;
         return;
@@ -788,10 +817,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
             label+"Present",true));
         p.push_back(std::make_unique<juce::AudioParameterInt>(
             juce::ParameterID{bandTerritoryControlId(bandOrdinal,"left_link"),1},
-            label+"Left Magnetic Link",-1,13,-1));
+            label+"Left Magnetic Link",-1,13,scalpel::bands::Model::factoryLinkCode(bandOrdinal,scalpel::bands::Anchor::left)));
         p.push_back(std::make_unique<juce::AudioParameterInt>(
             juce::ParameterID{bandTerritoryControlId(bandOrdinal,"right_link"),1},
-            label+"Right Magnetic Link",-1,13,-1));
+            label+"Right Magnetic Link",-1,13,scalpel::bands::Model::factoryLinkCode(bandOrdinal,scalpel::bands::Anchor::right)));
     }
     for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
         const auto label="BAND "+juce::String(bandOrdinal+1)+" ";
@@ -1531,7 +1560,7 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             if(xml->getChildByAttribute("id","sonar_visual_style")==nullptr){auto* v=xml->createNewChildElement("PARAM");v->setAttribute("id","sonar_visual_style");v->setAttribute("value",0.0);}
             if(xml->getChildByAttribute("id","juke_mode")==nullptr){auto* v=xml->createNewChildElement("PARAM");v->setAttribute("id","juke_mode");const auto* old=xml->getChildByAttribute("id","sonar_weather_mode");v->setAttribute("value",old&&old->getDoubleAttribute("value")>=.5&&xml->getChildByAttribute("id","aura_color")&&xml->getChildByAttribute("id","aura_color")->getDoubleAttribute("value")>=.5?2.0:5.0);}
             // 1.0.7.7 states predate lifecycle/link parameters. Restore their
-            // approved seven visible regions and leave them initially unlinked.
+            // approved seven visible regions; custom saved geometry is preserved.
             for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
                 const auto presence=bandTerritoryControlId(bandOrdinal,"present");
                 if(xml->getChildByAttribute("id",presence)==nullptr){
@@ -1573,6 +1602,33 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             if(previousFactory)
                 for(size_t node=0;node<frequencies.size();++node)
                     frequencies[node]->setAttribute("value",scalpel::bands::Model::factoryBoundaries[node]);
+            // Repair the previous unlinked factory ONLY. New states carry a
+            // marker so intentional unlinking is never overwritten on recall.
+            if(!xml->hasAttribute("magneticFactoryLinks")){
+                bool exactFactory=true;
+                for(int band=0;band<numSections;++band){
+                    const auto value=[&](const juce::String& id,double fallback){
+                        const auto* p=xml->getChildByAttribute("id",id);
+                        return p?p->getDoubleAttribute("value"):fallback;
+                    };
+                    if(value(bandTerritoryControlId(band,"present"),1.0)<.5
+                       ||value(bandTerritoryControlId(band,"domain"),0.0)!=0.0
+                       ||value(bandTerritoryControlId(band,"left_link"),-1.0)!=-1.0
+                       ||value(bandTerritoryControlId(band,"right_link"),-1.0)!=-1.0)exactFactory=false;
+                    for(int a=0;a<2;++a){
+                        const int node=2*band+a;
+                        if(std::abs(value(bandNodeId(node,"hz"),-1.)-scalpel::bands::Model::factoryBoundaries[(size_t)node])>.005)
+                            exactFactory=false;
+                    }
+                }
+                if(exactFactory)for(int band=0;band<numSections;++band)
+                    for(auto anchor:{scalpel::bands::Anchor::left,scalpel::bands::Anchor::right}){
+                        auto* p=xml->getChildByAttribute("id",bandTerritoryControlId(band,
+                            anchor==scalpel::bands::Anchor::left?"left_link":"right_link"));
+                        p->setAttribute("value",scalpel::bands::Model::factoryLinkCode(band,anchor));
+                    }
+            }
+            xml->setAttribute("magneticFactoryLinks",1);
             const auto addDefault=[&](const juce::String& id,double value=0.0){
                 if(xml->getChildByAttribute("id",id)!=nullptr)return;
                 auto* parameter=xml->createNewChildElement("PARAM");

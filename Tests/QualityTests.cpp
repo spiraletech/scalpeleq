@@ -185,7 +185,8 @@ bool verifyMagneticGraphGesture(){
     const auto presence=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"present");
     const auto enabled=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"on");
     const float originalEnabled=processor->apvts.getRawParameterValue(enabled)->load();
-    set(*processor,presence,0.f);
+    auto removed=processor->magneticBandModel();
+    removed.remove(2);processor->setMagneticBandModel(removed);
     const float removedLow=hz(4);
     const auto removedCenter=juce::Point<float>{x(std::sqrt((double)hz(4)*hz(5))),start.y};
     graph->mouseDown(event(removedCenter,held,false));

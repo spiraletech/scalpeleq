@@ -40,6 +40,21 @@ struct Model {
         }
     }
 
+    // Model() is also the unlinked scratch layout used by DSP snapshots.
+    // The native factory preset explicitly uses reciprocal seam identities.
+    static constexpr int factoryLinkCode(int band,Anchor anchor) noexcept {
+        return anchor==Anchor::left?(band==0?-1:2*band-1):
+                                    (band==count-1?-1:2*(band+1));
+    }
+    static Model linkedFactory() noexcept {
+        Model result;
+        for(int band=0;band<count-1;++band){
+            result.link(band,Anchor::right)={band+1,Anchor::left};
+            result.link(band+1,Anchor::left)={band,Anchor::right};
+        }
+        return result;
+    }
+
     static double clampHz(double value) noexcept {
         return std::clamp(value, 20.0, 20000.0);
     }
@@ -254,12 +269,17 @@ struct Model {
 
     // Sweep the entire requested motion, not only its final pointer position.
     // First same-domain contact becomes an exact reciprocal persistent link.
-    // Existing factory touching seams keep their independent resize behavior.
+    // Existing touching seams latch on ordinary magnet contact as well.
     bool moveMagnet(int band,Anchor anchor,double hz) noexcept {
         if(band<0||band>=count||!bands[(size_t)band].present||!std::isfinite(hz))return false;
         hz=clampHz(hz);
-        if(link(band,anchor).band>=0||touchingNeighbor(band,anchor).band>=0)
-            return moveSeam(band,anchor,hz);
+        if(link(band,anchor).band>=0)return moveAnchor(band,anchor,hz);
+        if(const auto neighbor=touchingNeighbor(band,anchor);neighbor.band>=0){
+            auto candidate=*this;
+            if(!candidate.connect(band,anchor,neighbor.band,neighbor.anchor)
+                ||!candidate.moveAnchor(band,anchor,hz))return false;
+            *this=candidate;return true;
+        }
         const double start=frequency(band,anchor);
         const bool towardNeighbor=anchor==Anchor::right?hz>start:hz<start;
         if(towardNeighbor){
@@ -305,6 +325,25 @@ struct Model {
             || !std::isfinite(octaves) || !valid()) return false;
         if (octaves==0.0) return true;
         const auto members=group(seed);
+        // A linked chain covering the complete 20 Hz–20 kHz rail cannot
+        // translate rigidly. Preserve the established local territory drag:
+        // resize yielding neighbors, then restore every reciprocal seam.
+        double groupLow=20000.0,groupHigh=20.0;
+        for(int i=0;i<count;++i)if(members[(size_t)i]){
+            groupLow=std::min(groupLow,bands[(size_t)i].left);
+            groupHigh=std::max(groupHigh,bands[(size_t)i].right);
+        }
+        if(groupLow==20.0&&groupHigh==20000.0){
+            auto candidate=*this;
+            for(int i=0;i<count;++i)if(members[(size_t)i])
+                for(auto a:{Anchor::left,Anchor::right})candidate.unlink(i,a);
+            const bool complete=candidate.moveGroup(seed,octaves);
+            for(int i=0;i<count;++i)if(members[(size_t)i])
+                candidate.bands[(size_t)i].links=bands[(size_t)i].links;
+            if(!candidate.valid())return false;
+            *this=candidate;
+            return complete;
+        }
         const bool rightward=octaves>0.0;
         const auto entry=rightward?Anchor::left:Anchor::right;
         const auto exit=rightward?Anchor::right:Anchor::left;

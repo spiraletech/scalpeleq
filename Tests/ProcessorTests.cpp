@@ -555,20 +555,28 @@ int main(int argc,char** argv)
         };
         auto source=std::make_unique<PRISMVSTAudioProcessor>();
         auto target=std::make_unique<PRISMVSTAudioProcessor>();
+        const auto fresh=source->magneticBandModel();
+        for(int i=0;i<count-1;++i)
+            if(fresh.link(i,Anchor::right).band!=i+1||fresh.link(i+1,Anchor::left).band!=i)return 71;
         Model old;
         for(int i=0;i<count;++i){
             old.bands[(size_t)i].left=withdrawn[(size_t)(2*i)];
             old.bands[(size_t)i].right=withdrawn[(size_t)(2*i+1)];
         }
-        const auto recall=[&](const Model& model){
+        const auto recall=[&](const Model& model,bool legacy=true){
             source->setMagneticBandModel(model);
             juce::MemoryBlock data;
             source->getStateInformation(data);
+            if(legacy){auto xml=juce::AudioProcessor::getXmlFromBinary(data.getData(),(int)data.getSize());
+                xml->removeAttribute("magneticFactoryLinks");juce::AudioProcessor::copyXmlToBinary(*xml,data);}
             target->setStateInformation(data.getData(),(int)data.getSize());
             return target->magneticBandModel();
         };
         const auto factory=recall(old);
         if(factory.bands[0].right!=60.0||factory.bands[1].left!=60.0)return 71;
+        for(int i=0;i<count-1;++i)if(factory.link(i,Anchor::right).band!=i+1)return 71;
+        const auto intentional=recall(Model{},false);
+        if(intentional.link(0,Anchor::right).band!=-1)return 71;
         old.bands[0].right=52.0;
         old.remove(2);
         const auto edited=recall(old);

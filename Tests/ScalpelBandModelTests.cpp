@@ -16,6 +16,19 @@ int main(){
     if(!factory.valid())return 2;
     for(int i=0;i<count-1;++i)
         if(factory.bands[(size_t)i].right!=factory.bands[(size_t)(i+1)].left)return 15;
+    auto linkedFactory=Model::linkedFactory();
+    if(!linkedFactory.valid())return 34;
+    for(int i=0;i<count-1;++i){
+        if(linkedFactory.link(i,Anchor::right).band!=i+1
+           ||linkedFactory.link(i+1,Anchor::left).band!=i)return 35;
+    }
+    if(!linkedFactory.moveAnchor(1,Anchor::right,130.0)
+       ||linkedFactory.bands[2].left!=130.0)return 36;
+    linkedFactory=Model::linkedFactory();
+    if(!linkedFactory.moveGroup(2,.05)||!linkedFactory.valid()
+       ||linkedFactory.bands[2].left<=120.0||linkedFactory.bands[2].right<=250.0
+       ||linkedFactory.bands[2].left!=linkedFactory.bands[1].right
+       ||linkedFactory.link(1,Anchor::right).band!=2)return 37;
     const auto movableFactory=factory;
     if(!factory.moveGroup(2,0.05)||!factory.valid()
        ||factory.bands[2].left<=movableFactory.bands[2].left

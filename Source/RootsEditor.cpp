@@ -833,8 +833,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         const auto anchor=i%2?scalpel::bands::Anchor::right:
                                 scalpel::bands::Anchor::left;
         const auto persistentLink=bandModel.link(bandOrdinal,anchor);
-        // Factory touching seams share a boundary mechanically, without
-        // making every factory band part of a persistent translation group.
+        // Native factory seams are persistent links. Touch-only legacy seams
+        // remain distinguishable until the user latches them.
         const auto linked=bandModel.touchingNeighbor(bandOrdinal,anchor);
         const int linkedNode=linked.band<0?-1:
             linked.band*2+(linked.anchor==scalpel::bands::Anchor::right);
@@ -863,7 +863,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             const float right=juce::jmax(x,partner.x)-9.f;
             if(right>left){
                 g.setColour(juce::Colours::white.withAlpha(persistentLink.band>=0?.8f:.48f));
-                g.drawLine(left,y,right,y,persistentLink.band>=0?2.f:1.f);
+                g.drawLine(left,y,right,y,persistentLink.band>=0?2.8f:1.f);
             }
         }
         // The true frequency guide stays fixed; a displaced handle gets

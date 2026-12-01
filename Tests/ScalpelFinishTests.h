@@ -73,6 +73,9 @@ inline bool verifyScalpelFinish(){
     };
     const auto original=p->magneticBandModel();
     if(!checkSpacing())return fail(__LINE__);
+    for(int band=0;band<6;++band)
+        if(original.link(band,scalpel::bands::Anchor::right).band!=band+1
+            ||original.link(band+1,scalpel::bands::Anchor::left).band!=band)return fail(__LINE__);
     for(int band=0;band<7;++band){
         for(int domain:{1,2,0}){
             if(!graph->setBandDomainFromMenu(band,domain)||!checkSpacing())return fail(__LINE__);
@@ -86,6 +89,7 @@ inline bool verifyScalpelFinish(){
         }
     }
     auto connected=original;
+    connected.unlink(1,scalpel::bands::Anchor::right);
     if(!connected.connect(1,scalpel::bands::Anchor::right,2,scalpel::bands::Anchor::left))return fail(__LINE__);
     p->setMagneticBandModel(connected);
     if(!checkSpacing()||p->magneticBandModel().link(1,scalpel::bands::Anchor::right).band!=2)return fail(__LINE__);
