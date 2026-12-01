@@ -392,7 +392,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     }
     g.setOpacity(1);g.drawImage(staticFrame_,full);
     const auto bandModel=loadBandModel();
-    if(mode_!=3)for(int root=0;root<scalpel::bands::count;++root) {
+    for(int root=0;root<scalpel::bands::count;++root) {
         const auto& band=bandModel.bands[(size_t)root];
         if(!band.present||pval(processor_.apvts,
             PRISMVSTAudioProcessor::rootsRootControlId(root,"on"))<0.5f)continue;
@@ -468,7 +468,8 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     // Heat remains a separately switchable material pigment, not a 92% wash.
     const std::array<float,7> opticalKey{rangeDb,morph,float(heatOn),float(xrayActive_),float(liquidOn),float(material),float(mode_)};
     const bool needsNewFrame=!frozen_||mercuryPaintCount_==0||opticalKey!=opticalCacheKey_;
-    const bool optical=xrayActive_||liquidOn||heatOn||mode_==3;
+    // The selected material persists across the three control shelves.
+    const bool optical=true;
     if(optical){
         if(needsNewFrame){
             opticalCacheKey_=opticalKey;mercuryPaintCount_=1;
@@ -563,25 +564,8 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     // Intentionally no outlined "heat bubbles": they obscured the true
     // contour and made HEAT MAP resemble a trail of rigid copper coins.
     g.restoreState();
-    // ANALYZE is a measurement lens, not a second band editor.
-    // No band tint, magnets, CARVE nodes, horizontal handle rail or
-    // selected-band telemetry. Preserve the real spectrum and hover.
-    if(mode_==3){
-        const auto metrics=spectralMetrics();
-        const auto output=displayDomain_==1?"MID OUT":displayDomain_==2?"SIDE OUT":"STEREO OUT";
-        const juce::String status=juce::String(output)+"  /  "+
-            (metrics.signalPresent?hzText(metrics.loudestHz)+" Hz  /  "+juce::String(metrics.loudestDb,1)+" dBFS":juce::String("NO SIGNAL"));
-        scalpel::omnis::text(g,status,r.reduced(12.f).removeFromTop(15.f),11,.82f,true,0,-1);
-        if(hover_&&r.contains(mouse_)){
-            const float hz=xToFreq(mouse_.x);
-            const auto bin=prism::analysis::LabBands::indexForFrequency(hz);
-            g.setColour(juce::Colours::white.withAlpha(.23f));
-            g.drawVerticalLine(juce::roundToInt(mouse_.x),r.getY(),r.getBottom());
-            const auto value=hzText(hz)+" Hz / "+juce::String(bands_[(size_t)bin],1)+" dBFS";
-            scalpel::omnis::text(g,value,r.reduced(12.f).removeFromTop(15.f),11,.9f,false,0,1);
-        }
-        return;
-    }
+    // All three shelves share the same EQ graph. The ANALYZE shelf's
+    // spectral readout stays in the editor status strip, not a replacement graph.
     // No GPU readiness label in Floor 01: it was misleading and no GPU
     // device is initialized by the active X-RAY paint path.
 
@@ -598,7 +582,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     const bool bandEnabled=selectedPresent&&pval(processor_.apvts,rid("on"))>=.5f;
     const bool bandMuted=selectedPresent&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(selectedRoot))>=.5f;
     const double gain=pval(processor_.apvts,PRISMVSTAudioProcessor::rootsRootGainId(selectedRoot));
-    const bool showResponse=mode_!=3&&selectedPresent;
+    const bool showResponse=selectedPresent;
     const auto responseY=[r](float db){return scalpel::dbaxis::responseY(db,r.getY(),r.getHeight());};
     const float baseY=responseY(0.f);
     const float overlayScale=juce::jlimit(.5f,4.f,g.getInternalContext().getPhysicalPixelScaleFactor());
@@ -858,11 +842,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         const float freq=xToFreq(mouse_.x);
         g.setColour(juce::Colours::white.withAlpha(0.26f));
         g.drawVerticalLine(juce::roundToInt(mouse_.x),r.getY(),r.getBottom());
-        // BAND handles intentionally move in frequency only. A second,
-        // pointer-height horizontal crosshair looked like a displaced BAND
-        // response line; reserve that hover guide for ANALYZE mode.
-        if(mode_==3)
-            g.drawHorizontalLine(juce::roundToInt(mouse_.y),r.getX(),r.getRight());
+        // Shared frequency-only hover guide; the magnet rail never moves vertically.
         juce::String text=hzText(freq)+" Hz ~"+pitchText(freq)+" / "+
                 juce::String(bands_[(size_t)bar],1)+" dBFS";
         if(showResponse){
@@ -928,7 +908,6 @@ int RootsGraph::hitCarveNode(juce::Point<float> point) const {
 }
 void RootsGraph::mouseDown(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
-    if(mode_==3){repaint();return;}
     if(!e.mods.isPopupMenu()&&mode_==1){
         const int tab=hitCarveTab(e.position);
         if(tab>=0){
@@ -980,7 +959,6 @@ void RootsGraph::mouseDown(const juce::MouseEvent& e){
     }
 }
 void RootsGraph::mouseDrag(const juce::MouseEvent& e){
-    if(mode_==3){mouse_=e.position;hover_=true;repaint();return;}
     if(draggingCarve_>=0){
         const int root=selected_/2,slot=draggingCarve_;
         const auto id=[root,slot](const char* s){
@@ -1063,7 +1041,7 @@ void RootsGraph::mouseUp(const juce::MouseEvent&){
 }
 void RootsGraph::mouseMove(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
-    const bool movable=mode_!=3&&(hitNode(e.position)>=0||hitBandInterior(e.position)>=0);
+    const bool movable=hitNode(e.position)>=0||hitBandInterior(e.position)>=0;
     setMouseCursor(juce::MouseCursor(movable?
         juce::MouseCursor::DraggingHandCursor:
         juce::MouseCursor::NormalCursor));
@@ -1071,7 +1049,7 @@ void RootsGraph::mouseMove(const juce::MouseEvent& e){
 }
 void RootsGraph::mouseExit(const juce::MouseEvent&){hover_=false;repaint();}
 void RootsGraph::mouseDoubleClick(const juce::MouseEvent& e){
-    if(mode_==3||e.mods.isPopupMenu())return;
+    if(e.mods.isPopupMenu())return;
     // Finish any gesture opened by the second mouse-down before resetting.
     const int tab=mode_==1?hitCarveTab(e.position):-1;
     const int carve=tab>=0?tab:(mode_==1?hitCarveNode(e.position):-1);

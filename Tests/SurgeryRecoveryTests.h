@@ -40,6 +40,46 @@ inline bool verifySonarRecovery(){
     std::ofstream refresh("surgery-sonar-live-refresh.csv");refresh<<"signal,native_paints,elapsed_ms,paint_callbacks_per_second\n";
     std::ofstream floorReport("surgery-sonar-floor-contact.csv");
     floorReport<<"signal,tab,eligible_columns,anchored_columns,contact_ratio\n";
+    // Shared graph regression: capture the actual color at a non-selected
+    // band's magnet across native shelf transitions, then exercise native
+    // mouse selection through ANALYZE. No new public test-only graph API.
+    {
+        const auto model=processor->magneticBandModel();
+        const auto plot=scalpel::reference::plotLocal();
+        const int root=2;
+        if(!model.bands[(size_t)root].present)return false;
+        const float hz=(float)model.bands[(size_t)root].left;
+        const float x=juce::jlimit(plot.getX()+10.f,plot.getRight()-10.f,
+            plot.getX()+plot.getWidth()*(float)prism::roots::visual::graphUnit(hz));
+        const juce::Point<float> point{x,plot.getCentreY()};
+        const auto target=juce::Colour(0xff000000u|(unsigned)juce::roundToInt(
+            processor->apvts.getRawParameterValue("surgery_root3_rgb")->load()));
+        graph->selectNode(0);graph->setFrozen(true);
+        std::ofstream shared("surgery-shared-graph.csv");shared<<"tab,magnet_palette_pixels\n";
+        for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
+            if(!mode(tab))return false;pump(220);
+            const auto image=graph->createComponentSnapshot(graph->getLocalBounds());
+            int palettePixels=0;
+            for(int dy=-4;dy<=4;++dy)for(int dx=-4;dx<=4;++dx){
+                const auto c=image.getPixelAt(juce::roundToInt(point.x)+dx,juce::roundToInt(point.y)+dy);
+                const int difference=std::max({std::abs(c.getRed()-target.getRed()),std::abs(c.getGreen()-target.getGreen()),std::abs(c.getBlue()-target.getBlue())});
+                if(difference<=12)++palettePixels;
+            }
+            shared<<tab<<','<<palettePixels<<'\n';
+            if(!save(image,"surgery-ui-shared-graph-"+juce::String(tab)+".png"))return false;
+            if(palettePixels<8){std::cerr<<"Recovery: missing band magnet pigment in "<<tab<<'\n';return false;}
+        }
+        const auto now=juce::Time::getCurrentTime();
+        const auto event=[&](int flags){return juce::MouseEvent(
+            juce::Desktop::getInstance().getMainMouseSource(),point,juce::ModifierKeys(flags),
+            1.f,0,0,0,0,graph,graph,now,point,now,1,false);};
+        graph->mouseDown(event(juce::ModifierKeys::leftButtonModifier));graph->mouseUp(event(0));
+        // A linked seam may select either adjacent band; it must not leave
+        // the original, distant band selected.
+        if(graph->selectedNode()/2==0){std::cerr<<"Recovery: ANALYZE magnet click ignored\n";return false;}
+        graph->selectNode(0);graph->setFrozen(false);
+        if(!mode("BAND MODE"))return false;
+    }
     float firstPeak=0;
     for(int signal:{1,2,3,4}){
         graph->setFrozen(false);const auto liveStart=std::chrono::steady_clock::now();const auto paintsBefore=graph->paintedFrames();if(!feed(signal,signal==3?.8f:.3f,64))return false;
