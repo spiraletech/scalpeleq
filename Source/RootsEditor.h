@@ -16,6 +16,7 @@
 #include "ScalpelMercuryField.h"
 #include "ScalpelBlackBlood.h"
 #include "ScalpelTemporalAnatomy.h"
+#include "ScalpelOpticalCompanion.h"
 #include "ScalpelFluid3D.h"
 #include "ScalpelBandModel.h"
 #include "ScalpelAuraPlush.h"
@@ -369,7 +370,7 @@ private:
     SurgeryFineWheelSlider carveQ_;
     juce::TextButton xrayButton_{"X-RAY"},vitalButton_{"LIQUID"};
     std::array<juce::TextButton,4> opticalButtons_;
-    std::unique_ptr<ButtonA> xrayAttachment_,vitalAttachment_;
+    std::unique_ptr<ButtonA> xrayAttachment_;
     juce::TextButton carveOn_{"ON"},carveOff_{"OFF"},carveDynamic_{"DYNAMIC"};
     juce::Label carveFrequencyLabel_,carveDepthLabel_,carveQLabel_;
     std::unique_ptr<SurgeryLogSliderAttachment> carveFrequencyA_,carveQA_;
@@ -380,7 +381,6 @@ private:
     using ComboA=juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     std::unique_ptr<SliderA> gainA_,thresholdA_,limitAmountA_,analyzerSlopeA_,analyzerMemoryA_,traceMorphA_,displayRangeA_;
     std::unique_ptr<ComboA> analyzerDepthA_;
-    std::unique_ptr<ButtonA> heatA_;
     std::unique_ptr<ButtonA> monoA_,onA_,soloA_,phaseA_,limitA_;
     juce::TextButton bypass_{"BYPASS"},compare_{"A / B: A"},copy_{"COPY A > B"};
     juce::TextButton save_{"SAVE"},load_{"LOAD"};
@@ -403,5 +403,7 @@ private:
     void updateCarveButtons();
     void updateRootButtons();
     void timerCallback() override;
+    void setOpticalHostValue(const char* id,float value);
+    void chooseOpticalCompanion(int slot,bool on=true);
 };
 

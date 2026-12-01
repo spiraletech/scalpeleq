@@ -88,13 +88,14 @@ inline bool verifyWeatherUI(){
         if(graph->xrayActive()!=bool(bits&1)||graph->blackBloodActive()!=bool(bits&2))
             return fail("VITAL/X-RAY independence");
     }
-    // Native evidence for the reconstructed anatomical surface, with and
-    // without LIQUID and thermal pigment, before the existing freeze proof.
+    // Capture the legal exclusive X-RAY companions.
     set(*p,"scalpel_xray",1);
-    for(int liquid:{0,1})for(int heat:{0,1}){
-        set(*p,"black_blood_enabled",(float)liquid);set(*p,"aura_color",(float)heat);
+    for(int companion=0;companion<5;++companion){
+        set(*p,"black_blood_enabled",companion==2?1.f:0.f);
+        set(*p,"aura_color",companion==4?1.f:0.f);
+        set(*p,"black_blood_optics",companion==1?1.f:companion==3?3.f:0.f);
         feed(5,24);
-        if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-xray-lab109-liquid-"+juce::String(liquid)+"-heat-"+juce::String(heat)+".png"))return false;
+        if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-xray-lab109-companion-"+juce::String(companion)+".png"))return false;
     }
     set(*p,"scalpel_xray",0);
     set(*p,"black_blood_enabled",1);

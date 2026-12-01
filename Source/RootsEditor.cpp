@@ -244,7 +244,8 @@ void RootsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     if(frozen_)return;
     // Retain local context even when the optical toggle is off; never advance on paint.
     if(temporalAnatomy_.advance(temporalInput_,elapsed,reduced)&&(xrayActive_||bloodActive_))repaint();
-    if(bloodActive_){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
+    const auto companion=scalpel::optics::resolveCompanion(xrayActive_,pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
+    if(companion.liquid){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
         weatherInterpretation_.update(elapsed,memory,true);
@@ -434,7 +435,10 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         return std::lerp(frame[(size_t)i],frame[(size_t)std::min(i+1,(int)frame.size()-1)],p-i);
     };
     constexpr float slope=0.f; // The dBFS ruler reports the measured spectrum without hidden tilt.
-    const bool heatOn=pval(processor_.apvts,"aura_color")>=0.5f&&(weatherStyle_<=2||weatherStyle_==7);
+    const bool rawHeat=pval(processor_.apvts,"aura_color")>=0.5f&&(weatherStyle_<=2||weatherStyle_==7);
+    const auto companion=scalpel::optics::resolveCompanion(xrayActive_,rawHeat,bloodActive_,opticalMode_);
+    const bool heatOn=companion.heat,liquidOn=companion.liquid;
+    const int material=companion.material;
     juce::Path spectrumPath,filledPath,peakPath;
     const int N=PRISMVSTAudioProcessor::labBars;
     for(int i=0;i<N;++i){
@@ -462,9 +466,9 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     // Unified optical compositor: one pigment, one surface and one depth
     // projection. X-RAY owns connected shaded faces, never vertical bars.
     // Heat remains a separately switchable material pigment, not a 92% wash.
-    const std::array<float,7> opticalKey{rangeDb,morph,float(heatOn),float(xrayActive_),float(bloodActive_),float(opticalMode_),float(mode_)};
+    const std::array<float,7> opticalKey{rangeDb,morph,float(heatOn),float(xrayActive_),float(liquidOn),float(material),float(mode_)};
     const bool needsNewFrame=!frozen_||mercuryPaintCount_==0||opticalKey!=opticalCacheKey_;
-    const bool optical=xrayActive_||bloodActive_||heatOn||mode_==3;
+    const bool optical=xrayActive_||liquidOn||heatOn||mode_==3;
     if(optical){
         if(needsNewFrame){
             opticalCacheKey_=opticalKey;mercuryPaintCount_=1;
@@ -472,7 +476,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::readWrite);
             if(xrayActive_){
                 scalpel::optics::Mesh mesh;
-                mesh.build(displayBands,bands_,rangeDb,blood_,bloodActive_,false,opticalMode_,r.getWidth()/juce::jmax(1.f,r.getHeight()),&temporalAnatomy_);
+                mesh.build(displayBands,bands_,rangeDb,blood_,liquidOn,false,material,r.getWidth()/juce::jmax(1.f,r.getHeight()),&temporalAnatomy_);
                 const auto put=[&](int x,int y,scalpel::optics::Cell cell){
                     pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity));
                 };
@@ -528,7 +532,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=(v-top)/level;
-                        const auto rgb=scalpel::optics::surface(u,depth,energy,opticalMode_,heatOn,bloodActive_,blood_,bloodActive_?&temporalAnatomy_:nullptr);
+                        const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(rgb.r,rgb.g,rgb.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }
@@ -551,10 +555,10 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     }
     // Measured rim is separate from material reflectance. Color follows the
     // chosen optical treatment, not a white glow over the entire silhouette.
-    if(optical&&(heatOn||opticalMode_==1||opticalMode_==3)&&!xrayActive_){
+    if(optical&&(heatOn||material==1||material==3)&&!xrayActive_){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
-            const auto col=scalpel::optics::rim(u,prism::roots::visual::heatmapStrength(bands_[(size_t)i]),opticalMode_,heatOn,false);
+            const auto col=scalpel::optics::rim(u,prism::roots::visual::heatmapStrength(bands_[(size_t)i]),material,heatOn,false);
             g.setColour(juce::Colour::fromFloatRGBA(col.r,col.g,col.b,1.f));
             const float f0=prism::analysis::LabBands::centreFrequency(i-1),f1=prism::analysis::LabBands::centreFrequency(i);
             g.drawLine(freqToX(f0),project(surgery::displayDb(displayBands[(size_t)i-1],f0,slope,rangeDb)),
@@ -1467,12 +1471,12 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     displayRangeA_=std::make_unique<SliderA>(processor_.apvts,"analyze_display_range",displayRange_);
     traceMorph_.setNumDecimalPlacesToDisplay(0);
     displayRange_.setNumDecimalPlacesToDisplay(0);
-    heatToggle_.setTooltip("Measured spectral heat map. Frequency sets colour; level sets intensity.");
+    heatToggle_.setTooltip("Measured spectral heat map. Replaces the other optical companion when X-RAY is active.");
     heatToggle_.setClickingTogglesState(true);
     addAndMakeVisible(heatToggle_);
-    heatA_=std::make_unique<ButtonA>(processor_.apvts,"aura_color",heatToggle_);
+    heatToggle_.onClick=[this]{chooseOpticalCompanion(4,heatToggle_.getToggleState());};
     xrayButton_.setClickingTogglesState(true);
-    xrayButton_.setTooltip("X-RAY: toggle visual inspection. Display only.");
+    xrayButton_.setTooltip("X-RAY: one companion only (HEAT MAP, PHANTOM, FUSION, LIQUID or MATRIX). Display only.");
     // Optical modes inherit the protected lower 2x2 control block.
     const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","HEATMAP","MATRIX"};
     for(int i=0;i<4;++i){
@@ -1481,21 +1485,14 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
         b.setButtonText(opticalLabels[(size_t)i]);
         b.setClickingTogglesState(false);
         b.setTooltip("Select BLACK BLOOD optical material. Display only.");
-        b.onClick=[this,i]{
-            if(auto* p=processor_.apvts.getParameter("black_blood_optics")){
-                p->beginChangeGesture();
-                p->setValueNotifyingHost(p->convertTo0to1((float)i));
-                p->endChangeGesture();
-            }
-            timerCallback();
-        };
+        b.onClick=[this,i]{chooseOpticalCompanion(i);};
         addAndMakeVisible(b);
     }
     vitalButton_.setComponentID("black-blood-vital");
-    vitalButton_.setTooltip("LIQUID: activate BLACK BLOOD material. Display only.");
+    vitalButton_.setTooltip("LIQUID: reactive BLACK BLOOD material. Replaces other optical companions in X-RAY.");
     vitalButton_.setClickingTogglesState(true);
     addAndMakeVisible(vitalButton_);
-    vitalAttachment_=std::make_unique<ButtonA>(processor_.apvts,"black_blood_enabled",vitalButton_);
+    vitalButton_.onClick=[this]{chooseOpticalCompanion(2,vitalButton_.getToggleState());};
     addAndMakeVisible(xrayButton_);
     xrayAttachment_=std::make_unique<ButtonA>(processor_.apvts,"scalpel_xray",xrayButton_);
     freezeButton_.setClickingTogglesState(true);
@@ -1792,6 +1789,36 @@ void RootsEditor::updateRootButtons(){
     }
     graph_.setPeakWarnings(warnings);
 }
+void RootsEditor::setOpticalHostValue(const char* id,float value){
+    if(auto* p=processor_.apvts.getParameter(id)){
+        const float normalized=p->convertTo0to1(value);
+        if(p->getValue()!=normalized){p->beginChangeGesture();p->setValueNotifyingHost(normalized);p->endChangeGesture();}
+    }
+}
+void RootsEditor::chooseOpticalCompanion(int slot,bool on){
+    const bool xray=pval(processor_.apvts,"scalpel_xray")>=.5f;
+    if(slot==4){
+        // An explicit click wins. Keep the remembered material for fallback.
+        if(xray&&on)setOpticalHostValue("black_blood_enabled",0.f);
+        if(xray&&!on&&juce::roundToInt(pval(processor_.apvts,"black_blood_optics"))==2)
+            setOpticalHostValue("black_blood_optics",0.f);
+        setOpticalHostValue("aura_color",on?1.f:0.f);
+    }else if(slot==2){
+        if(xray&&on){
+            setOpticalHostValue("aura_color",0.f);
+            if(juce::roundToInt(pval(processor_.apvts,"black_blood_optics"))==2)
+                setOpticalHostValue("black_blood_optics",0.f);
+        }
+        setOpticalHostValue("black_blood_enabled",on?1.f:0.f);
+    }else{
+        if(xray){
+            setOpticalHostValue("aura_color",0.f);
+            setOpticalHostValue("black_blood_enabled",0.f);
+        }
+        setOpticalHostValue("black_blood_optics",(float)slot);
+    }
+    timerCallback();
+}
 void RootsEditor::timerCallback(){
     const double auraNow=juce::Time::getMillisecondCounterHiRes();
     // Host automation and preset recall share the same power authority.
@@ -1856,7 +1883,11 @@ thresholdLabel_.setText("COMP THRESHOLD",
     graph_.setBlackBlood(blood);
     const int optical=juce::jlimit(0,3,juce::roundToInt(pval(processor_.apvts,"black_blood_optics")));
     graph_.setOpticalMode(optical);
-    for(int i=0;i<4;++i)opticalButtons_[(size_t)i].setToggleState(i==optical,juce::dontSendNotification);
+    const bool rawHeat=pval(processor_.apvts,"aura_color")>=.5f;
+    const auto companion=scalpel::optics::resolveCompanion(xray,rawHeat,blood,optical);
+    heatToggle_.setToggleState(companion.heat,juce::dontSendNotification);
+    vitalButton_.setToggleState(companion.liquid,juce::dontSendNotification);
+    for(int i:{0,1,3})opticalButtons_[(size_t)i].setToggleState(i==companion.selected,juce::dontSendNotification);
     const double now=juce::Time::getMillisecondCounterHiRes()/1000.;
     const double elapsed=weatherTick_>0?now-weatherTick_:1./60.;weatherTick_=now;
     surgery::weather::Snapshot weatherSnapshot;

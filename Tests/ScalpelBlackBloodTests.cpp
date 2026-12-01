@@ -1,6 +1,7 @@
 #include "../Source/ScalpelBlackBlood.h"
 #include "../Source/ScalpelOpticalLens.h"
 #include "../Source/ScalpelWrappedAnatomy.h"
+#include "../Source/ScalpelOpticalCompanion.h"
 #include <iostream>
 #include <limits>
 using namespace scalpel::blood;
@@ -137,6 +138,15 @@ int main(){
         }
         if(front==0||rear==0)return 33;
         std::cout<<"WRAPPED ANATOMY: 3104 vertices, 3072 closed quads, measured contour, depth, normals and opposite-side indexing PASS\n";
+    }
+    // Every raw host combination resolves deterministically; no X-RAY
+    // frame carries two companions, including legacy hidden HEATMAP.
+    for(bool xray:{false,true})for(bool heat:{false,true})for(bool liquid:{false,true})for(int mode=0;mode<4;++mode){
+        const auto r=scalpel::optics::resolveCompanion(xray,heat,liquid,mode);
+        if(!xray){if(r.heat!=heat||r.liquid!=liquid||r.material!=mode)return 34;continue;}
+        if(r.heat&&r.liquid)return 35;
+        if((r.heat||r.liquid)&&r.material!=0)return 36;
+        if(r.selected!=(heat?4:liquid?2:mode==2?4:mode))return 37;
     }
     std::cout<<"BLACK BLOOD: bounded local energy admission, silence, 720-step replay, four optical modes, peak mapping, render/state independence PASS\n";
 }

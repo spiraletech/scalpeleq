@@ -99,6 +99,8 @@ inline bool verifyScalpelDimensions(){
     if(totalDials!=8||!save(comparison,"omnis-et017-eight-rotaries.png")||!save(actualControls,"omnis-et017-eight-controls-native.png"))return fail(__LINE__);
     // Freeze and heat remain independent; mode changes/presentation do not turn one into the other.
     // Optical selection shares the native CARVE 2x2 rectangles.
+    auto setHost=[&](const char* id,float v){auto* a=p.apvts.getParameter(id);a->setValueNotifyingHost(a->convertTo0to1(v));pump(25);};
+    setHost("scalpel_xray",0.f);
     const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","LIQUID","MATRIX"};
     for(int i=0;i<4;++i){
         auto* b=button(opticalLabels[(size_t)i]);
@@ -114,6 +116,27 @@ inline bool verifyScalpelDimensions(){
     }
     if(button("HEATMAP")||button("MUTE"))return fail(__LINE__);
     if(!click("PHANTOM"))return fail(__LINE__);
+    // Captain correction: exact one companion on native controls while X-RAY
+    // is active. An explicit UI choice wins over the previously chosen one.
+    setHost("scalpel_xray",1.f);
+    const std::array<const char*,5> companions{"PHANTOM","FUSION","LIQUID","MATRIX","HEAT MAP"};
+    auto exclusive=[&](int selected){
+        for(int i=0;i<5;++i){auto* key=button(companions[(size_t)i]);if(!key||key->getToggleState()!=(i==selected))return false;}
+        return true;
+    };
+    for(int i:{0,4,1,2,3,4,2,0,3}){
+        if(!click(companions[(size_t)i])||!exclusive(i))return fail(__LINE__);
+        if((p.apvts.getRawParameterValue("aura_color")->load()>=.5f)!=(i==4)||
+           (p.apvts.getRawParameterValue("black_blood_enabled")->load()>=.5f)!=(i==2))return fail(__LINE__);
+    }
+    // Conflicting host automation resolves without rewriting host values.
+    setHost("black_blood_optics",1.f);setHost("black_blood_enabled",1.f);setHost("aura_color",1.f);
+    if(!exclusive(4)||p.apvts.getRawParameterValue("black_blood_enabled")->load()<.5f)return fail(__LINE__);
+    setHost("aura_color",0.f);if(!exclusive(2))return fail(__LINE__);
+    setHost("black_blood_enabled",0.f);if(!exclusive(1))return fail(__LINE__);
+    setHost("black_blood_optics",2.f);if(!exclusive(4))return fail(__LINE__);
+    if(!click("PHANTOM")||!exclusive(0))return fail(__LINE__);
+    setHost("scalpel_xray",0.f);
     // All three dials must control live host parameters bidirectionally,
     // not merely draw an approved ring. Verify centers and reopen recall.
     const std::array<const char*,3> ids{"analyze-visual-decay","analyze-trace-morph","analyze-display-range"};

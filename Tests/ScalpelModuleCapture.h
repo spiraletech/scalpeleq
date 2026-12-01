@@ -189,7 +189,7 @@ inline bool captureScalpelModule(const juce::String& modulePath){
         {"HEATMAP",0,true,true,false},{"MATRIX",3,true,false,false},
         {"LIQUID-OFF",0,false,false,false},{"XRAY",0,false,false,true},
         {"XRAY-LIQUID",0,true,false,true},{"XRAY-HEAT",0,false,true,true},
-        {"XRAY-LIQUID-HEAT",0,true,true,true},{"XRAY-FUSION",1,true,false,true}
+        {"XRAY-MATRIX",3,false,false,true},{"XRAY-FUSION",1,false,false,true}
     };
     std::ofstream opticalEvidence("surgery-vst3-optical-capture.csv");
     opticalEvidence<<"specimen,mode,liquid,heat,xray,fft_fixture,snapshot_ok\n";
