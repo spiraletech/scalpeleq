@@ -329,11 +329,13 @@ struct Model {
         // translate rigidly. Preserve the established local territory drag:
         // resize yielding neighbors, then restore every reciprocal seam.
         double groupLow=20000.0,groupHigh=20.0;
+        int groupSize=0;
         for(int i=0;i<count;++i)if(members[(size_t)i]){
+            ++groupSize;
             groupLow=std::min(groupLow,bands[(size_t)i].left);
             groupHigh=std::max(groupHigh,bands[(size_t)i].right);
         }
-        if(groupLow==20.0&&groupHigh==20000.0){
+        if(groupSize>1&&groupLow==20.0&&groupHigh==20000.0){
             auto candidate=*this;
             for(int i=0;i<count;++i)if(members[(size_t)i])
                 for(auto a:{Anchor::left,Anchor::right})candidate.unlink(i,a);
