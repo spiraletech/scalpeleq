@@ -493,11 +493,12 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                     auto basePigment=scalpel::optics::anatomical(u);
                     if(material==1)basePigment=scalpel::optics::mix(basePigment,scalpel::optics::fusion(u),.40f);
                     if(material==3)basePigment=scalpel::optics::mix(basePigment,scalpel::optics::rgb(0x7eaca0),.38f);
+                    const auto history=temporalAnatomy_.sample(u);
                     for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=scalpel::blood::unit((v-top)/level);
-                        auto cell=wrappedRaster_.pixel(x,y).composite();
+                        auto cell=wrappedRaster_.pixel(x,y).volume(basePigment,r.getHeight(),history.focus);
                         if(cell.opacity<=0.f){
                             // Retain narrow measured peaks between optical rings.
                             cell={scalpel::optics::scale(basePigment,.42f+.27f*std::sin(juce::MathConstants<float>::pi*depth)),.88f*scalpel::blood::smooth(level/.035f)};

@@ -16,6 +16,31 @@ public:
             if(z>front.z)front={z,material};
             if(z<rear.z)rear={z,material};
         }
+        // Analytic participating medium between the nearest and farthest
+        // measured projected intersections. No extra geometry, no ray march.
+        // Depth is in viewport pixels; normalize to the same optical scale
+        // used by the wrapped mesh. Coefficients are provisional.
+        Cell volume(RGB pigment,float viewportHeight,float excitation)const noexcept{
+            if(!valid)return {};
+            const float span=std::max(0.f,front.z-rear.z);
+            if(span<1.e-4f)return composite();
+            const float thickness=unit(span/std::max(1.f,viewportHeight));
+            const float transmission=std::exp(-2.4f*thickness);
+            const float mediumAlpha=1.f-transmission;
+            const float a=unit(front.material.opacity);
+            const float m=(1.f-a)*mediumAlpha;
+            const float b=(1.f-a)*transmission*unit(rear.material.opacity);
+            const float total=a+m+b;
+            if(total<=0.f)return {};
+            // Broad diffuse scattering retains local pigment; stronger optical
+            // paths accumulate a deeper core rather than a flat white overlay.
+            const auto core=mix(scale(pigment,.48f+.20f*unit(excitation)),
+                                rgb(0xb3bac0),.10f*unit(excitation));
+            const auto& f=front.material.colour;const auto& back=rear.material.colour;
+            return {{unit((a*f.r+m*core.r+b*back.r)/total),
+                     unit((a*f.g+m*core.g+b*back.g)/total),
+                     unit((a*f.b+m*core.b+b*back.b)/total)},unit(total)};
+        }
         Cell composite()const noexcept{
             if(!valid)return {};
             if(front.z-rear.z<1.e-4f)return front.material;

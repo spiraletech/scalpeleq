@@ -143,6 +143,24 @@ int main(){
         p.add(2.f,nearCell);p.add(-2.f,farCell);q.add(-2.f,farCell);q.add(2.f,nearCell);
         const auto pc=p.composite(),qc=q.composite();
         if(std::abs(pc.opacity-.75f)>1.e-6f||pc.colour.r!=qc.colour.r||pc.colour.b!=qc.colour.b||pc.colour.r<=pc.colour.b)return 38;
+        // The volume must depend on the actual path through the body.
+        // Same front/rear pigment and opacity, different optical thickness.
+        const auto pigmentVolume=anatomical(.25f);
+        WrappedRaster::Pixel shallow,deep,reverse,single,empty;
+        shallow.add(2.f,nearCell);shallow.add(-2.f,farCell);
+        deep.add(65.f,nearCell);deep.add(-65.f,farCell);
+        reverse.add(-65.f,farCell);reverse.add(65.f,nearCell);
+        single.add(2.f,nearCell);
+        const auto sv=shallow.volume(pigmentVolume,255.f,.3f);
+        const auto dv=deep.volume(pigmentVolume,255.f,.3f);
+        const auto rv=reverse.volume(pigmentVolume,255.f,.3f);
+        const auto edge=single.volume(pigmentVolume,255.f,.3f);
+        if(dv.opacity<=sv.opacity||dv.colour.b>=sv.colour.b||
+           dv.opacity!=rv.opacity||dv.colour.r!=rv.colour.r||
+           edge.opacity!=nearCell.opacity||edge.colour.r!=nearCell.colour.r||
+           empty.volume(pigmentVolume,255.f,.3f).opacity!=0.f)return 44;
+        if(!bounded(std::array{dv.colour.r,dv.colour.g,dv.colour.b,dv.opacity},0,1))return 45;
+        std::cout<<"VOLUME: thickness-dependent absorption and scattering, order-independent depth, edge and silence PASS\n";
         WrappedRaster raster(180,72);
         raster.render(mesh,frame,60.f,0,nullptr);
         int filled=0,dual=0;
