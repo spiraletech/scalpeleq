@@ -1,6 +1,7 @@
 #include "../Source/ScalpelBlackBlood.h"
 #include "../Source/ScalpelOpticalLens.h"
 #include "../Source/ScalpelWrappedAnatomy.h"
+#include "../Source/ScalpelWrappedRaster.h"
 #include "../Source/ScalpelOpticalCompanion.h"
 #include <iostream>
 #include <limits>
@@ -102,8 +103,7 @@ int main(){
         a.clear();if(a.sample(.14f).context!=0||a.sample(.14f).gain!=1)return 25;
         std::cout<<"TEMPORAL: causal local attack, equilibrium, contextual release, deterministic replay, bounds, silence and clear PASS\n";
     }
-    // Wrapped geometry is a separate, non-rendered candidate until native
-    // optical coverage and the full regression suite have passed.
+    // Wrapped geometry and production depth raster share this proof.
     {
         using scalpel::optics::WrappedAnatomy;
         WrappedAnatomy mesh;
@@ -137,6 +137,26 @@ int main(){
             if(f.normalZ>.1f)++front;if(f.normalZ<-.1f)++rear;
         }
         if(front==0||rear==0)return 33;
+        using namespace scalpel::optics;
+        WrappedRaster::Pixel p,q;
+        const Cell nearCell{{.8f,.4f,.2f},.5f},farCell{{.2f,.4f,.8f},.5f};
+        p.add(2.f,nearCell);p.add(-2.f,farCell);q.add(-2.f,farCell);q.add(2.f,nearCell);
+        const auto pc=p.composite(),qc=q.composite();
+        if(std::abs(pc.opacity-.75f)>1.e-6f||pc.colour.r!=qc.colour.r||pc.colour.b!=qc.colour.b||pc.colour.r<=pc.colour.b)return 38;
+        WrappedRaster raster(180,72);
+        raster.render(mesh,frame,60.f,0,nullptr);
+        int filled=0,dual=0;
+        for(int y=0;y<72;++y)for(int x=0;x<180;++x){
+            const auto& pixel=raster.pixel(x,y);const auto cell=pixel.composite();
+            if(!bounded(std::array{cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity},0,1))return 39;
+            if(pixel.valid)++filled;
+            if(pixel.valid&&pixel.front.z-pixel.rear.z>.01f)++dual;
+        }
+        if(filled<500||dual<filled/2)return 40;
+        frame.fill(-144.f);mesh.build(frame,60.f,active,false);
+        raster.render(mesh,frame,60.f,0,nullptr);
+        for(int y=0;y<72;++y)for(int x=0;x<180;++x)if(raster.pixel(x,y).valid)return 41;
+        std::cout<<"WRAPPED RASTER: front/rear translucency, dual-depth coverage and silence PASS\n";
         std::cout<<"WRAPPED ANATOMY: 3104 vertices, 3072 closed quads, measured contour, depth, normals and opposite-side indexing PASS\n";
     }
     // Every raw host combination resolves deterministically; no X-RAY

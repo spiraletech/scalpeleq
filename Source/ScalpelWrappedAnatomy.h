@@ -1,9 +1,9 @@
 #pragma once
-// WP09D.8: isolated wrapped-body candidate. Original LAB-109 fragments:
+// WP09D.10: wrapped-body reconstruction. Original LAB-109 fragments:
 // U=96,V=32; project scale=1100/(1100-z); tilt=.297; opposite half-turn;
 // light(-.2,-.7,.685), specular(-.11,-.38,.918), attenuation exp(-abs(nz)*2.9).
 // Elliptic reconstruction, contour normalization and material coupling below
-// are new engineering choices. Not yet wired into the native compositor.
+// are new engineering choices. Connected to the native CPU compositor.
 #include "ScalpelOpticalLens.h"
 #include <array>
 #include <algorithm>
@@ -17,6 +17,7 @@ public:
     struct Face {int a,b,c,d;float normalX=0,normalY=0,normalZ=0,depth=0,opposite=0,diffuse=0,specular=0,transmission=0;};
     std::array<Node,vertexCount> nodes{};
     std::array<Face,faceCount> faces{};
+    std::array<float,U+1> bottom{};
     static constexpr int index(int u,int v) noexcept{return u*V+((v%V+V)%V);}
     static constexpr int oppositeIndex(int j)noexcept{return (j+V/2)%V;}
     template<class Frame>
@@ -31,6 +32,7 @@ public:
             const float u=float(i)/U,L=unit((interpolate(shown,u)+range)/range);
             const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
             const float rear=L*(.035f+.025f*history.context);
+            bottom[(size_t)i]=1.f-rear;
             const float h=.5f*(L-rear)*viewportHeight;
             const float thickness=h*(.88f+.16f*history.focus);
             float lo=1.e9f,hi=-1.e9f,topScale=1.f;

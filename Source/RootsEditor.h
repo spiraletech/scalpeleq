@@ -17,6 +17,7 @@
 #include "ScalpelBlackBlood.h"
 #include "ScalpelTemporalAnatomy.h"
 #include "ScalpelOpticalCompanion.h"
+#include "ScalpelWrappedRaster.h"
 #include "ScalpelFluid3D.h"
 #include "ScalpelBandModel.h"
 #include "ScalpelAuraPlush.h"
@@ -273,6 +274,7 @@ private:
     // GPU fluid runs on the editor thread and is always downstream of the FFT.
     // The original liquid image remains a reliable CPU renderer fallback.
     juce::Image mercuryMaterial_{juce::Image::ARGB,720,144,true,juce::SoftwareImageType{}};
+    scalpel::optics::WrappedRaster wrappedRaster_{720,144};
     scalpel::blood::Field blood_;
     scalpel::optics::TemporalAnatomy temporalAnatomy_;
     std::array<float,PRISMVSTAudioProcessor::labBars> temporalInput_=[] { std::array<float,PRISMVSTAudioProcessor::labBars> frame{};frame.fill(-144.f);return frame; }();
