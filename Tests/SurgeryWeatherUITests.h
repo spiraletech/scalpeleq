@@ -19,6 +19,7 @@ inline bool verifyWeatherUI(){
         std::unique_ptr<juce::AudioProcessorEditor> weatherEditor(visual->createEditor());
         set(*visual,"sonar_weather_mode",0);set(*visual,"sonar_visual_style",(float)mode);set(*visual,"juke_mode",(float)(mode%6));set(*visual,"aura_color",mode==0?0.f:1.f);set(*visual,"sonar_reduced_motion",mode%2);
         set(*visual,"scalpel_xray",mode%2); // GUI-only visual mode cannot alter audio/FFT.
+        set(*visual,"black_blood_optics",(float)(mode/2));
         juce::AudioBuffer<float> a(2,512),b(2,512);double difference=0;std::size_t allocations=0;
         for(int block=0;block<40;++block){
             for(int ch=0;ch<2;++ch)for(int i=0;i<512;++i){const float v=(float)(.12*std::sin((block*512+i)*juce::MathConstants<double>::twoPi*1000/rate))+(random.nextFloat()*2-1)*.02f;a.setSample(ch,i,v);b.setSample(ch,i,v);}
@@ -74,6 +75,14 @@ inline bool verifyWeatherUI(){
         for(float scale:{1.f,1.25f,1.5f})if(!save(editor->createComponentSnapshot(editor->getLocalBounds(),true,scale),"surgery-ui-weather-"+juce::String(tab)+"-"+juce::String((int)(scale*100))+".png"))return false;
     }
     feed(5,128);if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-weather-music.png"))return false;
+    // All four modes must select through the actual host parameter; capture
+    // native evidence against the existing recorded music fixture.
+    set(*p,"scalpel_xray",1);
+    for(int i=0;i<4;++i){
+        set(*p,"black_blood_optics",(float)i);feed(5,24);
+        if(graph->opticalMode()!=i)return fail("BLACK BLOOD optical selection");
+        if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"black-blood-"+juce::String(scalpel::blood::names[i])+".png"))return false;
+    }
     graph->setFrozen(true);
     const auto heldMeasurement=graph->weatherMeasured();const auto heldMeaning=graph->weatherMeaning();
     const auto heldField=graph->weatherField();const auto heldSpectrum=graph->spectralMetrics();
@@ -99,7 +108,7 @@ inline bool verifyWeatherUI(){
     set(*p,"aura_color",1);set(*p,"sonar_weather_mode",0);feed(4,24);if(!graph->weatherActive())return fail("legacy Standard value must render Standard+");
     set(*p,"sonar_weather_mode",1);set(*p,"sonar_reduced_motion",0);
     juce::MemoryBlock state;p->getStateInformation(state);auto restored=std::make_unique<PRISMVSTAudioProcessor>();restored->setStateInformation(state.getData(),(int)state.getSize());
-    if(restored->apvts.getRawParameterValue("sonar_weather_mode")->load()!=1||restored->apvts.getRawParameterValue("sonar_reduced_motion")->load()!=0)return fail("mode state recall");
+    if(restored->apvts.getRawParameterValue("sonar_weather_mode")->load()!=1||restored->apvts.getRawParameterValue("sonar_reduced_motion")->load()!=0||restored->apvts.getRawParameterValue("black_blood_optics")->load()!=3)return fail("mode state recall");
     auto xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),(int)state.getSize());
     auto oldVisual=std::make_unique<juce::XmlElement>(*xml);
     for(const char* id:{"sonar_visual_style","juke_mode"})if(auto* child=oldVisual->getChildByAttribute("id",id))oldVisual->removeChildElement(child,true);

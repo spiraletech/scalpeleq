@@ -239,6 +239,7 @@ void RootsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     // Off gates visibility immediately. Freeze keeps simulation and mode held.
     if(!visible&&changed)repaint();
     if(frozen_)return;
+    if(xrayActive_){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
         weatherInterpretation_.update(elapsed,memory,true);
@@ -461,171 +462,34 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             r.getX(),r.getBottom(),false);
         g.setGradientFill(graphite);g.fillPath(filledPath);
     } else {
-        // Floor 01 stability baseline: the experimental D3D11 volume is
-        // deliberately disabled. It ran GPU dispatch/readback during paint,
-        // and Windows hosts reported an unload crash. The CPU presentation
-        // remains available; never initialize a GPU device on this path.
-        constexpr bool experimentalGpuEnabled = false;
-        // The clipping path prevents any decorative peaks outside the data.
-        juce::Graphics::ScopedSaveState mercury(g);
-        // The cinematic volume is decorative; its visible material must
-        // remain beneath the authoritative FFT silhouette.
-        const auto& m=weatherInterpretation_.state();
-        const float energy=juce::jlimit(0.f,1.f,
-            .30f*m.level+.35f*m.bass+.20f*m.flux+.15f*m.width);
-        // A charcoal base remains legible even when the measured crest is
-        // far below 0 dBFS. Previously the brightest stop lived above the
-        // audio silhouette, making the real Windows X-RAY render look flat.
-        juce::ColourGradient tar(juce::Colour(polished?0xff030d19:0xff101619).withAlpha(.96f),
-            r.getCentreX(),r.getY(),juce::Colour(polished?0xff01060d:0xff020304).withAlpha(.99f),
-            r.getCentreX(),r.getBottom(),false);
-        tar.addColour(.43,juce::Colour(polished?0xff050f1a:0xff0b1418));
-        tar.addColour(.78,juce::Colour(polished?0xff020a13:0xff081018));
-        g.setGradientFill(tar);g.fillPath(filledPath);
-        // Material sheen is a reflection field, not an independent waveform.
-        // Its apparent ridges are clipped to the actual FFT silhouette.
-        juce::ColourGradient oblique((polished?scalpel::finish::ice:juce::Colour(0xffb2c8c5)).withAlpha(polished?.018f:.075f),
-            r.getX(),r.getBottom(),(polished?scalpel::finish::silver:juce::Colour(0xffba916f)).withAlpha(polished?.020f:.10f),
-            r.getRight(),r.getY(),false);
-        oblique.addColour(.38,juce::Colour(polished?0xff10151a:0xff282026).withAlpha(.016f));
-        oblique.addColour(.73,juce::Colour(polished?0xffa6eeff:0xffb9a5c2).withAlpha(polished?.012f:.048f));
-        g.setGradientFill(oblique);g.fillPath(filledPath);
-        // Approximate an oily normal/thin-film field at 30 Hz; the 60 Hz
-        // surface curves below interpolate the measured FFT at every frame.
-        // Both the material and the secondary crests stay inside filledPath.
-        // A frozen frame must render from the exact same surface/material
-        // state every time. Never show a cached pre-freeze frame on one
-        // capture and a newly shaded frame on the next paint.
-        // Shade each active 60 Hz visual frame, not alternate paints (~30 Hz).
-        // FREEZE shades once after toggling, then reuses the exact texture.
+        // BLACK BLOOD convergence: UI-only CPU field, GPU remains disabled.
+        // Render into a small independent optical raster. The original measured
+        // path is authoritative, and all analytical overlays are painted later.
         const bool needsNewFrame=!frozen_||mercuryPaintCount_++==0;
         if(needsNewFrame){
-            std::array<scalpel::xray::FluidColumn,scalpel::xray::FluidVolume3D::gridWidth> source{};
-            const auto pitch=scalpel::xray::chroma::estimate(bands_);
-            float measuredLevel=0.f,measuredBass=0.f;
-            for(int column=0;column<(int)source.size();++column){
-                const float u=(column+.5f)/(float)source.size();
-                const int bin=juce::jlimit(0,N-1,juce::roundToInt(u*(N-1)));
-                const auto syn=surgery::synesthesia::read(m,u);
-                const float local=juce::jlimit(0.f,1.f,(bands_[(size_t)bin]+72.f)/65.f);
-                measuredLevel=juce::jmax(measuredLevel,local);
-                if(column<22)measuredBass=juce::jmax(measuredBass,local);
-                // Musical pitch-class estimates transport coloured liquid
-                // through the volume. Confidence-gating keeps noise from
-                // inventing specific notes; measured spectrum stays intact.
-                const double f=prism::analysis::LabBands::centreFrequency(bin);
-                const int note=juce::roundToInt(69.+12.*std::log2(f/440.));
-                const int pitchClass=(note%12+12)%12;
-                const float tint=.66f*pitch.confidence*pitch.weight[(size_t)pitchClass];
-                const auto musical=scalpel::xray::chroma::palette[(size_t)pitchClass];
-                source[(size_t)column]={local,
-                    syn.r*(1.f-tint)+musical.r*tint,
-                    syn.g*(1.f-tint)+musical.g*tint,
-                    syn.b*(1.f-tint)+musical.b*tint};
-            }
-            // GPU velocity/pressure/phase transport is restricted to this UI path.
-            // The measured contour, parameter IDs and all audio code are unchanged.
-            if (experimentalGpuEnabled)
-                mercury3D_.render(source,juce::jmax(m.bass,measuredBass),
-                                  m.flux,juce::jmax(m.level,measuredLevel*.85f),
-                                  mercuryElapsed_,
-                                  pval(processor_.apvts,"sonar_reduced_motion")>=.5f,
-                                  mercury3DImage_);
-        }
-        if(experimentalGpuEnabled && mercury3D_.hasFrame()){
-            juce::Graphics::ScopedSaveState measuredClip(g);
-            g.reduceClipRegion(filledPath);
-            g.setOpacity(.88f);g.drawImage(mercury3DImage_,r);g.setOpacity(1.f);
-        }else{
-        // Restrict the old CPU fallback, not the actual 3D volume.
-        juce::Graphics::ScopedSaveState fallbackClip(g);
-        g.reduceClipRegion(filledPath);
-        if(needsNewFrame){
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::writeOnly);
-            const float time=mercuryPhase_;
-            for(int px=0;px<mercuryMaterial_.getWidth();++px){
-                const float u=(px+.5f)/(float)mercuryMaterial_.getWidth();
-                const int bin=juce::jlimit(0,N-1,juce::roundToInt(u*(N-1)));
-                const float spectrumDb=surgery::displayDb(bands_[(size_t)bin],
-                    prism::analysis::LabBands::centreFrequency(bin),slope,rangeDb);
-                const float surfaceTop=juce::jlimit(0.f,1.f,-spectrumDb/rangeDb);
-                const float local=juce::jlimit(0.f,1.f,(bands_[(size_t)bin]+72.f)/65.f);
-                const float fluid=mercurySurface_.at(u);
-                const float surfaceSlope=mercurySurface_.at(juce::jmin(1.f,u+.008f))-
-                    mercurySurface_.at(juce::jmax(0.f,u-.008f));
-                const auto syn=surgery::synesthesia::read(m,u);
-                for(int py=0;py<mercuryMaterial_.getHeight();++py){
-                    const float v=(py+.5f)/(float)mercuryMaterial_.getHeight();
-                    // The true decibel contour gates the entire liquid. The
-                    // shading normals never create peaks in the analyzer.
-                    if(local<.005f||v<surfaceTop){pixels.setPixelColour(px,py,juce::Colour(0xff020304));continue;}
-                    const float d=juce::jlimit(0.f,1.f,(v-surfaceTop)/juce::jmax(.015f,1.f-surfaceTop));
-                    const float bend=std::sin(18.f*u-2.1f*time+3.8f*d+fluid*9.f);
-                    const float fold=std::sin(40.f*u+12.f*d-.9f*time+1.2f*bend);
-                    const float wave=std::sin(13.f*u+8.6f*d+1.7f*time+2.1f*fold);
-                    const float nx=.52f*std::cos(18.f*u+3.8f*d-2.1f*time)+
-                                   .31f*std::cos(40.f*u+12.f*d-.9f*time)+surfaceSlope*4.f;
-                    const float ny=.45f*std::cos(13.f*u+8.6f*d+1.7f*time)+.16f*wave;
-                    const float highlight=juce::jlimit(0.f,1.f,.48f+.47f*nx-.26f*ny);
-                    // Exact integer-power specular lobe without a costly per-pixel pow().
-                    const float h2=highlight*highlight, h4=h2*h2, h8=h4*h4, h16=h8*h8;
-                    const float spec=h16*h8;
-                    // Rounded menisci at irregular fluid depths. These
-                    // streaks move with the spectrum-driven liquid surface.
-                    const float ribbon=.12f+fluid*.25f+.07f*std::sin(15.f*u-time+2.5f*wave);
-                    const float meniscusDistance=(d-ribbon)/.035f;
-                    const float meniscus=std::exp(-meniscusDistance*meniscusDistance);
-                    const float lower=.53f+.07f*std::sin(12.f*u+time*.67f+wave);
-                    const float secondDistance=(d-lower)/.047f;
-                    const float second=std::exp(-secondDistance*secondDistance);
-                    const float crest=std::exp(-d*19.f);
-                    const float gloss=(.52f*spec+.26f*meniscus+.13f*second+.22f*crest)*
-                        juce::jlimit(0.f,1.f,.24f+.61f*local+.15f*energy);
-                    const float foil=.5f+.5f*std::sin(22.f*d+35.f*u+3.1f*wave-time*.45f);
-                    const float iridescence=.13f+.31f*foil;
-                    const float ambient=.009f+.018f*juce::jlimit(0.f,1.f,.5f+.5f*fold);
-                    const float body=.070f*local*(.5f+.5f*fold);
-                    const float red=juce::jlimit(0.f,1.f,ambient+gloss*(.17f+1.40f*iridescence*syn.r)+body*syn.r);
-                    const float green=juce::jlimit(0.f,1.f,ambient+gloss*(.18f+1.40f*iridescence*syn.g)+body*syn.g);
-                    const float bCol=juce::jlimit(0.f,1.f,ambient*1.13f+gloss*(.21f+1.48f*iridescence*syn.b)+body*syn.b);
-                    pixels.setPixelColour(px,py,juce::Colour::fromFloatRGBA(red,green,bCol,1.f));
+            const auto mode=static_cast<scalpel::blood::Mode>(opticalMode_);
+            const auto& meaning=weatherInterpretation_.state();
+            for(int x=0;x<pixels.width;++x){
+                const float u=(x+.5f)/pixels.width;
+                const float p=juce::jlimit(0.f,(float)N-1,u*N-.5f);
+                const int b=(int)p;
+                const float db=std::lerp(bands_[(size_t)b],bands_[(size_t)std::min(b+1,N-1)],p-b);
+                const float level=scalpel::blood::unit((db+60.f)/60.f);
+                const auto tint=surgery::synesthesia::read(meaning,u);
+                const float top=1-level;
+                for(int y=0;y<pixels.height;++y){
+                    const float v=(y+.5f)/pixels.height;
+                    if(level<=0||v<top){pixels.setPixelColour(x,y,juce::Colours::transparentBlack);continue;}
+                    const auto c=blood_.shade(u,(v-top)/level,level,mode,{tint.r,tint.g,tint.b});
+                    pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(c.r,c.g,c.b,1.f));
                 }
             }
         }
-        g.setOpacity(.94f);
+        juce::Graphics::ScopedSaveState measuredClip(g);
+        g.reduceClipRegion(filledPath);
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
         g.drawImage(mercuryMaterial_,r);
-        g.setOpacity(1.f);
-        } // CPU fallback when D3D11 compute is unavailable
-        // Layered capillary crests follow the real FFT surface and settle
-        // when the music stops; unlike rigid colored lines they bend and
-        // uncoil with the damped liquid surface.
-        if(!experimentalGpuEnabled || !mercury3D_.hasFrame()){
-        for(int layer=0;layer<3;++layer){
-            juce::Path ribbon;
-            bool open=false;
-            for(int i=0;i<192;++i){
-                const float u=(i+.5f)/192.f;
-                const int bin=juce::jlimit(0,N-1,juce::roundToInt(u*(N-1)));
-                const float db=surgery::displayDb(bands_[(size_t)bin],
-                    prism::analysis::LabBands::centreFrequency(bin),slope,rangeDb);
-                const float h=juce::jlimit(0.f,1.f,(bands_[(size_t)bin]+60.f)/56.f);
-                const float top=scalpel::dbaxis::toY(db,r.getY(),r.getHeight());
-                if(h<.035f||top>=r.getBottom()-3.f){open=false;continue;}
-                const float uWave=mercurySurface_.at(u);
-                const float oscillation=std::sin((12.f+layer*4.1f)*u-mercuryPhase_*(.66f+layer*.16f)+uWave*9.f);
-                const float fraction=juce::jlimit(.05f,.87f,.12f+.19f*layer+.065f*oscillation+uWave*.19f);
-                const float x=r.getX()+u*r.getWidth();
-                const float y=top+(r.getBottom()-top)*fraction;
-                if(!open){ribbon.startNewSubPath(x,y);open=true;}else ribbon.lineTo(x,y);
-            }
-            const auto glaze=juce::Colour(layer==0?0xffc4c5bc:layer==1?0xff5d9f9f:0xffa3799d);
-            g.setColour(glaze.withAlpha((.36f-.07f*layer)*juce::jlimit(0.f,1.f,.35f+.65f*energy)));
-            g.strokePath(ribbon,juce::PathStrokeType(layer==0?1.75f:1.05f,
-                juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
-        }
-        // No dotted bubble trail in CPU fallback: the original circles
-        // resembled heat-map markers instead of internal liquid movement.
-        } // The 3D volume already contains its own internal folds and bubbles.
     }
     // If all bins are below the visible -60 dBFS floor, the entire heat
     // layer must be invisible. Even a dark backing plate at silence would
@@ -637,7 +501,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         // energy and by its own column's visible FFT contour.
         juce::Graphics::ScopedSaveState heatLayer(g);
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.setOpacity(xrayActive_?.92f:.85f);
+        g.setOpacity(xrayActive_?(opticalMode_==2?.85f:.12f):.85f);
         g.drawImage(spectralHeat_,r);
         g.setOpacity(1.f);
     }
@@ -1539,7 +1403,19 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     addAndMakeVisible(heatToggle_);
     heatA_=std::make_unique<ButtonA>(processor_.apvts,"aura_color",heatToggle_);
     xrayButton_.setClickingTogglesState(true);
-    xrayButton_.setTooltip("X-RAY visualizer. Display only; audio processing is unchanged.");
+    xrayButton_.setTooltip("X-RAY: left click toggles, right click selects ONYX / FUSION / HEATMAP / MATRIX. Display only.");
+    xrayButton_.onContext=[this]{
+        juce::PopupMenu menu;
+        const int selected=juce::roundToInt(pval(processor_.apvts,"black_blood_optics"));
+        for(int i=0;i<4;++i)menu.addItem(i+1,scalpel::blood::names[i],true,selected==i);
+        juce::Component::SafePointer<RootsEditor> safe(this);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&xrayButton_),[safe](int result){
+            if(safe==nullptr||result<1||result>4)return;
+            if(auto* p=safe->processor_.apvts.getParameter("black_blood_optics")){
+                p->beginChangeGesture();p->setValueNotifyingHost(p->convertTo0to1((float)(result-1)));p->endChangeGesture();
+            }
+        });
+    };
     addAndMakeVisible(xrayButton_);
     xrayAttachment_=std::make_unique<ButtonA>(processor_.apvts,"scalpel_xray",xrayButton_);
     freezeButton_.setClickingTogglesState(true);
@@ -1896,6 +1772,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
     graph_.updateAnalyzer(bars,peaks);
     const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
     graph_.setXray(xray);
+    graph_.setOpticalMode(juce::roundToInt(pval(processor_.apvts,"black_blood_optics")));
     const double now=juce::Time::getMillisecondCounterHiRes()/1000.;
     const double elapsed=weatherTick_>0?now-weatherTick_:1./60.;weatherTick_=now;
     surgery::weather::Snapshot weatherSnapshot;

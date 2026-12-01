@@ -129,6 +129,7 @@ target_sources(PRISMVST PRIVATE
   Source/RootsEditor.cpp
   Source/RootsEditor.h
   Source/ScalpelMercuryField.h
+  Source/ScalpelBlackBlood.h
   Source/ScalpelFluid3D.h
   Source/ScalpelFluid3D.cpp
   Source/ScalpelXRayChroma.h
@@ -176,6 +177,9 @@ if(PRISMVST_BUILD_TESTS)
   add_executable(scalpel_mercury_tests Tests/ScalpelMercuryTests.cpp Source/ScalpelMercuryField.h)
   target_compile_features(scalpel_mercury_tests PRIVATE cxx_std_20)
   add_test(NAME scalpel_xray_liquid_surface COMMAND scalpel_mercury_tests)
+  add_executable(scalpel_black_blood_tests Tests/ScalpelBlackBloodTests.cpp Source/ScalpelBlackBlood.h)
+  target_compile_features(scalpel_black_blood_tests PRIVATE cxx_std_20)
+  add_test(NAME scalpel_black_blood_convergence COMMAND scalpel_black_blood_tests)
   add_executable(scalpel_chroma_tests Tests/ScalpelChromaTests.cpp Source/ScalpelXRayChroma.h)
   target_compile_features(scalpel_chroma_tests PRIVATE cxx_std_20)
   add_test(NAME scalpel_xray_pitch_class_mapping COMMAND scalpel_chroma_tests)

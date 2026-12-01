@@ -14,6 +14,7 @@
 #include "SurgeryResponse.h"
 #include "SurgeryAnalysis.h"
 #include "ScalpelMercuryField.h"
+#include "ScalpelBlackBlood.h"
 #include "ScalpelFluid3D.h"
 #include "ScalpelBandModel.h"
 #include "ScalpelAuraPlush.h"
@@ -152,6 +153,21 @@ private:
     juce::ComboBox& box_;juce::RangedAudioParameter& legacy_;juce::ParameterAttachment attachment_;
 };
 
+class XrayModeButton final : public juce::TextButton {
+public:
+    XrayModeButton():juce::TextButton("X-RAY"){}
+    std::function<void()> onContext;
+    void mouseDown(const juce::MouseEvent& e) override {
+        contextPress_=e.mods.isPopupMenu();
+        if(contextPress_){if(onContext)onContext();return;}
+        juce::TextButton::mouseDown(e);
+    }
+    void mouseUp(const juce::MouseEvent& e) override {
+        if(contextPress_){contextPress_=false;return;}
+        juce::TextButton::mouseUp(e);
+    }
+private: bool contextPress_=false;
+};
 class RootsGraph final : public juce::Component {
 public:
     explicit RootsGraph(PRISMVSTAudioProcessor& owner);
@@ -194,11 +210,16 @@ public:
     bool isFrozen() const noexcept {return frozen_;}
     void setDisplayVisibility(double v){if(displayVisible_!=v){displayVisible_=v;repaint();}}
     void releaseVisualResources() noexcept {mercury3D_.reset();mercury3DImage_={};}
+    void setOpticalMode(int mode) {
+        mode=juce::jlimit(0,3,mode);
+        if(opticalMode_!=mode){opticalMode_=mode;mercuryPaintCount_=0;repaint();}
+    }
+    int opticalMode() const noexcept{return opticalMode_;}
     void setXray(bool active) {
         if(xrayActive_!=active){
             xrayActive_=active;
             mercuryPaintCount_=0;
-            if(!active)mercury3D_.reset(); // release GPU resources on editor/host mode change
+            if(!active){mercury3D_.reset();blood_.clear();} // no retained GPU device
             repaint();
         }
     }
@@ -247,7 +268,9 @@ private:
     bool weatherActive_=false;int weatherStyle_=0;float visualPhase_=0;
     // GPU fluid runs on the editor thread and is always downstream of the FFT.
     // The original liquid image remains a reliable CPU renderer fallback.
-    juce::Image mercuryMaterial_{juce::Image::RGB,360,128,false};
+    juce::Image mercuryMaterial_{juce::Image::ARGB,360,72,true};
+    scalpel::blood::Field blood_;
+    int opticalMode_=0;
     juce::Image mercury3DImage_;
     scalpel::xray::FluidVolume3D mercury3D_;
     double mercuryElapsed_=1.0/60.0;
@@ -338,7 +361,7 @@ private:
     std::array<juce::TextButton,4> carveSlotButtons_;
     juce::Slider carveFrequency_,carveDepth_;
     SurgeryFineWheelSlider carveQ_;
-    juce::TextButton xrayButton_{"X-RAY"};
+    XrayModeButton xrayButton_;
     std::unique_ptr<ButtonA> xrayAttachment_;
     juce::TextButton carveOn_{"ON"},carveOff_{"OFF"},carveDynamic_{"DYNAMIC"};
     juce::Label carveFrequencyLabel_,carveDepthLabel_,carveQLabel_;
