@@ -582,7 +582,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     const bool bandEnabled=selectedPresent&&pval(processor_.apvts,rid("on"))>=.5f;
     const bool bandMuted=selectedPresent&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(selectedRoot))>=.5f;
     const double gain=pval(processor_.apvts,PRISMVSTAudioProcessor::rootsRootGainId(selectedRoot));
-    const bool showResponse=selectedPresent;
+    const bool showResponse=selectedPresent&&!bandMuted;
     const auto responseY=[r](float db){return scalpel::dbaxis::responseY(db,r.getY(),r.getHeight());};
     const float baseY=responseY(0.f);
     const float overlayScale=juce::jlimit(.5f,4.f,g.getInternalContext().getPhysicalPixelScaleFactor());
@@ -615,8 +615,6 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         overlay.reduceClipRegion(r.toNearestInt());
         const scalpel::bands::GainResponse bell(scalpel::bands::GainBand::fromEdges(sr,lowHz,highHz,bandQ),
                                                bandEnabled?gain:0.0);
-        scalpel::experimental::BandStop mute;
-        const bool muted=bandMuted&&mute.configure(sr,lowHz,highHz);
         std::array<std::optional<surgery::PreparedCarveResponse>,4> carves;
         std::array<double,4> weights{};
         for(int slot=0;slot<4;++slot){
@@ -644,10 +642,6 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                     if(i==0)nodes[slot].startNewSubPath(probe.x,y);
                     else nodes[slot].lineTo(probe.x,y);
                 }
-            }
-            if(muted){
-                const double hz=20.0*std::pow(1000.0,(double)i/2048.0);
-                response*=mute.response(sr,hz);
             }
             const float db=magnitudeDb(response);
             responseDb_[i]=db;
@@ -709,6 +703,28 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             g.setColour(tint.withAlpha(warning>0.f?.95f:.60f));
             g.drawVerticalLine(juce::roundToInt(freqToX(selected_%2==0?lowHz:highHz)),
                                r.getY(),r.getBottom());
+        }
+    }
+    // MUTE is a territory command, not the selected band's gain response.
+    // Draw its target independently for every present muted band, using
+    // the current authoritative boundary snapshot on every paint. The live
+    // FFT and peak paths above remain measured, never synthetically zeroed.
+    {
+        juce::Graphics::ScopedSaveState muteTargets(g);
+        g.reduceClipRegion(r.toNearestInt());
+        for(int root=0;root<scalpel::bands::count;++root){
+            const auto& band=bandModel.bands[(size_t)root];
+            if(!band.present||pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(root))<.5f)continue;
+            const float lo=freqToX((float)band.left),hi=freqToX((float)band.right);
+            const float floor=r.getBottom()-2.f;
+            const auto pigment=colour(root).brighter(.65f);
+            juce::Path target;
+            target.startNewSubPath(lo,baseY);target.lineTo(lo,floor);
+            target.lineTo(hi,floor);target.lineTo(hi,baseY);
+            g.setColour(pigment);
+            g.strokePath(target,juce::PathStrokeType(2.f));
+            if(hi-lo>=36.f)
+                scalpel::omnis::text(g,"MUTE",{lo,floor-19.f,hi-lo,15.f},10,.95f,true);
         }
     }
     // Both boundary handles always live on one horizontal rail.
@@ -819,6 +835,9 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     g.setColour(juce::Colours::white.withAlpha(.82f));
     g.setFont(juce::Font(juce::FontOptions("Segoe UI",11.0f,juce::Font::bold)));
     scalpel::omnis::text(g,info,r.reduced(12.f).removeFromTop(15.f),11,.82f,true,0,-1);
+    if(bandMuted){
+        scalpel::omnis::text(g,"MUTE TARGET",r.reduced(10.f).removeFromTop(15.f),11,.90f,false,0,1);
+    }
     if(showResponse){
         const auto graphLabel=bandEnabled
             ? "BAND EQ  "+juce::String(gain>=0.0?"+":"")+juce::String(gain,1)+" dB"

@@ -77,7 +77,43 @@ inline bool verifySonarRecovery(){
         // A linked seam may select either adjacent band; it must not leave
         // the original, distant band selected.
         if(graph->selectedNode()/2==0){std::cerr<<"Recovery: ANALYZE magnet click ignored\n";return false;}
-        graph->selectNode(0);graph->setFrozen(false);
+        // A muted territory follows both boundaries, even while frozen,
+        // in each shelf and while another band is selected.
+        graph->selectNode(0);
+        const auto muteId=PRISMVSTAudioProcessor::bandMuteId(root);
+        auto* muteParam=processor->apvts.getParameter(muteId);
+        if(!muteParam)return false;
+        const auto floorY=juce::roundToInt(plot.getBottom()-2.f);
+        const auto floorPigment=target.brighter(.65f);
+        const auto xFor=[&](double f){return plot.getX()+plot.getWidth()*(float)prism::roots::visual::graphUnit((float)f);};
+        auto checkFloor=[&](const scalpel::bands::Model& layout,const char* tab,const char* phase){
+            const auto image=graph->createComponentSnapshot(graph->getLocalBounds());
+            const auto& b=layout.bands[(size_t)root];
+            const int lo=juce::roundToInt(xFor(b.left))+3,hi=juce::roundToInt(xFor(b.right))-3;
+            int matched=0;
+            for(int x=lo;x<=hi;++x){
+                const auto c=image.getPixelAt(x,floorY);
+                const int diff=std::max({std::abs(c.getRed()-floorPigment.getRed()),std::abs(c.getGreen()-floorPigment.getGreen()),std::abs(c.getBlue()-floorPigment.getBlue())});
+                matched+=diff<=18;
+            }
+            return save(image,"surgery-ui-mute-target-"+juce::String(tab)+"-"+phase+".png")
+                &&hi>lo&&matched>=.8f*(hi-lo+1);
+        };
+        muteParam->setValueNotifyingHost(1.f);
+        auto moved=model;
+        const auto& band=model.bands[(size_t)root];
+        if(!moved.moveSeam(root,scalpel::bands::Anchor::left,band.left*1.12)
+            ||!moved.moveSeam(root,scalpel::bands::Anchor::right,band.right*.90))return false;
+        for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
+            if(!mode(tab))return false;
+            processor->setMagneticBandModel(model);pump(220);
+            if(!checkFloor(model,tab,"original"))return false;
+            processor->setMagneticBandModel(moved);pump(60);
+            if(!checkFloor(moved,tab,"moved"))return false;
+        }
+        processor->setMagneticBandModel(model);
+        muteParam->setValueNotifyingHost(0.f);
+        graph->setFrozen(false);
         if(!mode("BAND MODE"))return false;
     }
     float firstPeak=0;
