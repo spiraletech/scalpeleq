@@ -127,8 +127,10 @@ inline bool verifyScalpelDimensions(){
            p.apvts.getRawParameterValue("black_blood_enabled")->load()>=.5f)return fail(__LINE__);
     }
     setHost("aura_color",1.f);
-    if(!click("LIQUID")||!lowerExclusive(2)||!button("HEAT MAP")->getToggleState())return fail(__LINE__);
-    if(!click("PHANTOM")||!lowerExclusive(0)||!button("HEAT MAP")->getToggleState())return fail(__LINE__);
+    if(!lowerExclusive(-1)||!button("HEAT MAP")->getToggleState())return fail(__LINE__);
+    if(!click("LIQUID")||!lowerExclusive(2)||button("HEAT MAP")->getToggleState())return fail(__LINE__);
+    if(!click("HEAT MAP")||!lowerExclusive(-1)||!button("HEAT MAP")->getToggleState())return fail(__LINE__);
+    if(!click("PHANTOM")||!lowerExclusive(0)||button("HEAT MAP")->getToggleState())return fail(__LINE__);
     // Conflicting recalled lower values resolve to one effective material;
     // do not rewrite host automation from the timer.
     setHost("black_blood_optics",3.f);setHost("black_blood_enabled",1.f);
@@ -149,6 +151,20 @@ inline bool verifyScalpelDimensions(){
         if(!click(companions[(size_t)i])||!exclusive(i))return fail(__LINE__);
         if((p.apvts.getRawParameterValue("aura_color")->load()>=.5f)!=(i==4)||
            (p.apvts.getRawParameterValue("black_blood_enabled")->load()>=.5f)!=(i==2))return fail(__LINE__);
+    }
+    // Exact reported X-RAY OFF sequence, plus every primary mode in
+    // both dimensions. Exercise the actual buttons, not just raw values.
+    for(int dimension:{0,1}){
+        setHost("scalpel_xray",(float)dimension);
+        for(int j:{0,1,2,3}){
+            if(!click(companions[(size_t)j])||!exclusive(j))return fail(__LINE__);
+            if(!click("HEAT MAP")||!exclusive(4))return fail(__LINE__);
+            if(!click("X-RAY")||!exclusive(4))return fail(__LINE__);
+            pump(50);
+            if(!exclusive(4)||p.apvts.getRawParameterValue("aura_color")->load()<.5f)return fail(__LINE__);
+            if(!click("X-RAY")||!exclusive(4))return fail(__LINE__);
+            if(!click(companions[(size_t)j])||!exclusive(j)||p.apvts.getRawParameterValue("aura_color")->load()>=.5f)return fail(__LINE__);
+        }
     }
     // Conflicting host automation resolves without rewriting host values.
     setHost("black_blood_optics",1.f);setHost("black_blood_enabled",1.f);setHost("aura_color",1.f);

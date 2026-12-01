@@ -435,7 +435,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         return std::lerp(frame[(size_t)i],frame[(size_t)std::min(i+1,(int)frame.size()-1)],p-i);
     };
     constexpr float slope=0.f; // The dBFS ruler reports the measured spectrum without hidden tilt.
-    const bool rawHeat=pval(processor_.apvts,"aura_color")>=0.5f&&(weatherStyle_<=2||weatherStyle_==7);
+    const bool rawHeat=pval(processor_.apvts,"aura_color")>=0.5f;
     const auto companion=scalpel::optics::resolveCompanion(xrayActive_,rawHeat,bloodActive_,opticalMode_);
     const bool heatOn=companion.heat,liquidOn=companion.liquid;
     const int material=companion.material;
@@ -1741,23 +1741,22 @@ void RootsEditor::setOpticalHostValue(const char* id,float value){
     }
 }
 void RootsEditor::chooseOpticalCompanion(int slot,bool on){
-    const bool xray=pval(processor_.apvts,"scalpel_xray")>=.5f;
+    // Primary selection is independent of dimensional projection.
+    // Explicit clicks replace the previous mode in either X-RAY state.
     if(slot==4){
-        // An explicit click wins. Keep the remembered material for fallback.
-        if(xray&&on)setOpticalHostValue("black_blood_enabled",0.f);
+        if(on)setOpticalHostValue("black_blood_enabled",0.f);
         if(!on&&juce::roundToInt(pval(processor_.apvts,"black_blood_optics"))==2)
             setOpticalHostValue("black_blood_optics",0.f);
         setOpticalHostValue("aura_color",on?1.f:0.f);
     }else if(slot==2){
         if(on){
-            if(xray)setOpticalHostValue("aura_color",0.f);
+            setOpticalHostValue("aura_color",0.f);
             if(juce::roundToInt(pval(processor_.apvts,"black_blood_optics"))==2)
                 setOpticalHostValue("black_blood_optics",0.f);
         }
         setOpticalHostValue("black_blood_enabled",on?1.f:0.f);
     }else{
-        if(xray)setOpticalHostValue("aura_color",0.f);
-        // A lower material click always replaces LIQUID, even outside X-RAY.
+        setOpticalHostValue("aura_color",0.f);
         setOpticalHostValue("black_blood_enabled",0.f);
         setOpticalHostValue("black_blood_optics",(float)slot);
     }

@@ -361,20 +361,18 @@ int main(){
         std::cout<<"WRAPPED RASTER: front/rear translucency, dual-depth coverage and silence PASS\n";
         std::cout<<"WRAPPED ANATOMY: 3104 vertices, 3072 closed quads, measured contour, depth, normals and opposite-side indexing PASS\n";
     }
-    // Every raw host combination resolves deterministically; no X-RAY
-    // frame carries two companions, including legacy hidden HEATMAP.
-    for(bool xray:{false,true})for(bool heat:{false,true})for(bool liquid:{false,true})for(int mode=0;mode<4;++mode){
-        const auto r=scalpel::optics::resolveCompanion(xray,heat,liquid,mode);
-        if(!xray){
-            const int selected=liquid?2:mode==2?0:mode;
-            const int effectiveMaterial=liquid||mode==2?0:mode;
-            if(r.heat!=(heat||(!liquid&&mode==2))||r.liquid!=liquid||
-               r.material!=effectiveMaterial||r.selected!=selected)return 34;
-            continue;
+    // All 32 raw combinations: exactly one primary selection. Changing
+    // X-RAY alone must not change the companion or reactivate PHANTOM.
+    for(bool heat:{false,true})for(bool liquid:{false,true})for(int mode=0;mode<4;++mode){
+        const auto flat=scalpel::optics::resolveCompanion(false,heat,liquid,mode);
+        const auto deep=scalpel::optics::resolveCompanion(true,heat,liquid,mode);
+        const int selected=heat?4:liquid?2:mode==2?4:mode;
+        for(const auto r:{flat,deep}){
+            if(r.heat!=(selected==4)||r.liquid!=(selected==2)||r.selected!=selected)return 34;
+            if(r.heat&&r.liquid)return 35;
+            if(r.material!=((selected==4||selected==2)?0:mode))return 36;
         }
-        if(r.heat&&r.liquid)return 35;
-        if((r.heat||r.liquid)&&r.material!=0)return 36;
-        if(r.selected!=(heat?4:liquid?2:mode==2?4:mode))return 37;
+        if(flat.selected!=deep.selected||flat.heat!=deep.heat||flat.liquid!=deep.liquid||flat.material!=deep.material)return 37;
     }
     // SILK60 diagnostic: serial CPU optical kernels representing 1–3
     // editor instances. This is NOT end-to-end host or paint FPS. Includes

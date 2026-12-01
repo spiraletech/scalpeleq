@@ -98,6 +98,7 @@ inline bool verifyWeatherUI(){
         if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-xray-lab109-companion-"+juce::String(companion)+".png"))return false;
     }
     set(*p,"scalpel_xray",0);
+    set(*p,"aura_color",0);
     // Raw legacy ordinals remain recall-compatible. Capture distinct lower
     // materials without activating LIQUID on top of each one.
     for(int i=0;i<4;++i){
