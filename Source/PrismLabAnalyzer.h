@@ -63,7 +63,10 @@ public:
                 // fill many adjacent log bands with identical heights.
                 // Interpolate calibrated linear magnitude at the band center;
                 // do not fabricate a sharper peak or add high-frequency energy.
-                const double pos=std::clamp(mid*fftSize/sampleRate,1.0,(double)last);
+                // At 96 kHz the first positive bin is above 20 Hz. Use the
+                // measured DC-to-first-bin interval rather than clamping
+                // every sub-bin display sample to the same first bin.
+                const double pos=std::clamp(mid*fftSize/sampleRate,0.0,(double)last);
                 const int k=(int)std::floor(pos);
                 const float f=(float)(pos-k);
                 largest=magnitude(k)+(magnitude(std::min(k+1,last))-magnitude(k))*f;
