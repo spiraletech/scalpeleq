@@ -800,7 +800,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             const float w=juce::jmin(juce::jmax(34.f,hi-lo),r.getWidth());
             const float x=juce::jlimit(r.getX(),r.getRight()-w,(lo+hi-w)*.5f);
             g.setColour(colour(bandOrdinal).brighter(.35f));
-            scalpel::omnis::text(g,"BAND",{x,r.getY()+24.f,w,14.f},10,.93f,true);
+            scalpel::omnis::text(g,"SOLO",{x,r.getY()+24.f,w,14.f},10,.93f,true);
         }
     }
     // MUTE is a territory command, not the selected band's gain response.
