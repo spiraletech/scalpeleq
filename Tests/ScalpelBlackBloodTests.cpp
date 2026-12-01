@@ -1,4 +1,5 @@
 #include "../Source/ScalpelBlackBlood.h"
+#include "../Source/ScalpelOpticalLens.h"
 #include <iostream>
 #include <limits>
 using namespace scalpel::blood;
@@ -30,5 +31,37 @@ int main(){
     const auto m=active.shade(.5f,.4f,.7f,Mode::matrix,{.2f,.65f,.9f});
     if(a.r==b.r||a.g==h.g||a.g==m.g)return 8;
     active.clear();if(*std::max_element(active.optics().begin(),active.optics().end())!=0)return 9;
+    // LAB-109 reconstruction: connected mesh, true shared vertices, bounded
+    // geometry, dark silence, local pigment and deterministic raster replay.
+    {
+        using namespace scalpel::optics;
+        Mesh mesh,repeat;
+        std::array<float,256> frame{};frame.fill(-144.f);
+        mesh.build(frame,frame,60.f,active,false,false,0);
+        for(const auto& cell:mesh.cells)if(cell.opacity!=0.f)return 10;
+        for(int i=0;i<256;++i){const float u=(i+.5f)/256;frame[(size_t)i]=-54.f+39.f*std::exp(-std::pow((u-.14f)/.075f,2.f));}
+        mesh.build(frame,frame,60.f,active,false,false,0);
+        repeat.build(frame,frame,60.f,active,false,false,0);
+        for(size_t i=0;i<mesh.vertices.size();++i){
+            const auto& a=mesh.vertices[i];const auto& b=repeat.vertices[i];
+            if(!bounded(std::array{a.x,a.y,a.z},0,1)||a.x!=b.x||a.y!=b.y||a.z!=b.z)return 11;
+        }
+        for(int x=0;x<=columns;++x){
+            const float u=float(x)/columns;
+            if(std::abs(mesh.vertex(x,0).y-unit(-interpolate(frame,u)/60.f))>1.e-5f)return 12;
+            if(mesh.vertex(x,0).z!=0.f||mesh.vertex(x,8).z<=0.f||mesh.vertex(x,16).y>1.f)return 13;
+        }
+        int count=0;const auto put=[&](int x,int y,Cell c){if(x>=0&&x<720&&y>=0&&y<144&&bounded(std::array{c.colour.r,c.colour.g,c.colour.b,c.opacity},0,1))++count;};
+        for(int y=0;y<layers;++y)for(int x=0;x<columns;++x){
+            const auto& a=mesh.vertex(x,y);const auto& b=mesh.vertex(x+1,y);
+            const auto& c=mesh.vertex(x,y+1);const auto& d=mesh.vertex(x+1,y+1);
+            triangle(a,b,c,720,144,mesh.cell(x,y),put);triangle(b,d,c,720,144,mesh.cell(x,y),put);
+        }
+        if(count<1000||count>720*144*2)return 14;
+        const auto cold=surface(.15f,.2f,.8f,0,false,false,active);
+        const auto warm=surface(.15f,.2f,.8f,0,true,false,active);
+        if(warm.r<=cold.r||warm.r<=warm.b)return 15;
+        std::cout<<"OPTICS: bounded connected mesh, authoritative top contour, depth, raster coverage, silent material and thermal distinction PASS\\n";
+    }
     std::cout<<"BLACK BLOOD: bounded local energy admission, silence, 720-step replay, four optical modes, peak mapping, render/state independence PASS\n";
 }

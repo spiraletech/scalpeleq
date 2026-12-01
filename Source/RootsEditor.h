@@ -214,7 +214,7 @@ public:
     }
     int opticalMode() const noexcept{return opticalMode_;}
     void setXray(bool active) {
-        if(xrayActive_!=active){xrayActive_=active;repaint();}
+        if(xrayActive_!=active){xrayActive_=active;mercuryPaintCount_=0;repaint();}
     }
     bool xrayActive() const noexcept{return xrayActive_;}
     bool blackBloodActive() const noexcept{return bloodActive_;}
@@ -229,7 +229,7 @@ public:
         if(peakWarnings_!=levels){peakWarnings_=levels;repaint();}
     }
     void setPresentation(int mode,int slot) {
-        if(mode_!=mode||slot_!=slot){mode_=mode;slot_=slot;repaint();}
+        if(mode_!=mode||slot_!=slot){mode_=mode;slot_=slot;mercuryPaintCount_=0;repaint();}
     }
 private:
     std::uint64_t paintedFrames_=0;
@@ -270,7 +270,7 @@ private:
     bool weatherActive_=false;int weatherStyle_=0;float visualPhase_=0;
     // GPU fluid runs on the editor thread and is always downstream of the FFT.
     // The original liquid image remains a reliable CPU renderer fallback.
-    juce::Image mercuryMaterial_{juce::Image::ARGB,360,72,true};
+    juce::Image mercuryMaterial_{juce::Image::ARGB,720,144,true,juce::SoftwareImageType{}};
     scalpel::blood::Field blood_;
     int opticalMode_=0;
     juce::Image mercury3DImage_;

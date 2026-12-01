@@ -1,6 +1,7 @@
 #include "RootsEditor.h"
 #include <optional>
 #include "RootsSpectrumColours.h"
+#include "ScalpelOpticalLens.h"
 #include "ScalpelXRayChroma.h"
 #include "ScalpelUI105.h"
 #include "ScalpelDbAxis.h"
@@ -454,120 +455,73 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     filledPath.closeSubPath();
     g.saveState();
     g.reduceClipRegion(r.toNearestInt());
-    if(heatOn){
-        // Fixed log-frequency columns beneath the measured display contour.
-        // Each column is fixed to a logarithmic Hz address: NO time scroll,
-        // circular icons, waterfall, simulated energy, or animated x motion.
-        // Intensity uses the calibrated FFT dBFS BEFORE presentation tilt.
-        juce::Image::BitmapData heatPixels(spectralHeat_,
-            juce::Image::BitmapData::writeOnly);
-        const int width=spectralHeat_.getWidth();
-        const int height=spectralHeat_.getHeight();
-        for(int x=0;x<width;++x){
-            const float u=(x+.5f)/(float)width;
-            const float hz=(float)prism::roots::visual::heatmapFrequencyAt(x,width);
-            const float contour=surgery::displayDb(sampleContour(displayBands,u),hz,slope,rangeDb);
-            const auto tone=surgery::synesthesia::palette(u);
-            for(int y=0;y<height;++y){
-                const float v=(y+.5f)/(float)height;
-                const float alpha=prism::roots::visual::underCurveAlpha(
-                    sampleContour(bands_,u),contour*60.f/rangeDb,v);
-                heatPixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(
-                    tone.r,tone.g,tone.b,alpha));
-            }
-        }
-    }
-    if(!bloodActive_){
-        // Standard Scalpel graph is smoked graphite, never Surgery's bright
-        // cyan/blue filled histogram. HEAT MAP adds frequency-locked spectral colour.
-        juce::ColourGradient graphite(juce::Colour(0xff282d33).withAlpha(.64f),
-            r.getX(),r.getY(),juce::Colour(0xff0a0c0f).withAlpha(.9f),
-            r.getX(),r.getBottom(),false);
-        g.setGradientFill(graphite);g.fillPath(filledPath);
-    } else {
-        // BLACK BLOOD convergence: UI-only CPU field, GPU remains disabled.
-        // Render into a small independent optical raster. The original measured
-        // path is authoritative, and all analytical overlays are painted later.
-        const bool needsNewFrame=!frozen_||mercuryPaintCount_++==0;
+    // Unified optical compositor: one pigment, one surface and one depth
+    // projection. X-RAY owns connected shaded faces, never vertical bars.
+    // Heat remains a separately switchable material pigment, not a 92% wash.
+    const bool needsNewFrame=!frozen_||mercuryPaintCount_++==0;
+    const bool optical=xrayActive_||bloodActive_||heatOn||mode_==3;
+    if(optical){
         if(needsNewFrame){
+            mercuryMaterial_.clear(mercuryMaterial_.getBounds());
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::writeOnly);
-            const auto mode=static_cast<scalpel::blood::Mode>(opticalMode_);
-            const auto& meaning=weatherInterpretation_.state();
-            for(int x=0;x<pixels.width;++x){
-                const float u=(x+.5f)/pixels.width;
-                const float db=sampleContour(displayBands,u);
-                const float level=scalpel::blood::unit((db+rangeDb)/rangeDb);
-                const auto tint=opticalMode_==2?surgery::synesthesia::palette(u):surgery::synesthesia::read(meaning,u);
-                const float top=1-level;
-                for(int y=0;y<pixels.height;++y){
-                    const float v=(y+.5f)/pixels.height;
-                    if(level<=0||v<top){pixels.setPixelColour(x,y,juce::Colours::transparentBlack);continue;}
-                    const auto c=blood_.shade(u,(v-top)/level,level,mode,{tint.r,tint.g,tint.b});
-                    pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(c.r,c.g,c.b,1.f));
+            if(xrayActive_){
+                scalpel::optics::Mesh mesh;
+                mesh.build(displayBands,bands_,rangeDb,blood_,bloodActive_,heatOn,opticalMode_);
+                const auto put=[&](int x,int y,scalpel::optics::Cell cell){
+                    pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity));
+                };
+                for(int y=0;y<scalpel::optics::layers;++y)for(int x=0;x<scalpel::optics::columns;++x){
+                    const auto& a=mesh.vertex(x,y);const auto& b=mesh.vertex(x+1,y);
+                    const auto& c=mesh.vertex(x,y+1);const auto& d=mesh.vertex(x+1,y+1);
+                    const auto& cell=mesh.cell(x,y);
+                    scalpel::optics::triangle(a,b,c,pixels.width,pixels.height,cell,put);
+                    scalpel::optics::triangle(b,d,c,pixels.width,pixels.height,cell,put);
+                }
+            }else{
+                for(int x=0;x<pixels.width;++x){
+                    const float u=(x+.5f)/pixels.width;
+                    const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
+                    const float measured=sampleContour(bands_,u);
+                    const float energy=prism::roots::visual::heatmapStrength(measured);
+                    const float top=1.f-level;
+                    if(level<=0.f)continue;
+                    for(int y=0;y<pixels.height;++y){
+                        const float v=(y+.5f)/pixels.height;
+                        if(v<top)continue;
+                        const float depth=(v-top)/level;
+                        const auto rgb=scalpel::optics::surface(u,depth,energy,opticalMode_,heatOn,bloodActive_,blood_);
+                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(rgb.r,rgb.g,rgb.b,scalpel::blood::smooth(level/.035f)));
+                    }
                 }
             }
         }
         juce::Graphics::ScopedSaveState measuredClip(g);
         g.reduceClipRegion(filledPath);
-        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.setImageResamplingQuality(xrayActive_?juce::Graphics::mediumResamplingQuality:juce::Graphics::highResamplingQuality);
         g.drawImage(mercuryMaterial_,r);
+    }else{
+        juce::ColourGradient graphite(juce::Colour(0xff28292c).withAlpha(.64f),
+            r.getX(),r.getY(),juce::Colour(0xff0a0b0c).withAlpha(.9f),
+            r.getX(),r.getBottom(),false);
+        g.setGradientFill(graphite);g.fillPath(filledPath);
     }
-    // If all bins are below the visible -60 dBFS floor, the entire heat
-    // layer must be invisible. Even a dark backing plate at silence would
-    // manufacture a visual signal and fail the live/silence recovery proof.
-    const bool heatHasSignal=std::any_of(bands_.begin(),bands_.end(),
-        [](float db){return prism::roots::visual::heatmapStrength(db)>0.f;});
-    if(heatOn&&heatHasSignal){
-        // Full-height transparent image: each pixel is gated by measured
-        // energy and by its own column's visible FFT contour.
-        juce::Graphics::ScopedSaveState heatLayer(g);
-        g.reduceClipRegion(filledPath);
-        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        g.setOpacity((xrayActive_||bloodActive_)?.92f:.85f); // Restore WP07 independent measured HEAT MAP visibility.
-        g.drawImage(spectralHeat_,r);
-        g.setOpacity(1.f);
-    }
-    // X-RAY is an independent measured structural overlay, not a material.
-    // Draw sparse FFT cross-sections only inside the true spectrum silhouette.
-    if(xrayActive_){
-        juce::Graphics::ScopedSaveState inspection(g);
-        g.reduceClipRegion(filledPath);
-        for(int i=0;i<N;i+=4){
-            const float hz=prism::analysis::LabBands::centreFrequency(i);
-            const float db=surgery::displayDb(bands_[(size_t)i],hz,slope,rangeDb);
-            const float y=project(db);
-            const float strength=juce::jlimit(0.f,1.f,(db+rangeDb)/rangeDb);
-            if(strength<=0)continue;
-            const float x=freqToX(hz);
-            g.setColour(juce::Colour(0xffb9d4df).withAlpha(.28f*strength));
-            g.drawLine(x,y,x,r.getBottom(),.7f);
-            g.setColour(juce::Colour(0xffdce8ed).withAlpha(.62f*strength));
-            g.drawLine(x-1.7f,y,x+1.7f,y,.9f);
+    // Measured rim is separate from material reflectance. Color follows the
+    // chosen optical treatment, not a white glow over the entire silhouette.
+    if(optical&&(heatOn||opticalMode_==1||opticalMode_==3)&&!xrayActive_){
+        for(int i=1;i<N;++i){
+            const float u=(i+.5f)/N;
+            const auto col=scalpel::optics::rim(u,prism::roots::visual::heatmapStrength(bands_[(size_t)i]),opticalMode_,heatOn,false);
+            g.setColour(juce::Colour::fromFloatRGBA(col.r,col.g,col.b,1.f));
+            const float f0=prism::analysis::LabBands::centreFrequency(i-1),f1=prism::analysis::LabBands::centreFrequency(i);
+            g.drawLine(freqToX(f0),project(surgery::displayDb(displayBands[(size_t)i-1],f0,slope,rangeDb)),
+                freqToX(f1),project(surgery::displayDb(displayBands[(size_t)i],f1,slope,rangeDb)),1.25f);
         }
+    }else{
+        g.setColour(juce::Colour(0xffbfc3c6));
+        g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     }
-    // Two restrained, stationary glow layers follow ONLY the measured path.
-    // Existing attack/release supplies persistence; no clock-driven shimmer,
-    // independent objects or fabricated motion is introduced during silence.
-    const float luminous=surgery::spectrum::brightness(*std::max_element(bands_.begin(),bands_.end()));
-    if(luminous>0){
-        // The optical emission is generated from the exact measured contour,
-        // not a second decorative waveform. Floor bins therefore emit zero.
-        juce::ColourGradient emission(juce::Colour(0xff9cafc2).withAlpha(.24f*luminous),
-            r.getCentreX(),r.getY(),juce::Colour(0xff222c38).withAlpha(.035f*luminous),
-            r.getCentreX(),r.getBottom(),false);
-        g.setGradientFill(emission);g.fillPath(filledPath);
-        g.setColour(juce::Colour(0xff9cafc2).withAlpha(.18f*luminous));
-        g.strokePath(spectrumPath,juce::PathStrokeType(5.2f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
-        g.setColour(juce::Colour(0xffe6edf4).withAlpha(.34f*luminous));
-        g.strokePath(spectrumPath,juce::PathStrokeType(2.1f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
-    }
-    // A single fine readout follows the spectrum edge, never a 2D waterfall.
-    g.setColour(juce::Colour(xrayActive_?0xffe6edf4:0xffe6edf4));
-    g.strokePath(spectrumPath,juce::PathStrokeType(weatherStyle_==7?1.7f:1.3f,
-        juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
-    // A restrained peak-hold readout; the audio measurements are unchanged.
-    g.setColour(juce::Colour(0xffd0d7e0).withAlpha(0.24f));
-    g.strokePath(peakPath,juce::PathStrokeType(0.8f));
+    g.setColour(juce::Colour(0xffd0d7e0).withAlpha(.24f));
+    g.strokePath(peakPath,juce::PathStrokeType(.8f));
     // Intentionally no outlined "heat bubbles": they obscured the true
     // contour and made HEAT MAP resemble a trail of rigid copper coins.
     g.restoreState();
