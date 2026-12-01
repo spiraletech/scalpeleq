@@ -416,6 +416,36 @@ int main(){
                     surface(.5f,.45f,.7f,0,false,true,active,nullptr,&liquid))<.02f)return 71;
         std::cout<<"SYNESTHESIA: "<<changed<<"/"<<visible<<" changed front pixels at identical geometry; planar and wrapped material identities PASS\n";
     }
+    // Shared interpreted lighting: verify a feature response at fixed
+    // measured strength, preserved thermal hue, no fabricated black energy,
+    // and bit-identical planar nonthermal material output.
+    {
+        using namespace scalpel::optics;
+        surgery::weather::Meaning a{},b{};
+        a.musicEnergy={.10f,.10f,.10f,.10f};
+        b.musicEnergy={.90f,.90f,.90f,.90f};b.crest=.8f;b.flux=.7f;
+        MaterialContext quiet,loud;
+        quiet.prepare(4,a);loud.prepare(4,b);
+        const auto distance=[](RGB x,RGB y){return std::max({std::abs(x.r-y.r),std::abs(x.g-y.g),std::abs(x.b-y.b)});};
+        for(int i=0;i<=96;++i){
+            const float u=i/96.f;
+            const float l0=quiet.lightAt(u),l1=loud.lightAt(u);
+            if(!bounded(std::array{l0,l1},.82f,1.f)||l1-l0<.10f)return 72;
+            for(float d:{0.f,.5f,1.f})for(float e:{.1f,.5f,.9f}){
+                const auto c=heatPigment(rgb(0x909090),e,d);
+                for(bool xray:{false,true}){
+                    const auto q=interpretedLight(c,d,l0,xray,true);
+                    const auto p=interpretedLight(c,d,l1,xray,true);
+                    if(distance(p,q)<.005f||!bounded(std::array{p.r,p.g,p.b},0,1))return 73;
+                    if(std::abs(p.r*c.g-p.g*c.r)>1.e-6f||std::abs(p.r*c.b-p.b*c.r)>1.e-6f)return 74;
+                    if(distance(interpretedLight(RGB{},d,l1,xray,true),RGB{})!=0)return 75;
+                }
+                if(distance(interpretedLight(c,d,l0,false,false),c)!=0)return 76;
+                if(distance(interpretedLight(c,d,l0,true,false),interpretedLight(c,d,l1,true,false))<.005f)return 77;
+            }
+        }
+        std::cout<<"SYNESTHESIA: shared thermal and X-RAY illumination, fixed hue, no added black energy PASS\n";
+    }
     // SILK60 diagnostic: serial CPU optical kernels representing 1–3
     // editor instances. This is NOT end-to-end host or paint FPS. Includes
     // geometry, depth raster, rear refraction, volume and floor shading;

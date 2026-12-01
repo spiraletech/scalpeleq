@@ -495,6 +495,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                     // mesh boundary. Every active spectral column stays attached.
                     const auto basePigment=scalpel::optics::primaryPigment(u,material,&materialContext);
                     const auto history=temporalAnatomy_.sample(u);
+                    const float illumination=materialContext.lightAt(u);
                     for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
@@ -510,7 +511,10 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                             const auto pigment=scalpel::optics::heatPigment({current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()},strength,depth);
                             current=juce::Colour::fromFloatRGBA(pigment.r,pigment.g,pigment.b,current.getFloatAlpha());
                         }
-                        pixels.setPixelColour(x,y,current);
+                        const auto lit=scalpel::optics::interpretedLight(
+                            {current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()},
+                            depth,illumination,true,heatOn);
+                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
                     }
                 }
             }else{
@@ -519,6 +523,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                     const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
                     const float measured=sampleContour(bands_,u);
                     const float energy=prism::roots::visual::heatmapStrength(measured);
+                    const float illumination=materialContext.lightAt(u);
                     const float top=1.f-level;
                     if(level<=0.f)continue;
                     for(int y=0;y<pixels.height;++y){
@@ -526,7 +531,8 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                         if(v<top)continue;
                         const float depth=(v-top)/level;
                         const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
-                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(rgb.r,rgb.g,rgb.b,scalpel::blood::smooth(level/.035f)));
+                        const auto lit=scalpel::optics::interpretedLight(rgb,depth,illumination,false,heatOn);
+                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }
             }
@@ -552,7 +558,8 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
             const auto col=scalpel::optics::rim(u,prism::roots::visual::heatmapStrength(bands_[(size_t)i]),material,heatOn,false,&materialContext);
-            g.setColour(juce::Colour::fromFloatRGBA(col.r,col.g,col.b,1.f));
+            const auto lit=scalpel::optics::interpretedLight(col,0.f,materialContext.lightAt(u),false,heatOn);
+            g.setColour(juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,1.f));
             const float f0=prism::analysis::LabBands::centreFrequency(i-1),f1=prism::analysis::LabBands::centreFrequency(i);
             g.drawLine(freqToX(f0),project(surgery::displayDb(displayBands[(size_t)i-1],f0,slope,rangeDb)),
                 freqToX(f1),project(surgery::displayDb(displayBands[(size_t)i],f1,slope,rangeDb)),1.25f);

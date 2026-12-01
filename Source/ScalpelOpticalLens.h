@@ -50,13 +50,20 @@ struct MaterialContext {
     static constexpr int samples=97;
     bool phantom=false,adaptiveFusion=false;
     std::array<RGB,samples> pigment{};
+    std::array<float,samples> illumination{};
     static constexpr float thermalMix=.13f;
     void prepare(int selected,const surgery::weather::Meaning& meaning) noexcept {
         phantom=selected==0;adaptiveFusion=selected==1;
-        if(!adaptiveFusion)return;
         for(int i=0;i<samples;++i){
             const float u=float(i)/(samples-1);
-            const float local=surgery::synesthesia::localEnergy(meaning,u);
+            const float local=unit(surgery::synesthesia::localEnergy(meaning,u));
+            // Shared acoustic interpretation for thermal and volumetric
+            // lighting, independent of the primary pigment. A scalar
+            // attenuation cannot replace the calibrated thermal hue or
+            // push RGB channels into saturation. No geometry modulation.
+            const float accent=unit(.65f*local+.20f*unit(meaning.crest)+.15f*unit(meaning.flux));
+            illumination[(size_t)i]=.82f+.18f*accent;
+            if(!adaptiveFusion)continue;
             // Narrow the old frequency address into a coherent song palette.
             // Local energy and spectral balance choose pigment; no full
             // seven-color sweep and no invented pitch/chord classification.
@@ -66,6 +73,10 @@ struct MaterialContext {
             auto colour=mix(rgb(0x77777d),RGB{perceived.r,perceived.g,perceived.b},.70f);
             pigment[(size_t)i]=mix(colour,thermal(local),thermalMix);
         }
+    }
+    float lightAt(float u)const noexcept{
+        const float p=unit(u)*(samples-1);const int i=(int)p;
+        return std::lerp(illumination[(size_t)i],illumination[(size_t)std::min(i+1,samples-1)],p-i);
     }
     RGB fusionAt(float u)const noexcept{
         const float p=unit(u)*(samples-1);const int i=(int)p;
@@ -95,6 +106,15 @@ inline float liquidRadialScale(float displacement) noexcept {
     return 1.f+.18f*std::tanh(1.75f*displacement);
 }
 inline RGB scale(RGB c,float n) noexcept {return {unit(c.r*n),unit(c.g*n),unit(c.b*n)};}
+// Apply measured-feature illumination once to a finished pigment, after
+// depth/refraction and thermal hue mapping. Preserve alpha and silhouette.
+// Restrict the effect to HEAT MAP or X-RAY; planar nonthermal materials
+// retain their own identity and LIQUID retains its mechanical field.
+inline RGB interpretedLight(RGB c,float depth,float light,bool xray,bool heat) noexcept{
+    if(!xray&&!heat)return c;
+    const float influence=xray?.35f+.65f*unit(depth):.75f;
+    return scale(c,std::lerp(1.f,std::clamp(light,.82f,1.f),influence));
+}
 inline float interpolate(const auto& frame,float u) noexcept {
     const float p=std::clamp(u*(float)frame.size()-.5f,0.f,(float)frame.size()-1);
     const int i=(int)p;return std::lerp(frame[(size_t)i],frame[(size_t)std::min(i+1,(int)frame.size()-1)],p-i);
