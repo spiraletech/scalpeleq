@@ -1,5 +1,5 @@
 #pragma once
-// Captain correction: X-RAY admits exactly one optical companion.
+// Captain correction: lower optical modes are exclusive in both X-RAY states.
 // Preserve existing host IDs and enum values. Resolve conflicting legacy
 // states without writing automation on the timer or the audio thread.
 namespace scalpel::optics {
@@ -10,10 +10,13 @@ struct Companion {
 };
 constexpr Companion resolveCompanion(bool xray,bool heat,bool liquid,int material) noexcept {
     material=material<0?0:material>3?3:material;
-    if(!xray)return {heat,liquid,material,material};
-    if(heat)return {true,false,0,4};
-    if(liquid)return {false,true,0,2};
-    if(material==2)return {true,false,0,4}; // historical hidden HEATMAP preset
-    return {false,false,material,material};
+    if(xray&&heat)return {true,false,0,4};
+    if(liquid)return {heat&&!xray,true,0,2};
+    if(material==2){
+        // Legacy hidden HEATMAP ordinal: retain thermal appearance. Outside
+        // X-RAY use PHANTOM as the one lower material, not a hidden button.
+        return {true,false,0,xray?4:0};
+    }
+    return {heat,false,material,material};
 }
 }

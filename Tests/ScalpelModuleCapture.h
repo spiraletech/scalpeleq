@@ -185,9 +185,9 @@ inline bool captureScalpelModule(const juce::String& modulePath){
     };
     struct OpticalCase {const char* name;int mode;bool liquid,heat,xray;};
     const OpticalCase opticalCases[]{
-        {"PHANTOM",0,true,false,false},{"FUSION",1,true,false,false},
-        {"HEATMAP",0,true,true,false},{"MATRIX",3,true,false,false},
-        {"LIQUID-OFF",0,false,false,false},{"XRAY",0,false,false,true},
+        {"PHANTOM",0,false,false,false},{"FUSION",1,false,false,false},
+        {"HEATMAP",0,false,true,false},{"MATRIX",3,false,false,false},
+        {"LIQUID",0,true,false,false},{"XRAY",0,false,false,true},
         {"XRAY-LIQUID",0,true,false,true},{"XRAY-HEAT",0,false,true,true},
         {"XRAY-MATRIX",3,false,false,true},{"XRAY-FUSION",1,false,false,true}
     };

@@ -98,12 +98,17 @@ inline bool verifyWeatherUI(){
         if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-xray-lab109-companion-"+juce::String(companion)+".png"))return false;
     }
     set(*p,"scalpel_xray",0);
-    set(*p,"black_blood_enabled",1);
+    // Raw legacy ordinals remain recall-compatible. Capture distinct lower
+    // materials without activating LIQUID on top of each one.
     for(int i=0;i<4;++i){
+        set(*p,"black_blood_enabled",0);
         set(*p,"black_blood_optics",(float)i);feed(5,24);
         if(graph->opticalMode()!=i)return fail("BLACK BLOOD optical selection");
         if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-black-blood-"+juce::String(scalpel::blood::names[i])+".png"))return false;
     }
+    // Explicit conflicting legacy state is retained for the recall proof;
+    // effective rendering must resolve it to LIQUID, never two materials.
+    set(*p,"black_blood_enabled",1);feed(5,24);
     graph->setFrozen(true);
     const auto heldMeasurement=graph->weatherMeasured();const auto heldMeaning=graph->weatherMeaning();
     const auto heldField=graph->weatherField();const auto heldSpectrum=graph->spectralMetrics();

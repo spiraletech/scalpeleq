@@ -1479,7 +1479,7 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
         addAndMakeVisible(b);
     }
     vitalButton_.setComponentID("black-blood-vital");
-    vitalButton_.setTooltip("LIQUID: reactive BLACK BLOOD material. Replaces other optical companions in X-RAY.");
+    vitalButton_.setTooltip("LIQUID: exclusive reactive BLACK BLOOD material. Click again to return to the previous material.");
     vitalButton_.setClickingTogglesState(true);
     addAndMakeVisible(vitalButton_);
     vitalButton_.onClick=[this]{chooseOpticalCompanion(2,vitalButton_.getToggleState());};
@@ -1790,21 +1790,20 @@ void RootsEditor::chooseOpticalCompanion(int slot,bool on){
     if(slot==4){
         // An explicit click wins. Keep the remembered material for fallback.
         if(xray&&on)setOpticalHostValue("black_blood_enabled",0.f);
-        if(xray&&!on&&juce::roundToInt(pval(processor_.apvts,"black_blood_optics"))==2)
+        if(!on&&juce::roundToInt(pval(processor_.apvts,"black_blood_optics"))==2)
             setOpticalHostValue("black_blood_optics",0.f);
         setOpticalHostValue("aura_color",on?1.f:0.f);
     }else if(slot==2){
-        if(xray&&on){
-            setOpticalHostValue("aura_color",0.f);
+        if(on){
+            if(xray)setOpticalHostValue("aura_color",0.f);
             if(juce::roundToInt(pval(processor_.apvts,"black_blood_optics"))==2)
                 setOpticalHostValue("black_blood_optics",0.f);
         }
         setOpticalHostValue("black_blood_enabled",on?1.f:0.f);
     }else{
-        if(xray){
-            setOpticalHostValue("aura_color",0.f);
-            setOpticalHostValue("black_blood_enabled",0.f);
-        }
+        if(xray)setOpticalHostValue("aura_color",0.f);
+        // A lower material click always replaces LIQUID, even outside X-RAY.
+        setOpticalHostValue("black_blood_enabled",0.f);
         setOpticalHostValue("black_blood_optics",(float)slot);
     }
     timerCallback();

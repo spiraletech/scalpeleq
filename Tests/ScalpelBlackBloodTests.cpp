@@ -365,7 +365,13 @@ int main(){
     // frame carries two companions, including legacy hidden HEATMAP.
     for(bool xray:{false,true})for(bool heat:{false,true})for(bool liquid:{false,true})for(int mode=0;mode<4;++mode){
         const auto r=scalpel::optics::resolveCompanion(xray,heat,liquid,mode);
-        if(!xray){if(r.heat!=heat||r.liquid!=liquid||r.material!=mode)return 34;continue;}
+        if(!xray){
+            const int selected=liquid?2:mode==2?0:mode;
+            const int effectiveMaterial=liquid||mode==2?0:mode;
+            if(r.heat!=(heat||(!liquid&&mode==2))||r.liquid!=liquid||
+               r.material!=effectiveMaterial||r.selected!=selected)return 34;
+            continue;
+        }
         if(r.heat&&r.liquid)return 35;
         if((r.heat||r.liquid)&&r.material!=0)return 36;
         if(r.selected!=(heat?4:liquid?2:mode==2?4:mode))return 37;
