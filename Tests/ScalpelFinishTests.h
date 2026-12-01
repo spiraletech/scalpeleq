@@ -66,13 +66,25 @@ inline bool verifyScalpelFinish(){
     if(!graph||!choose("BAND MODE"))return fail(__LINE__);
     const auto checkSpacing=[&]{
         const auto layout=p->magneticBandModel();
-        for(int i=0;i<14;++i)for(int j=i+1;j<14;++j)
-            if(layout.bands[(size_t)(i/2)].present&&layout.bands[(size_t)(j/2)].present
-                &&graph->magnetDisplayPoint(i).getDistanceFrom(graph->magnetDisplayPoint(j))<19.9f)return false;
+        using scalpel::bands::Anchor;
+        for(int i=0;i<14;++i)for(int j=i+1;j<14;++j){
+            if(!layout.bands[(size_t)(i/2)].present||!layout.bands[(size_t)(j/2)].present)continue;
+            const auto neighbor=layout.touchingNeighbor(i/2,i%2?Anchor::right:Anchor::left);
+            const bool shared=neighbor.band>=0&&neighbor.band*2+(neighbor.anchor==Anchor::right)==j;
+            const float distance=graph->magnetDisplayPoint(i).getDistanceFrom(graph->magnetDisplayPoint(j));
+            if(shared?distance>.01f:distance<19.9f)return false;
+        }
         return true;
     };
     const auto original=p->magneticBandModel();
     if(!checkSpacing())return fail(__LINE__);
+    int distinct=0;
+    for(int i=0;i<14;++i){
+        bool seen=false;
+        for(int j=0;j<i;++j)seen|=graph->magnetDisplayPoint(i).getDistanceFrom(graph->magnetDisplayPoint(j))<.01f;
+        if(!seen)++distinct;
+    }
+    if(distinct!=8)return fail(__LINE__);
     for(int band=0;band<6;++band)
         if(original.link(band,scalpel::bands::Anchor::right).band!=band+1
             ||original.link(band+1,scalpel::bands::Anchor::left).band!=band)return fail(__LINE__);
@@ -121,7 +133,7 @@ inline bool verifyScalpelFinish(){
     }
     if(std::abs(at(40.f,54.f,.7f)-at(40.f,54.f,.8f))>1.e-4f
         ||planarMatrixGrid(.5f,-.1f,.5f,720,144)!=0.f)return fail(__LINE__);
-    std::cout<<"WP09D.55B: optical placement, 14 magnet hit targets, routing, retained PHASE and fixed MATRIX cells passed\n";
+    std::cout<<"WP09D.55B: optical placement, 8 fused factory magnet positions / 14 logical anchors, routing, retained PHASE and fixed MATRIX cells passed\n";
 
     for(const auto* page:{"BAND MODE","CARVE"}){
         if(!choose(page)||!choose("ON"))return fail(__LINE__);

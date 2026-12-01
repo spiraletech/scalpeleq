@@ -88,37 +88,40 @@ float BandsGraph::param(int i,const char* suffix)const {
 juce::Point<float> BandsGraph::boundaryPoint(int node,const scalpel::bands::Model& model) const {
     const auto graph=area();
     using scalpel::bands::Anchor;
-    const int bandOrdinal=node/2;
-    const auto anchor=node%2==0?Anchor::left:Anchor::right;
-    const float x=freqToX((float)model.frequency(bandOrdinal,anchor));
-    // Pack display handles on the protected common rail without modifying
-    // frequency, routing or saved link state. Equal-frequency right/left
-    // handles remain independently targetable.
-    constexpr float radius=10.f, spacing=22.f;
+    // Approved Scalpel 2.0: a touching same-domain seam is ONE composite
+    // magnet, with both logical anchors sharing the same native hit target.
+    // Only unrelated close handles are packed to avoid overlap.
+    constexpr float radius=10.f,spacing=20.f;
     const float lo=graph.getX()+radius,hi=graph.getRight()-radius;
-    std::array<int,prism::bands::v2::kNodes> order{};
-    std::array<float,prism::bands::v2::kNodes> positions{};
-    int count=0;
-    for(int i=0;i<prism::bands::v2::kNodes;++i){
+    std::array<int,14> representative{},order{};
+    std::array<float,14> positions{};
+    int used=0;
+    for(int i=0;i<14;++i){
+        representative[(size_t)i]=i;
         if(!model.bands[(size_t)(i/2)].present)continue;
-        order[(size_t)count++]=i;
-        positions[(size_t)i]=freqToX((float)model.frequency(i/2,i%2?Anchor::right:Anchor::left));
+        const auto anchor=i%2?Anchor::right:Anchor::left;
+        const auto neighbor=model.touchingNeighbor(i/2,anchor);
+        const int partner=neighbor.band<0?i:neighbor.band*2+(neighbor.anchor==Anchor::right);
+        const int key=std::min(i,partner);
+        representative[(size_t)i]=key;
+        if(key!=i)continue;
+        order[(size_t)used++]=i;
+        positions[(size_t)i]=freqToX((float)model.frequency(i/2,anchor));
     }
-    std::sort(order.begin(),order.begin()+count,[&](int a,int b){
-        if(positions[(size_t)a]!=positions[(size_t)b])return positions[(size_t)a]<positions[(size_t)b];
-        if(a%2!=b%2)return a%2>b%2;
-        return a<b;
+    std::sort(order.begin(),order.begin()+used,[&](int a,int b){
+        return positions[(size_t)a]==positions[(size_t)b]?a<b:positions[(size_t)a]<positions[(size_t)b];
     });
-    if(count==0||!model.bands[(size_t)bandOrdinal].present)
-        return {juce::jlimit(lo,hi,x),graph.getCentreY()};
-    const float step=count>1?juce::jmin(spacing,(hi-lo)/(float)(count-1)):spacing;
-    for(int i=0;i<count;++i){
+    const float step=used>1?juce::jmin(spacing,(hi-lo)/(float)(used-1)):spacing;
+    for(int i=0;i<used;++i){
         const auto k=(size_t)order[(size_t)i];
         const float lower=i==0?lo:positions[(size_t)order[(size_t)(i-1)]]+step;
-        const float upper=hi-step*(float)(count-1-i);
+        const float upper=hi-step*(float)(used-1-i);
         positions[k]=juce::jlimit(juce::jmin(lower,upper),upper,positions[k]);
     }
-    return {positions[(size_t)node],graph.getCentreY()};
+    const auto anchor=node%2?Anchor::right:Anchor::left;
+    const float x=model.bands[(size_t)(node/2)].present?positions[(size_t)representative[(size_t)node]]:
+        juce::jlimit(lo,hi,freqToX((float)model.frequency(node/2,anchor)));
+    return {x,graph.getCentreY()};
 }
 int BandsGraph::hitNode(juce::Point<float> p,bool cycleCoincidentBand)const{
     float nearest=18.0f;
@@ -832,13 +835,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         if(!bandModel.bands[(size_t)bandOrdinal].present)continue;
         const auto anchor=i%2?scalpel::bands::Anchor::right:
                                 scalpel::bands::Anchor::left;
-        const auto persistentLink=bandModel.link(bandOrdinal,anchor);
-        // Native factory seams are persistent links. Touch-only legacy seams
-        // remain distinguishable until the user latches them.
         const auto linked=bandModel.touchingNeighbor(bandOrdinal,anchor);
         const int linkedNode=linked.band<0?-1:
             linked.band*2+(linked.anchor==scalpel::bands::Anchor::right);
-        const bool focused=bandOrdinal==selectedBandTerritory;
+        if(linkedNode>=0&&i>linkedNode)continue; // one fused shared magnet
+        const bool focused=bandOrdinal==selectedBandTerritory||linked.band==selectedBandTerritory;
         if(focused!=(pass==1))continue;
         const float hz=(float)bandModel.frequency(bandOrdinal,anchor);
         const float guideX=freqToX(hz);
@@ -856,30 +857,32 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         g.drawVerticalLine(juce::roundToInt(guideX),r.getY(),r.getBottom());
         g.setColour(col.withAlpha(enabled?(focused?0.24f:0.045f):0.025f));
         g.fillEllipse(x-10,y-10,20,20);
+        if(std::abs(x-guideX)>10.5f){g.setColour(col.withAlpha(.55f));g.drawLine(guideX,y,x,y,1.f);}
         const auto disabled=juce::Colour(polished?0xff49545b:0xff6d6056);
-        if(linkedNode>=0&&i<linkedNode){
-            const auto partner=boundaryPoint(linkedNode,bandModel);
-            const float left=juce::jmin(x,partner.x)+9.f;
-            const float right=juce::jmax(x,partner.x)-9.f;
-            if(right>left){
-                g.setColour(juce::Colours::white.withAlpha(persistentLink.band>=0?.8f:.48f));
-                g.drawLine(left,y,right,y,persistentLink.band>=0?2.8f:1.f);
+        if(linked.band>=0){
+            const bool partnerEnabled=pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(linked.band,"on"))>=.5f;
+            const auto own=enabled?col:disabled;
+            const auto partner=partnerEnabled?colour(linked.band):disabled;
+            const auto leftColour=anchor==scalpel::bands::Anchor::right?own:partner;
+            const auto rightColour=anchor==scalpel::bands::Anchor::right?partner:own;
+            const auto bounds=juce::Rectangle<float>(x-6.5f,y-6.5f,13.f,13.f);
+            {
+                juce::Graphics::ScopedSaveState half(g);
+                g.reduceClipRegion(juce::Rectangle<float>(x-7.f,y-7.f,7.f,14.f).toNearestInt());
+                g.setColour(leftColour);g.fillEllipse(bounds);
             }
+            {
+                juce::Graphics::ScopedSaveState half(g);
+                g.reduceClipRegion(juce::Rectangle<float>(x,y-7.f,7.f,14.f).toNearestInt());
+                g.setColour(rightColour);g.fillEllipse(bounds);
+            }
+        }else{
+            g.setColour(enabled?col:disabled);g.fillEllipse(x-6.5f,y-6.5f,13,13);
         }
-        // The true frequency guide stays fixed; a displaced handle gets
-        // a fine leader on the rail, not a fabricated EQ frequency.
-        if(std::abs(x-guideX)>1.f){
-            g.setColour(col.withAlpha(.55f));g.drawLine(guideX,y,x,y,1.f);
-        }
-        g.setColour(enabled?col:disabled);g.fillEllipse(x-6.5f,y-6.5f,13,13);
         if(enabled||i==selected_||solo||focused){
             g.setColour(linked.band>=0?juce::Colours::white:
                 (solo?juce::Colours::white:col.brighter(0.65f)));
             g.drawEllipse(x-9,y-9,18,18,i==selected_?2.0f:1.2f);
-        }
-        if(persistentLink.band>=0){
-            g.setColour(juce::Colours::white.withAlpha(focused?.88f:.58f));
-            g.fillEllipse(x-2.25f,y-2.25f,4.5f,4.5f);
         }
         // Precise BAND selection details live in the contextual control shelf,
         // not in floating text that masks live spectrum or CARVE contours.
