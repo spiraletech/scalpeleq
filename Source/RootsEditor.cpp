@@ -810,7 +810,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         const auto anchor=i%2?scalpel::bands::Anchor::right:
                                 scalpel::bands::Anchor::left;
         const auto persistentLink=bandModel.link(bandOrdinal,anchor);
-        const auto linked=persistentLink;
+        // Factory touching seams share a boundary mechanically, without
+        // making every factory band part of a persistent translation group.
+        const auto linked=bandModel.touchingNeighbor(bandOrdinal,anchor);
         const int linkedNode=linked.band<0?-1:
             linked.band*2+(linked.anchor==scalpel::bands::Anchor::right);
         const bool focused=bandOrdinal==selectedBandTerritory;
@@ -837,8 +839,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             const float left=juce::jmin(x,partner.x)+9.f;
             const float right=juce::jmax(x,partner.x)-9.f;
             if(right>left){
-                g.setColour(juce::Colours::white.withAlpha(.8f));
-                g.drawLine(left,y,right,y,2.f);
+                g.setColour(juce::Colours::white.withAlpha(persistentLink.band>=0?.8f:.48f));
+                g.drawLine(left,y,right,y,persistentLink.band>=0?2.f:1.f);
             }
         }
         // The true frequency guide stays fixed; a displaced handle gets
@@ -1087,19 +1089,12 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
     const double pointerHz=xToFreq(freqToX(dragStartHz_)+e.position.x-dragStartX_);
     const double next=snappedFrequency(pointerHz,e.mods.isCtrlDown(),bandOrdinal,anchor);
     const bool wasFree=model.touchingNeighbor(bandOrdinal,anchor).band<0;
-    if(model.moveSeam(bandOrdinal,anchor,next)&&!e.mods.isCtrlDown()
-       &&model.link(bandOrdinal,anchor).band<0&&(!wasFree||snapTargetHz_>0.0)){
-        bool connected=false;
-        for(int other=0;other<7&&!connected;++other){
-            if(other==bandOrdinal||!model.bands[(size_t)other].present
-               ||model.bands[(size_t)other].domain!=model.bands[(size_t)bandOrdinal].domain)
-                continue;
-            const auto otherAnchor=anchor==scalpel::bands::Anchor::left?
-                scalpel::bands::Anchor::right:scalpel::bands::Anchor::left;
-            if(model.frequency(other,otherAnchor)==next)
-                connected=model.connect(bandOrdinal,anchor,other,otherAnchor);
-        }
-        if(connected)snapTargetHz_=0.0;
+    if(model.moveSeam(bandOrdinal,anchor,next)&&wasFree&&!e.mods.isCtrlDown()
+       &&model.link(bandOrdinal,anchor).band<0){
+        // Resolve the actual committed seam, not the proposed pointer Hz.
+        const auto neighbor=model.touchingNeighbor(bandOrdinal,anchor);
+        if(neighbor.band>=0&&model.connect(bandOrdinal,anchor,neighbor.band,neighbor.anchor))
+            snapTargetHz_=0.0;
     }
     storeBandModel(model);
     repaint();
@@ -1875,8 +1870,9 @@ thresholdLabel_.setText("COMP THRESHOLD",
     const int masterMode=processor_.getMasterDomain();
     for(int i=0;i<3;++i)
         masterButtons_[(size_t)i].setToggleState(i==masterMode,juce::dontSendNotification);
-    processor_.setAnalyzerDomain(juce::roundToInt(pval(processor_.apvts,
-        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"domain"))));
+    // Follow the validated routing snapshot; rejected automation must not
+    // project a different analyzer domain than the accepted band layout.
+    processor_.setAnalyzerDomain(static_cast<int>(phaseBand.domain));
     processor_.copyPrismLabBars(bars,peaks);
     graph_.updateAnalyzer(bars,peaks);
     const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
