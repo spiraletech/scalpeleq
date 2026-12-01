@@ -2,6 +2,8 @@
 #include <JuceHeader.h>
 #include "ScalpelOmnisModel.h"
 #include "ScalpelAnalyzeGlyphs.h"
+#include "ScalpelAssets.h"
+#include <BinaryData.h>
 
 namespace scalpel::omnis {
 inline constexpr int defaultWidth=1344,defaultHeight=786,minWidth=896,minHeight=524,maxWidth=1792,maxHeight=1048;
@@ -114,6 +116,17 @@ inline void number(juce::Graphics& g,const juce::String& source,juce::Rectangle<
     juce::GlyphArrangement units;units.addLineOfText(font(10),unitText,anchor+5,r.getY()+controls::numericOffset);units.draw(g);
 }
 inline bool navigation(const juce::String& t){return t=="BAND MODE"||t=="CARVE"||t=="ANALYZE";}
+// Decode only the two existing embedded masters. Software-backed images
+// avoid retaining native GPU resources across editor/host teardown.
+inline const juce::Image& analyzeCommandGlyph(bool heat){
+    static const auto flame=scalpel::loadSoftwareAsset(
+        BinaryData::f1087_heat_map_flame_command_png,
+        BinaryData::f1087_heat_map_flame_command_pngSize);
+    static const auto snow=scalpel::loadSoftwareAsset(
+        BinaryData::f1087_freeze_snowflake_command_png,
+        BinaryData::f1087_freeze_snowflake_command_pngSize);
+    return heat?flame:snow;
+}
 inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
     auto r=b.getLocalBounds().toFloat().reduced(.8f);const auto t=b.getButtonText();
     const bool analyze=t=="HEAT MAP"||t=="FREEZE"||t=="RESUME";
@@ -135,12 +148,18 @@ inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
         g.setColour(juce::Colours::white.withAlpha(active?.88f:.23f));g.strokePath(arc,juce::PathStrokeType(1.4f));g.drawLine(c.x,c.y-10,c.x,c.y-1,1.4f);return;
     }
     if(analyze){
-        // Registered native contours are retained until the exact LAB-043/044 source is supplied.
-        const bool heat=t=="HEAT MAP";auto p=heat?analyzeGlyphs::flame():analyzeGlyphs::snowflake();
+        // Restore the approved B-COMMAND masters in the active OMNIS path.
+        // Preserve LAB-129.2 geometry, labels, hit targets and toggle lighting.
+        const bool heat=t=="HEAT MAP";
         const juce::Rectangle<float> icon{17.f,r.getCentreY()-13.f,26.f,26.f};
-        p.applyTransform(p.getTransformToScaleToFit(icon,true));
         const float light=!enabled?.10f:active?(heat?.94f:.90f):(heat?.17f:.22f);
-        g.setColour(juce::Colours::white.withAlpha(light));g.fillPath(p);
+        const auto& glyph=analyzeCommandGlyph(heat);
+        {
+            juce::Graphics::ScopedSaveState saved(g);
+            g.setOpacity(light);
+            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+            g.drawImage(glyph,icon,juce::RectanglePlacement::centred);
+        }
         text(g,heat?"HEAT MAP":"FREEZE",{51.f,r.getY(),r.getWidth()-57.f,r.getHeight()},12,light,true);
     }else text(g,t.startsWith("PHASE")?"PHASE":t,r,nav?20.f:master?10.5f:function?13.f:12.f,alpha,power||nav||master,nav?2.33f:0.f);
     if(b.hasKeyboardFocus(false)){g.setColour(juce::Colours::white.withAlpha(.45f));g.drawRoundedRectangle(r.reduced(2),6,.8f);}

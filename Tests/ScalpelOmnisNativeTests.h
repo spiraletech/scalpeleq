@@ -15,6 +15,18 @@ inline bool verifyScalpelOmnisNative(){
     log<<"Platform="<<juce::SystemStats::getOperatingSystemName()<<"\nFont="<<scalpel::omnis::face()<<"\nHeaderFont="<<scalpel::omnis::face(true)<<"\nEditorInitAndFirstPumpMs="<<juce::Time::getMillisecondCounterHiRes()-now<<'\n';
     auto button=[&](const juce::String& label)->juce::Button*{for(auto* c:e->getChildren())if(auto* b=dynamic_cast<juce::Button*>(c);b&&b->getButtonText()==label)return b;return nullptr;};
     auto click=[&](const juce::String& label){auto* b=button(label);if(!b||!b->onClick)return false;if(b->getClickingTogglesState())b->setToggleState(!b->getToggleState(),juce::dontSendNotification);b->onClick();return true;};
+    // Exact B-COMMAND embedded assets must be valid software-backed images.
+    for(bool heat:{true,false}){
+        const auto& glyph=scalpel::omnis::analyzeCommandGlyph(heat);
+        if(!glyph.isValid()||glyph.getWidth()!=256||glyph.getHeight()!=256)return false;
+        int minX=256,minY=256,maxX=-1,maxY=-1;
+        for(int y=0;y<256;++y)for(int x=0;x<256;++x)
+            if(glyph.getPixelAt(x,y).getAlpha()>128){
+                minX=std::min(minX,x);minY=std::min(minY,y);
+                maxX=std::max(maxX,x);maxY=std::max(maxY,y);
+            }
+        if(maxX<minX||maxY<minY||maxX-minX<100||maxY-minY<100)return false;
+    }
     if(!button("GRAPH POWER"))return false;
     const auto powerCentre=button("GRAPH POWER")->localPointToGlobal(button("GRAPH POWER")->getLocalBounds().getCentre());
     if(e->getComponentAt(e->getLocalPoint(nullptr,powerCentre))!=button("GRAPH POWER"))return false;
