@@ -116,7 +116,7 @@ inline void number(juce::Graphics& g,const juce::String& source,juce::Rectangle<
     juce::GlyphArrangement units;units.addLineOfText(font(10),unitText,anchor+5,r.getY()+controls::numericOffset);units.draw(g);
 }
 inline bool navigation(const juce::String& t){return t=="BAND MODE"||t=="CARVE"||t=="ANALYZE";}
-// Render approved INFERNO and retain the original FREEZE master. Software-backed images
+// Render approved INFERNO and CRYSTAL glyphs. Software-backed images
 // avoid retaining native GPU resources across editor/host teardown.
 inline const juce::Image& analyzeCommandGlyph(bool heat){
     // IGNIS 04 — INFERNO, Captain approved. Exact selected SVG path,
@@ -138,9 +138,28 @@ inline const juce::Image& analyzeCommandGlyph(bool heat){
         g.strokePath(p,juce::PathStrokeType(3.3f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
         return image;
     }();
-    static const auto snow=scalpel::loadSoftwareAsset(
-        BinaryData::f1087_freeze_snowflake_command_png,
-        BinaryData::f1087_freeze_snowflake_command_pngSize);
+    // CRYOS 03 — CRYSTAL: exact approved sixfold diamond branches
+    // and hexagonal core, 3-unit stroke with rounded joins/caps.
+    static const auto snow=[]{
+        juce::Path arm;
+        arm.startNewSubPath(0,-8);
+        arm.lineTo(-5,-17);arm.lineTo(0,-24);arm.lineTo(5,-17);
+        arm.closeSubPath();
+        juce::Path p;
+        for(int i=0;i<6;++i)
+            p.addPath(arm,juce::AffineTransform::rotation(i*juce::MathConstants<float>::pi/3.f));
+        p.startNewSubPath(0,-8);
+        p.lineTo(7,-4);p.lineTo(7,4);p.lineTo(0,8);
+        p.lineTo(-7,4);p.lineTo(-7,-4);p.closeSubPath();
+        juce::Image image(juce::Image::ARGB,256,256,true,juce::SoftwareImageType{});
+        juce::Graphics g(image);
+        // Fit the approved 25.5-unit outer stroke radius inside the
+        // existing icon canvas; leave all OMNIS hit geometry untouched.
+        g.addTransform(juce::AffineTransform::scale(256.f/52.f).translated(128.f,128.f));
+        g.setColour(juce::Colour(0xfff5f5f5));
+        g.strokePath(p,juce::PathStrokeType(3.f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+        return image;
+    }();
     return heat?flame:snow;
 }
 inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
@@ -164,7 +183,7 @@ inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
         g.setColour(juce::Colours::white.withAlpha(active?.88f:.23f));g.strokePath(arc,juce::PathStrokeType(1.4f));g.drawLine(c.x,c.y-10,c.x,c.y-1,1.4f);return;
     }
     if(analyze){
-        // Approved INFERNO flame and protected B-COMMAND snowflake.
+        // Approved IGNIS 04 INFERNO and CRYOS 03 CRYSTAL.
         // Preserve LAB-129.2 geometry, labels, hit targets and toggle lighting.
         const bool heat=t=="HEAT MAP";
         const juce::Rectangle<float> icon{17.f,r.getCentreY()-13.f,26.f,26.f};
