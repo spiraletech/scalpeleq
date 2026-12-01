@@ -116,12 +116,28 @@ inline void number(juce::Graphics& g,const juce::String& source,juce::Rectangle<
     juce::GlyphArrangement units;units.addLineOfText(font(10),unitText,anchor+5,r.getY()+controls::numericOffset);units.draw(g);
 }
 inline bool navigation(const juce::String& t){return t=="BAND MODE"||t=="CARVE"||t=="ANALYZE";}
-// Decode only the two existing embedded masters. Software-backed images
+// Render approved INFERNO and retain the original FREEZE master. Software-backed images
 // avoid retaining native GPU resources across editor/host teardown.
 inline const juce::Image& analyzeCommandGlyph(bool heat){
-    static const auto flame=scalpel::loadSoftwareAsset(
-        BinaryData::f1087_heat_map_flame_command_png,
-        BinaryData::f1087_heat_map_flame_command_pngSize);
+    // IGNIS 04 — INFERNO, Captain approved. Exact selected SVG path,
+    // 50-unit coordinate system and 3.3-unit round stroke; no shape fitting.
+    static const auto flame=[]{
+        juce::Path p;
+        p.startNewSubPath(25,3);
+        p.cubicTo(39,16,22,24,31,28);
+        p.lineTo(37,21);
+        p.cubicTo(49,42,31,52,16,45);
+        p.cubicTo(1,37,11,24,16,17);
+        p.cubicTo(13,28,20,31,20,31);
+        p.cubicTo(13,16,27,12,25,3);
+        p.closeSubPath();
+        juce::Image image(juce::Image::ARGB,256,256,true,juce::SoftwareImageType{});
+        juce::Graphics g(image);
+        g.addTransform(juce::AffineTransform::scale(256.f/50.f));
+        g.setColour(juce::Colour(0xfff5f5f5));
+        g.strokePath(p,juce::PathStrokeType(3.3f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+        return image;
+    }();
     static const auto snow=scalpel::loadSoftwareAsset(
         BinaryData::f1087_freeze_snowflake_command_png,
         BinaryData::f1087_freeze_snowflake_command_pngSize);
@@ -148,7 +164,7 @@ inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
         g.setColour(juce::Colours::white.withAlpha(active?.88f:.23f));g.strokePath(arc,juce::PathStrokeType(1.4f));g.drawLine(c.x,c.y-10,c.x,c.y-1,1.4f);return;
     }
     if(analyze){
-        // Restore the approved B-COMMAND masters in the active OMNIS path.
+        // Approved INFERNO flame and protected B-COMMAND snowflake.
         // Preserve LAB-129.2 geometry, labels, hit targets and toggle lighting.
         const bool heat=t=="HEAT MAP";
         const juce::Rectangle<float> icon{17.f,r.getCentreY()-13.f,26.f,26.f};
