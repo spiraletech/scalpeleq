@@ -242,15 +242,15 @@ int main(){
     // frequencies. Measure the settled L/R correlation; a domain restriction
     // must leave the PHASE toggle inert rather than crossing M/S boundaries.
     {
-        constexpr int frames=48000;
-        for(double hz:{620.,1000.,1700.}){
+        for(double rate:{44100.,48000.,96000.,192000.})for(double hz:{620.,1000.,1700.}){
+            const int frames=(int)rate;
             auto run=[&](bool phase,Domain domain){
-                Engine engine(sr);
+                Engine engine(rate);
                 auto c=engine.get(8);c.phase=phase;c.domain=domain;engine.config(8,c);
                 engine.setBandSoloMask(1u<<4);
                 std::vector<float> l(frames),r(frames);
                 for(int i=0;i<frames;++i){
-                    const double p=2.*std::numbers::pi*hz*i/sr;
+                    const double p=2.*std::numbers::pi*hz*i/rate;
                     l[(size_t)i]=(float)(.2*std::cos(p));
                     r[(size_t)i]=(float)(.2*std::cos(p+1.2));
                 }
@@ -265,11 +265,41 @@ int main(){
                 dl2+=dl[i]*dl[i];dr2+=dr[i]*dr[i];dlr+=dl[i]*dr[i];
             }
             const double before=dlr/std::sqrt(dl2*dr2),after=lr/std::sqrt(ll*rr);
-            std::cout<<"PHASE "<<hz<<" Hz: "<<before<<" -> "<<after<<"\n";
+            std::cout<<"PHASE "<<rate<<" sample rate, "<<hz<<" Hz: "<<before<<" -> "<<after<<"\n";
             if(!std::isfinite(after)||after<.95||after<before+.2||ll/dl2<.6||ll/dl2>1.5||rr/dr2<.6||rr/dr2>1.5)return 9;
             for(auto domain:{Domain::mid,Domain::side})
                 if(run(false,domain)!=run(true,domain))return 9;
         }
+    }
+    // Independent band domains: the factory starts in stereo; changing
+    // one band's EQ domain must not affect the other component or the
+    // neighboring configs. Exercise ordinary output, not master monitoring.
+    for(double rate:{44100.,48000.,96000.,192000.})for(auto domain:{Domain::mid,Domain::side}){
+        Engine engine(rate);
+        for(int band=0;band<7;++band)if(engine.get(band*2).domain!=Domain::stereo)return 10;
+        auto c=engine.get(8);c.domain=domain;engine.config(8,c);
+        engine.setRootGain(4,9.);
+        const int frames=(int)rate;
+        std::vector<float> l(frames),r(frames);
+        for(int i=0;i<frames;++i){
+            const double a=2.*std::numbers::pi*1000.*i/rate;
+            l[i]=(float)(.08*std::sin(a)+.06*std::cos(a));
+            r[i]=(float)(.08*std::sin(a)-.06*std::cos(a));
+        }
+        const auto dl=l,dr=r;
+        engine.process(l.data(),r.data(),frames);
+        double residual=0,power=0,reference=0;
+        for(int i=frames/2;i<frames;++i){
+            const double m=.5*((double)l[i]+r[i]),s=.5*((double)l[i]-r[i]);
+            const double dm=.5*((double)dl[i]+dr[i]),ds=.5*((double)dl[i]-dr[i]);
+            residual=std::max(residual,std::abs(domain==Domain::mid?s-ds:m-dm));
+            const double selected=domain==Domain::mid?m:s,dry=domain==Domain::mid?dm:ds;
+            power+=selected*selected;reference+=dry*dry;
+        }
+        const double gain=10.*std::log10(power/reference);
+        std::cout<<"DOMAIN "<<rate<<" "<<(int)domain<<": gain "<<gain<<" dB, protected residual "<<residual<<"\n";
+        if(residual>1.e-7||!std::isfinite(gain)||gain<7.5||gain>10.)return 10;
+        for(int band=0;band<7;++band)if(band!=4&&engine.get(band*2).domain!=Domain::stereo)return 10;
     }
     std::cout<<"ROOTS v2 AUDIO PROOFS PASSED\n";
     return 0;
