@@ -1,5 +1,6 @@
 #include "../Source/ScalpelBlackBlood.h"
 #include "../Source/ScalpelOpticalLens.h"
+#include "../Source/ScalpelWrappedAnatomy.h"
 #include <iostream>
 #include <limits>
 using namespace scalpel::blood;
@@ -99,6 +100,43 @@ int main(){
         for(auto s:a.state())if(!bounded(std::array{s.fast,s.context,s.focus},0,1)||!std::isfinite(s.gain)||s.gain<.94f||s.gain>1.20f)return 24;
         a.clear();if(a.sample(.14f).context!=0||a.sample(.14f).gain!=1)return 25;
         std::cout<<"TEMPORAL: causal local attack, equilibrium, contextual release, deterministic replay, bounds, silence and clear PASS\n";
+    }
+    // Wrapped geometry is a separate, non-rendered candidate until native
+    // optical coverage and the full regression suite have passed.
+    {
+        using scalpel::optics::WrappedAnatomy;
+        WrappedAnatomy mesh;
+        std::array<float,256> frame{};frame.fill(-144.f);
+        mesh.build(frame,60.f,active,false);
+        for(const auto& n:mesh.nodes)if(n.y!=1.f||n.z!=0.f)return 27;
+        for(size_t i=0;i<frame.size();++i){
+            const float u=(i+.5f)/frame.size();
+            frame[i]=-55.f+39.f*std::exp(-std::pow((u-.14f)/.09f,2.f));
+        }
+        mesh.build(frame,60.f,active,false);
+        for(int i=0;i<=WrappedAnatomy::U;++i){
+            const float u=float(i)/WrappedAnatomy::U;
+            float ymin=1.f,zmin=1.e9f,zmax=-1.e9f;
+            for(int j=0;j<WrappedAnatomy::V;++j){
+                const auto& n=mesh.nodes[(size_t)WrappedAnatomy::index(i,j)];
+                if(!bounded(std::array{n.x,n.y},0,1)||!std::isfinite(n.z))return 28;
+                ymin=std::min(ymin,n.y);zmin=std::min(zmin,n.z);zmax=std::max(zmax,n.z);
+                if(WrappedAnatomy::oppositeIndex(WrappedAnatomy::oppositeIndex(j))!=j)return 29;
+            }
+            const float top=1.f-scalpel::blood::unit((scalpel::optics::interpolate(frame,u)+60.f)/60.f);
+            if(std::abs(ymin-top)>1.e-5f||zmax<=zmin)return 30;
+        }
+        for(int i=0;i<WrappedAnatomy::U;++i){
+            const auto& seam=mesh.faces[(size_t)i*WrappedAnatomy::V+WrappedAnatomy::V-1];
+            if(seam.d!=WrappedAnatomy::index(i,0)||seam.c!=WrappedAnatomy::index(i+1,0))return 31;
+        }
+        int front=0,rear=0;
+        for(const auto& f:mesh.faces){
+            if(!bounded(std::array{f.diffuse,f.specular,f.transmission,f.opposite},0,1))return 32;
+            if(f.normalZ>.1f)++front;if(f.normalZ<-.1f)++rear;
+        }
+        if(front==0||rear==0)return 33;
+        std::cout<<"WRAPPED ANATOMY: 3104 vertices, 3072 closed quads, measured contour, depth, normals and opposite-side indexing PASS\n";
     }
     std::cout<<"BLACK BLOOD: bounded local energy admission, silence, 720-step replay, four optical modes, peak mapping, render/state independence PASS\n";
 }
