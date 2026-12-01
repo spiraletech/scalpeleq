@@ -260,7 +260,7 @@ void RootsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
         visualPhase_=std::fmod(visualPhase_+(float)(std::clamp(elapsed,0.,.25)*
             meaning.level*(reduced?.035:1.)),64.f);
     if(!visible){
-        if((xrayActive_||bloodActive_||companion.selected==1)&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))repaint();
+        if((xrayActive_||bloodActive_||companion.selected==1||companion.selected==3)&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))repaint();
         return;
     }
     const bool fieldChanged=style==1&&weatherField_.update(weatherInterpretation_,elapsed,memory,reduced,false);
@@ -481,6 +481,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                 scalpel::optics::WrappedAnatomy mesh;
                 mesh.build(displayBands,rangeDb,blood_,liquidOn,&temporalAnatomy_,r.getHeight(),r.getWidth());
                 wrappedRaster_.render(mesh,displayBands,rangeDb,material,&temporalAnatomy_,&materialContext);
+                if(material==3)matrixGrid_.build(mesh,wrappedRaster_);
                 // The optical lattice is intentionally coarser than the FFT.
                 // Restore narrow measured peaks that fall between mesh columns,
                 // and apply thermal pigment at full raster resolution. Keep the
@@ -511,9 +512,10 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                             const auto pigment=scalpel::optics::heatPigment({current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()},strength,depth);
                             current=juce::Colour::fromFloatRGBA(pigment.r,pigment.g,pigment.b,current.getFloatAlpha());
                         }
-                        const auto lit=scalpel::optics::interpretedLight(
-                            {current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()},
-                            depth,illumination,true,heatOn);
+                        const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
+                        const auto lit=material==3
+                            ?scalpel::optics::matrixGridColour(base,matrixGrid_.at(x,y),strength,illumination)
+                            :scalpel::optics::interpretedLight(base,depth,illumination,true,heatOn);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
                     }
                 }
@@ -531,7 +533,9 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                         if(v<top)continue;
                         const float depth=(v-top)/level;
                         const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
-                        const auto lit=scalpel::optics::interpretedLight(rgb,depth,illumination,false,heatOn);
+                        const auto lit=material==3
+                            ?scalpel::optics::matrixGridColour(rgb,scalpel::optics::planarMatrixGrid(u,depth,level,pixels.width,pixels.height),energy,illumination)
+                            :scalpel::optics::interpretedLight(rgb,depth,illumination,false,heatOn);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }
@@ -1848,7 +1852,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
     const int juke=juce::roundToInt(pval(processor_.apvts,"juke_mode"));
     const bool sonar=pval(processor_.apvts,"aura_color")>=.5f,reduced=pval(processor_.apvts,"sonar_reduced_motion")>=.5f;
     if(weatherMode_.getSelectedId()!=style+1)weatherMode_.setSelectedId(style+1,juce::dontSendNotification);
-    graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||xray||blood||companion.selected==1,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
+    graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||xray||blood||companion.selected==1||companion.selected==3,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
     // The old Surgery JUKE exterior is intentionally retired. X-RAY alone
     // consumes shared weather measurements and repaints its own graph bounds.
     const auto state=processor_.getRootsMeter();

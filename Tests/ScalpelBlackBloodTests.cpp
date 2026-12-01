@@ -3,6 +3,7 @@
 #include "../Source/ScalpelWrappedAnatomy.h"
 #include "../Source/ScalpelWrappedRaster.h"
 #include "../Source/ScalpelOpticalCompanion.h"
+#include "../Source/ScalpelMatrixGrid.h"
 #include <iostream>
 #include <limits>
 #include <chrono>
@@ -445,6 +446,39 @@ int main(){
             }
         }
         std::cout<<"SYNESTHESIA: shared thermal and X-RAY illumination, fixed hue, no added black energy PASS\n";
+    }
+    // MATRIX: actual projected scaffold stays inside the depth raster.
+    // Same geometry before/after grid generation, no energy on silence,
+    // deterministic replay, energy-reactive emerald line contrast.
+    {
+        using namespace scalpel::optics;
+        std::array<float,256> frame{};
+        for(size_t i=0;i<frame.size();++i){const float u=(i+.5f)/frame.size();frame[i]=-49.f+35.f*std::exp(-std::pow((u-.22f)/.15f,2.f))+9.f*std::exp(-std::pow((u-.6f)/.1f,2.f));}
+        auto mesh=std::make_unique<WrappedAnatomy>();
+        mesh->build(frame,60.f,active,false);
+        WrappedRaster raster(360,144);raster.render(*mesh,frame,60.f,3,nullptr);
+        MatrixVolumeGrid grid(360,144),repeat(360,144);
+        grid.build(*mesh,raster);repeat.build(*mesh,raster);
+        int visible=0,lines=0,planarLines=0,planarBackground=0;
+        for(int y=0;y<144;++y)for(int x=0;x<360;++x){
+            const float a=grid.at(x,y);
+            if(!std::isfinite(a)||a<0.f||a>1.f||a!=repeat.at(x,y))return 78;
+            const auto& p=raster.pixel(x,y);
+            if(!p.valid&&a!=0.f)return 79;
+            if(p.valid){++visible;lines+=a>.25f;}
+            const float u=(x+.5f)/360.f,level=unit((interpolate(frame,u)+60.f)/60.f);
+            const float v=(y+.5f)/144.f,depth=(v-1.f+level)/std::max(level,1.e-6f);
+            const float b=planarMatrixGrid(u,depth,level,360,144);
+            if(depth<0.f&&b!=0.f)return 80;
+            if(depth>=0.f&&depth<=1.f){planarLines+=b>.4f;planarBackground+=b<.1f;}
+        }
+        if(visible<500||lines*20<visible||lines*100>visible*90||planarLines<200||planarBackground<200)return 81;
+        const auto dim=matrixGridColour(rgb(0x72978a),1.f,.1f,.82f);
+        const auto lit=matrixGridColour(rgb(0x72978a),1.f,.9f,1.f);
+        if(lit.g<=dim.g||lit.g<=lit.r||lit.g<=lit.b||!bounded(std::array{lit.r,lit.g,lit.b},0,1))return 82;
+        frame.fill(-144.f);mesh->build(frame,60.f,active,false);raster.render(*mesh,frame,60.f,3,nullptr);grid.build(*mesh,raster);
+        for(int y=0;y<144;++y)for(int x=0;x<360;++x)if(grid.at(x,y)!=0.f)return 83;
+        std::cout<<"MATRIX GRID: "<<lines<<"/"<<visible<<" depth-tested structural pixels; planar lattice, deterministic replay and silence PASS\n";
     }
     // SILK60 diagnostic: serial CPU optical kernels representing 1–3
     // editor instances. This is NOT end-to-end host or paint FPS. Includes
