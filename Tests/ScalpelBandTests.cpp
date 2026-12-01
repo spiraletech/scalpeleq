@@ -10,9 +10,9 @@ namespace {
 struct Result {double energy=0,peak=-144;};
 struct PhaseResult {double error=0,rms=0,correlation=0;};
 PhaseResult phaseAlignment(bool correction,double offset=1.10,
-                           prism::bands::v2::Domain domain=prism::bands::v2::Domain::stereo){
-    constexpr int sr=48000,count=96000;
-    constexpr double frequency=350.0;
+                           prism::bands::v2::Domain domain=prism::bands::v2::Domain::stereo,
+                           int sr=48000,double frequency=350.0){
+    const int count=2*sr;
     prism::bands::v2::Engine engine(sr);
     using namespace prism::bands::v2;
     Config low=engine.get(6),high=engine.get(7);
@@ -345,6 +345,24 @@ int main(){
         const auto routedDry=phaseAlignment(false,1.1,domain);
         const auto routedWet=phaseAlignment(true,1.1,domain);
         if(routedDry.error!=routedWet.error||routedDry.rms!=routedWet.rms)return 84;
+    }
+    // WP09D.55B: verify the existing algorithm across host sample rates,
+    // both offset polarities and a coherent already-aligned signal.
+    for(int sr:{44100,48000,96000,192000}){
+        for(double offset:{-1.10,0.0,1.10}){
+            const auto dry=phaseAlignment(false,offset,Domain::stereo,sr);
+            const auto wet=phaseAlignment(true,offset,Domain::stereo,sr);
+            const double ratio=wet.rms/std::max(1.e-12,dry.rms);
+            std::cout<<"PHASE sr="<<sr<<" offset="<<offset<<" dry_error="<<dry.error
+                <<" wet_error="<<wet.error<<" energy_ratio="<<ratio<<'\n';
+            if(!std::isfinite(ratio)||!std::isfinite(wet.error)
+                ||ratio<.80||ratio>1.20||wet.error>std::max(.05,dry.error*.65))return 85;
+        }
+        for(auto domain:{Domain::mid,Domain::side}){
+            const auto dry=phaseAlignment(false,1.10,domain,sr);
+            const auto wet=phaseAlignment(true,1.10,domain,sr);
+            if(dry.error!=wet.error||dry.rms!=wet.rms)return 86;
+        }
     }
     // WP05: compressor and optical LEVEL gains multiply, using unchanged
     // independent detector inputs. In a single-band audition the four renders
