@@ -125,6 +125,22 @@ struct Model {
         return true;
     }
 
+    // Domain selection is a transactional EQ routing edit, never a
+    // geometry edit. Retain existing same-domain overlap constraints.
+    // A cross-domain link cannot persist, but coordinates never move.
+    bool setDomain(int band,Domain target) noexcept {
+        if(band<0||band>=count||!bands[(size_t)band].present
+           ||(int)target<0||(int)target>2)return false;
+        if(bands[(size_t)band].domain==target)return valid();
+        auto candidate=*this;
+        candidate.unlink(band,Anchor::left);
+        candidate.unlink(band,Anchor::right);
+        candidate.bands[(size_t)band].domain=target;
+        if(!candidate.valid())return false;
+        *this=candidate;
+        return true;
+    }
+
     void remove(int band) noexcept {
         if (band < 0 || band >= count) return;
         unlink(band, Anchor::left);

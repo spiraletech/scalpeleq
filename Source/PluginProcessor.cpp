@@ -1166,7 +1166,10 @@ void PRISMVSTAudioProcessor::consumeAnalyzerSample(float left, float right)
 void PRISMVSTAudioProcessor::renderSpectrumFrame()
 {
     const int masterDomain=getMasterDomain();
-    const int domain=masterDomain!=0?masterDomain:analyzerDomain_.load();
+    // SOLO may audition several distinct EQ domains at once. In that
+    // case the selected band is only editing focus: measure the complete
+    // audible master monitor, never silently project it onto that band.
+    const int domain=(masterDomain!=0||getBandSoloMask()!=0)?masterDomain:analyzerDomain_.load();
     if(domain!=lastAnalyzerDomain_){
         labAnalyzer.reset();
         lastAnalyzerDomain_=domain;

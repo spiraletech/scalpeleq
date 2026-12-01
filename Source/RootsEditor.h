@@ -201,6 +201,7 @@ public:
     void selectNode(int node);
     void showRootMenu(int root,juce::Component& button);
     bool toggleBandMuteFromMenu(int root);
+    bool setBandDomainFromMenu(int root,int domain);
     surgery::SpectralSnapshot spectralMetrics() const noexcept {
         return surgery::summarizeSpectrum(bands_);
     }

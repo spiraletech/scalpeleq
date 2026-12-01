@@ -316,6 +316,18 @@ bool RootsGraph::toggleBandMuteFromMenu(int root){
     repaint();
     return true;
 }
+bool RootsGraph::setBandDomainFromMenu(int root,int domain){
+    auto layout=loadBandModel();
+    if(!layout.setDomain(root,static_cast<scalpel::bands::Domain>(domain)))return false;
+    const auto id=PRISMVSTAudioProcessor::rootsRootControlId(root,"domain");
+    auto* parameter=processor_.apvts.getParameter(id);
+    if(!parameter)return false;
+    parameter->beginChangeGesture();
+    storeBandModel(layout);
+    parameter->endChangeGesture();
+    repaint();
+    return (int)loadBandModel().bands[(size_t)root].domain==domain;
+}
 void RootsGraph::showRootMenu(int root,juce::Component& button){
     selectNode(juce::jlimit(0,6,root)*2);
     popup(&button);
@@ -1191,23 +1203,13 @@ void RootsGraph::clampCarvesToRoot(int root){
 void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint){
     const int root=selected_/2;
     auto model=loadBandModel();
-    const auto changeDomain=[root](scalpel::bands::Model& layout, int domain){
-        auto& band=layout.bands[(size_t)root];
-        const auto target=static_cast<scalpel::bands::Domain>(domain);
-        if(band.domain!=target){
-            layout.unlink(root,scalpel::bands::Anchor::left);
-            layout.unlink(root,scalpel::bands::Anchor::right);
-            band.domain=target;
-        }
-        return layout.valid();
-    };
     juce::PopupMenu menu;
     if(model.bands[(size_t)root].present){
         juce::PopupMenu routing;
         const char* domains[]{"STEREO","MID","SIDE"};
         for(int domain=0;domain<3;++domain){
             auto candidate=model;
-            routing.addItem(10+domain,domains[domain],changeDomain(candidate,domain),
+            routing.addItem(10+domain,domains[domain],candidate.setDomain(root,static_cast<scalpel::bands::Domain>(domain)),
                 (int)model.bands[(size_t)root].domain==domain);
         }
         menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(root))>=.5f);
@@ -1228,22 +1230,12 @@ void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
                 ?juce::PopupMenu::Options::PopupDirection::upwards
                 :juce::PopupMenu::Options::PopupDirection::downwards);
     }
-    menu.showMenuAsync(options,[safe,root,changeDomain](int id){
+    menu.showMenuAsync(options,[safe,root](int id){
             if(safe==nullptr||id<=0)return;
             auto& graph=*safe;
             if(id==30){graph.toggleBandMuteFromMenu(root);return;}
+            if(id>=10 && id<=12){graph.setBandDomainFromMenu(root,id-10);return;}
             auto layout=graph.loadBandModel();
-            if(id>=10 && id<=12){
-                if(!layout.bands[(size_t)root].present || !changeDomain(layout,id-10))return;
-                const auto parameterId=PRISMVSTAudioProcessor::rootsRootControlId(root,"domain");
-                if(auto* parameter=graph.processor_.apvts.getParameter(parameterId)){
-                    parameter->beginChangeGesture();
-                    graph.storeBandModel(layout);
-                    parameter->endChangeGesture();
-                }
-                graph.repaint();
-                return;
-            }
             if(id==3)layout.remove(root);
             if(id==6&&!layout.restore(root))return;
             graph.storeBandModel(layout);

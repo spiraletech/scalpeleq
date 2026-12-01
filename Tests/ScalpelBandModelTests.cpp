@@ -121,6 +121,27 @@ int main(){
     for(const auto& band:covered.bands)totalOctaves+=std::log2(band.right/band.left);
     if(!close(totalOctaves,std::log2(1000.0),1e-9))return 25;
 
+    // The right-click command and its enablement use the same
+    // transactional model edit. Exercise every factory band and route.
+    for(int root=0;root<count;++root)for(auto target:{Domain::mid,Domain::side,Domain::stereo}){
+        auto layout=movableFactory;
+        if(!layout.setDomain(root,target)||!layout.valid())return 26;
+        for(int i=0;i<count;++i){
+            const auto& a=layout.bands[(size_t)i];const auto& b=movableFactory.bands[(size_t)i];
+            if(a.left!=b.left||a.right!=b.right||a.present!=b.present||
+                a.domain!=(i==root?target:Domain::stereo))return 27;
+        }
+        if(!layout.setDomain(root,Domain::stereo))return 28;
+    }
+    auto linked=movableFactory;
+    if(!linked.connect(1,Anchor::right,2,Anchor::left)
+        ||!linked.setDomain(2,Domain::mid)||!linked.valid()
+        ||linked.bands[2].left!=movableFactory.bands[2].left
+        ||linked.link(1,Anchor::right).band>=0)return 29;
+    auto conflict=cross;
+    const auto previous=conflict.bands[2];
+    if(conflict.setDomain(2,Domain::side)||conflict.bands[2].domain!=previous.domain
+       ||conflict.bands[2].left!=previous.left||conflict.bands[2].right!=previous.right)return 30;
     std::cout<<"Scalpel magnetic model: seven-band factory, delete/recreate, "
                 "dual anchors, cross-domain overlap, shared resize, group move, "
                 "explicit unlink and deterministic restore PASS\n";

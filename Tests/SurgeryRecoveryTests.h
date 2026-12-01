@@ -136,6 +136,34 @@ inline bool verifySonarRecovery(){
         }
         graph->setFrozen(false);
         if(!mode("BAND MODE"))return false;
+        // Exercise the exact domain command used by the asynchronous
+        // popup callback, including state recall and independent master.
+        for(int root=0;root<7;++root)for(int domain:{1,2,0}){
+            if(!graph->setBandDomainFromMenu(root,domain))return false;
+            pump(25);
+            const auto routed=processor->magneticBandModel();
+            for(int j=0;j<7;++j){
+                const auto& a=routed.bands[(size_t)j];const auto& b=model.bands[(size_t)j];
+                if(a.left!=b.left||a.right!=b.right||a.present!=b.present||
+                    (int)a.domain!=(j==root?domain:0))return false;
+            }
+            if(processor->getMasterDomain()!=0)return false;
+        }
+        if(!graph->setBandDomainFromMenu(4,2))return false;
+        graph->selectNode(8);pump(40);
+        solo(1,true);solo(4,true);
+        if(!feed(1,.12f,48)||processor->getAnalyzerDomain()!=0)return false;
+        set("master_output_domain",1.f);
+        if(!feed(1,.12f,48)||processor->getAnalyzerDomain()!=1)return false;
+        set("master_output_domain",0.f);
+        juce::MemoryBlock state;processor->getStateInformation(state);
+        auto restored=std::make_unique<PRISMVSTAudioProcessor>();
+        restored->setStateInformation(state.getData(),(int)state.getSize());
+        if((int)restored->magneticBandModel().bands[4].domain!=2||
+           restored->getMasterDomain()!=0||restored->getBandSoloMask()!=((1u<<1)|(1u<<4)))return false;
+        solo(1,false);solo(4,false);
+        if(!graph->setBandDomainFromMenu(4,0))return false;
+        graph->selectNode(0);pump(40);
     }
     // Button hover must never produce a tooltip. Check every native
     // button, including hidden shelf controls, across all three modes.
