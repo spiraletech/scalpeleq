@@ -43,7 +43,9 @@ public:
                 const float d=.5f+.5f*std::cos(theta);
                 const float displacement=liquid?std::tanh(blood::Field::sample(fluid.displacement(),u,d)*.25f):0.f;
                 const float wy=-h*std::cos(theta);
-                const float wz=thickness*std::sin(theta)*(1.f+.07f*displacement);
+                // Increase internal radial compliance; the normalized projected
+                // top and bottom remain fixed by the existing floor lock.
+                const float wz=thickness*std::sin(theta)*(1.f+.18f*displacement);
                 const float y=wy*cs-wz*sn,z=wy*sn+wz*cs;
                 const float scale=focal/(focal-z);
                 auto& n=nodes[(size_t)index(i,j)];

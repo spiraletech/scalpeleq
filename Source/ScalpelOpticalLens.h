@@ -42,6 +42,12 @@ inline RGB xrayPigment(float u,int material) noexcept {
     const auto base=anatomical(u);
     return material==1?mix(base,fusion(u),.40f):base;
 }
+// BLACK BLOOD optical response. Compress the field's display-only
+// reflectance transfer, not its energy state or measured spectrum.
+// Zero local optical memory contributes exactly zero light.
+inline float liquidReflectance(float optical) noexcept {
+    return .32f*std::sqrt(unit(optical));
+}
 inline RGB scale(RGB c,float n) noexcept {return {unit(c.r*n),unit(c.g*n),unit(c.b*n)};}
 inline float interpolate(const auto& frame,float u) noexcept {
     const float p=std::clamp(u*(float)frame.size()-.5f,0.f,(float)frame.size()-1);
@@ -120,7 +126,7 @@ inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,c
     const float glint=std::pow(unit(.5f+.5f*std::cos(pi*(d-.22f)+.30f*displacement)),8.f);
     const float ridges=std::pow(.5f+.5f*std::cos(2.f*pi*(24.f*d+.07f*displacement)),12.f);
     const float layer=(mode==3?.22f:.065f)*ridges*std::exp(-2.3f*d);
-    const float light=(.16f+.35f*std::exp(-2.8f*d)+.19f*glint+.10f*local+layer)*history.gain+.08f*history.focus*glint;
+    const float light=(.16f+.35f*std::exp(-2.8f*d)+.19f*glint +liquidReflectance(local)+layer)*history.gain+.08f*history.focus*glint;
     RGB pigment=rgb(0x53555a);
     if(mode==1)pigment=mix(rgb(0x77777d),fusion(u),.45f);
     if(mode==3)pigment=rgb(0x72978a);

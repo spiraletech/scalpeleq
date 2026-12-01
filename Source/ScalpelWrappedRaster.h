@@ -88,7 +88,7 @@ public:
                 const float rim=unit(1.f-std::abs(face.normalZ));
                 const float bass=1.f-smooth((u-.22f)/.20f);
                 const float diffuse=.43f+.34f*face.diffuse+.10f*bass+.07f*rim;
-                const float reflectance=diffuse*history.gain*back+.17f*face.specular+.10f*face.opposite+.07f*history.focus;
+                const float reflectance=diffuse*history.gain*back+.17f*face.specular+liquidReflectance(face.opposite)+.07f*history.focus;
                 auto color=scale(base,reflectance);
                 color=mix(color,rgb(0xc5cbd0),.20f*face.specular*presence);
                 const float alpha=presence*(.43f+.32f*(1.f-face.transmission));

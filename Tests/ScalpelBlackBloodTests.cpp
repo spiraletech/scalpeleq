@@ -223,6 +223,53 @@ int main(){
         std::cout<<"MATRIX: "<<matrixGreen<<"/"<<matrixVisible<<" green-dominant volume pixels PASS\n";
         raster.render(mesh,frame,60.f,0,nullptr);
         std::cout<<"VITRUM: bounded interior rear sampling, unchanged alpha, no disconnected sampling PASS\n";
+        // BLACK BLOOD reactivation: compare the same measured broadband
+        // frame dry and wet, using a separately conditioned local field.
+        // Evaluate premultiplied visible RGB, not just a shader coefficient.
+        {
+            std::array<float,256> liquidFrame{};
+            for(size_t i=0;i<liquidFrame.size();++i){
+                const float u=(i+.5f)/liquidFrame.size();
+                liquidFrame[i]=-39.f+24.f*std::exp(-std::pow((u-.14f)/.13f,2.f))
+                    +8.f*std::exp(-std::pow((u-.46f)/.15f,2.f))-6.f*u;
+            }
+            auto wetField=std::make_unique<Field>();
+            const auto drive=Field::columns(liquidFrame);
+            for(int n=0;n<240;++n)wetField->step(drive);
+            WrappedRaster dryRaster(180,72),wetRaster(180,72);
+            mesh.build(liquidFrame,60.f,*wetField,false);
+            dryRaster.render(mesh,liquidFrame,60.f,0,nullptr);
+            mesh.build(liquidFrame,60.f,*wetField,true);
+            wetRaster.render(mesh,liquidFrame,60.f,0,nullptr);
+            for(int i=0;i<=WrappedAnatomy::U;++i){
+                float ymin=1.f,ymax=0.f;
+                for(int j=0;j<WrappedAnatomy::V;++j){
+                    const auto& node=mesh.nodes[(size_t)WrappedAnatomy::index(i,j)];
+                    ymin=std::min(ymin,node.y);ymax=std::max(ymax,node.y);
+                }
+                const float top=1.f-unit((interpolate(liquidFrame,float(i)/WrappedAnatomy::U)+60.f)/60.f);
+                if(std::abs(ymin-top)>1.e-5f||ymax!=1.f)return 54;
+            }
+            int eligible=0,changed=0;
+            double delta=0;
+            for(int x=0;x<180;++x)for(int y=0;y<72;++y){
+                const float u=(x+.5f)/180,v=(y+.5f)/72;
+                const float level=unit((interpolate(liquidFrame,u)+60.f)/60.f);
+                if(level<=0||v<1.f-level)continue;
+                const float depth=unit((v-1.f+level)/level);
+                const auto pigment=xrayPigment(u,0);
+                const auto dry=anchorFloor(dryRaster.refractedVolume(x,y,pigment,255.f,0),pigment,depth,level);
+                const auto wet=anchorFloor(wetRaster.refractedVolume(x,y,pigment,255.f,0),pigment,depth,level);
+                if(dry.opacity<.25f||wet.opacity<.25f)continue;
+                const float d=std::max({std::abs(dry.colour.r*dry.opacity-wet.colour.r*wet.opacity),
+                    std::abs(dry.colour.g*dry.opacity-wet.colour.g*wet.opacity),
+                    std::abs(dry.colour.b*dry.opacity-wet.colour.b*wet.opacity)});
+                if(!bounded(std::array{wet.colour.r,wet.colour.g,wet.colour.b,wet.opacity},0,1))return 55;
+                ++eligible;delta+=d;changed+=d>=5.f/255.f;
+            }
+            if(eligible<500||changed*20<eligible||liquidReflectance(0.f)!=0.f||liquidReflectance(1.f)>.321f)return 56;
+            std::cout<<"LIQUID: "<<changed<<"/"<<eligible<<" visibly changed pixels; mean max RGB delta="<<255.*delta/eligible<<" PASS\n";
+        }
         // Fixed floor in all display ranges, with/without liquid and history.
         TemporalAnatomy history;for(int n=0;n<120;++n)history.advance(frame,1./60.);
         for(float range:{24.f,60.f,144.f})for(bool liquid:{false,true}){
