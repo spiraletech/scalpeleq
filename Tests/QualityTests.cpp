@@ -83,7 +83,7 @@ bool verifyPluginRemovalLifecycle() {
             }
         }
         if(auto* phase=processor->apvts.getParameter(
-               PRISMVSTAudioProcessor::rootsRootControlId(0,"phase"));
+               PRISMVSTAudioProcessor::bandTerritoryControlId(0,"phase"));
            phase==nullptr||phase->getName(64)!="BAND 1 PHASE CORRECTION"){
             std::cerr<<"UI: PHASE parameter contract is not PHASE CORRECTION\\n";
             return false;
@@ -149,18 +149,18 @@ bool verifyMagneticGraphGesture(){
     auto processor=std::make_unique<PRISMVSTAudioProcessor>();
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
     if(!editor)return false;
-    RootsGraph* graph=nullptr;
+    BandsGraph* graph=nullptr;
     for(auto* child:editor->getChildren())
-        if(auto* candidate=dynamic_cast<RootsGraph*>(child))graph=candidate;
+        if(auto* candidate=dynamic_cast<BandsGraph*>(child))graph=candidate;
     if(!graph)return false;
 
     const auto plot=scalpel::reference::plotLocal();
     const auto x=[&](double hz){
-        return plot.getX()+plot.getWidth()*(float)prism::roots::visual::graphUnit(hz);
+        return plot.getX()+plot.getWidth()*(float)prism::bands::visual::graphUnit(hz);
     };
     const auto hz=[&](int node){
         return processor->apvts.getRawParameterValue(
-            PRISMVSTAudioProcessor::rootsNodeId(node,"hz"))->load();
+            PRISMVSTAudioProcessor::bandNodeId(node,"hz"))->load();
     };
     const auto start=juce::Point<float>{x(std::sqrt((double)hz(4)*hz(5))),
         plot.getY()+plot.getHeight()*.25f};
@@ -182,8 +182,8 @@ bool verifyMagneticGraphGesture(){
     if(hz(5)<=500.f||hz(5)!=hz(6)
         ||std::abs(hz(5)/hz(4)-originalRatio)>.001f)return false;
 
-    const auto presence=PRISMVSTAudioProcessor::rootsRootControlId(2,"present");
-    const auto enabled=PRISMVSTAudioProcessor::rootsRootControlId(2,"on");
+    const auto presence=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"present");
+    const auto enabled=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"on");
     const float originalEnabled=processor->apvts.getRawParameterValue(enabled)->load();
     set(*processor,presence,0.f);
     const float removedLow=hz(4);
@@ -211,8 +211,8 @@ bool verifyCarveGraphSync(){
     p->prepareToPlay(48000,512);
     set(*p,"scalpel_xray",0);set(*p,"aura_color",0);
     std::unique_ptr<juce::AudioProcessorEditor> editor(p->createEditor());
-    RootsGraph* graph=nullptr;
-    for(auto* child:editor->getChildren())if(auto* g=dynamic_cast<RootsGraph*>(child))graph=g;
+    BandsGraph* graph=nullptr;
+    for(auto* child:editor->getChildren())if(auto* g=dynamic_cast<BandsGraph*>(child))graph=g;
     if(!graph||!click(*editor,"CARVE"))return false;
     // Freeze only the FFT. Parameter controls must still redraw. Do not
     // feed audio or move the mouse, which previously hid the stale-marker bug.
@@ -230,14 +230,14 @@ bool verifyCarveGraphSync(){
     std::ofstream measurements("surgery-carve-graph-sync.csv");
     measurements<<"root,slot,hz,expected_x,painted_x\n";
     pump(100);
-    for(int root:{0,3,6}){
-        if(!click(*editor,"BAND "+juce::String(root+1)))return false;
-        const auto bounds=surgery::precision::rootBounds(
-            p->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsNodeId(root*2,"hz"))->load(),
-            p->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsNodeId(root*2+1,"hz"))->load());
+    for(int bandOrdinal:{0,3,6}){
+        if(!click(*editor,"BAND "+juce::String(bandOrdinal+1)))return false;
+        const auto bounds=surgery::precision::bandTerritoryBounds(
+            p->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2,"hz"))->load(),
+            p->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2+1,"hz"))->load());
         for(int slot=0;slot<4;++slot){
             if(!click(*editor,"C"+juce::String(slot+1)))return false;
-            for(int other=0;other<4;++other)set(*p,PRISMVSTAudioProcessor::carveId(root,other,"on"),other==slot?1.f:0.f);
+            for(int other=0;other<4;++other)set(*p,PRISMVSTAudioProcessor::carveId(bandOrdinal,other,"on"),other==slot?1.f:0.f);
             std::vector<juce::Slider*> sliders;
             for(auto* child:editor->getChildren())if(auto* s=dynamic_cast<juce::Slider*>(child);s&&s->isVisible())sliders.push_back(s);
             std::sort(sliders.begin(),sliders.end(),[](auto* a,auto* b){return a->getX()<b->getX();});
@@ -251,7 +251,7 @@ bool verifyCarveGraphSync(){
                 // Check native redraw BEFORE taking a snapshot. Snapshots
                 // force paint and cannot by themselves detect invalidation bugs.
                 if(graph->paintedFrames()<=before){std::cerr<<"CARVE graph did not repaint on frequency edit\n";return false;}
-                const auto actual=p->apvts.getRawParameterValue(PRISMVSTAudioProcessor::carveId(root,slot,"hz"))->load();
+                const auto actual=p->apvts.getRawParameterValue(PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"hz"))->load();
                 if(std::abs(actual-frequency->getValue())>.02)return false;
                 const auto plot=scalpel::reference::plotLocal();
                 const double expectedX=plot.getX()+plot.getWidth()*std::log(actual/20.)/std::log(1000.);
@@ -266,20 +266,20 @@ bool verifyCarveGraphSync(){
                     save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-CARVE-frequency-failure.png");
                     std::cerr<<"CARVE marker does not match Hz: "<<actual<<" expected x "<<expectedX<<" white pixels "<<count<<"\n";return false;
                 }
-                measurements<<root<<','<<slot<<','<<actual<<','<<expectedX<<','<<sumX/count<<'\n';
-                if(root==0&&slot==0&&!save(editor->createComponentSnapshot(editor->getLocalBounds()),
+                measurements<<bandOrdinal<<','<<slot<<','<<actual<<','<<expectedX<<','<<sumX/count<<'\n';
+                if(bandOrdinal==0&&slot==0&&!save(editor->createComponentSnapshot(editor->getLocalBounds()),
                     "surgery-ui-CARVE-frequency-"+juce::String(juce::roundToInt(position*100))+".png"))return false;
             }
             // Host-side changes arrive asynchronously on the message thread,
             // without a slider gesture, fresh FFT frame, or mouse movement.
             const auto before=graph->paintedFrames();
             const float hz=std::sqrt(bounds.lo*bounds.hi);
-            std::thread automation([&]{set(*p,PRISMVSTAudioProcessor::carveId(root,slot,"hz"),hz);});automation.join();
+            std::thread automation([&]{set(*p,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"hz"),hz);});automation.join();
             pump(80);
             if(graph->paintedFrames()<=before||std::abs(frequency->getValue()-hz)>.02)return false;
             for(const auto& change:std::array<std::pair<const char*,float>,3>{{{"depth",12.f},{"q",24.f},{"on",0.f}}}){
                 const auto paints=graph->paintedFrames();
-                set(*p,PRISMVSTAudioProcessor::carveId(root,slot,change.first),change.second);pump(60);
+                set(*p,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,change.first),change.second);pump(60);
                 if(graph->paintedFrames()<=paints)return false;
             }
         }
@@ -346,9 +346,9 @@ bool runQualityTests(){
         auto fresh=std::make_unique<PRISMVSTAudioProcessor>();
         fresh->prepareToPlay(48000,512);
         // A stopped DAW transport has no measured peaks: UI must never start red.
-        if(fresh->getRootBandPeakRevision()!=0)return false;
-        for(int root=0;root<7;++root)
-            if(fresh->getRootBandPeakDb(root)>-120.f)return false;
+        if(fresh->getBandPeakRevision()!=0)return false;
+        for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)
+            if(fresh->getBandPeakDb(bandOrdinal)>-120.f)return false;
         {
             std::unique_ptr<juce::AudioProcessorEditor> factory(fresh->createEditor());
             auto image=factory->createComponentSnapshot(factory->getLocalBounds());
@@ -356,9 +356,9 @@ bool runQualityTests(){
             file.setPosition(0);file.truncate();
             if(!juce::PNGImageFormat().writeImageToStream(image,file))return false;
         }
-        for(int root=0;root<7;++root){
-            auto comp=PRISMVSTAudioProcessor::rootsRootControlId(root,"comp");
-            auto threshold=PRISMVSTAudioProcessor::rootsRootControlId(root,"threshold");
+        for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
+            auto comp=PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"comp");
+            auto threshold=PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"threshold");
             if(fresh->apvts.getRawParameterValue(comp)->load()!=0
                ||fresh->apvts.getRawParameterValue(threshold)->load()!=0)return false;
             set(*fresh,threshold,-29.9f);
@@ -386,7 +386,7 @@ bool runQualityTests(){
             if(label->getText()=="TRIGGER dBFS")return false;
         }
         if(!thresholdFound||fresh->apvts.getRawParameterValue(
-            PRISMVSTAudioProcessor::rootsRootControlId(0,"comp"))->load()!=0)return false;
+            PRISMVSTAudioProcessor::bandTerritoryControlId(0,"comp"))->load()!=0)return false;
         // Hardware-contract regression: two BAND dials only, no old Surgery
         // utility shelf, no CARVE Dynamic switch. Each processing switch must
         // update the actual host/DSP parameter, not merely illuminate.
@@ -399,7 +399,7 @@ bool runQualityTests(){
             }
         }
         if(visibleBandDials!=2){std::cerr<<"Scalpel Band panel has "<<visibleBandDials<<" visible knobs, expected 2\n";return false;}
-        // Exercise both enable commands after every root/slot rebind. This
+        // Exercise both enable commands after every band/slot rebind. This
         // catches commands being overwritten by a second toggle attachment.
         const auto clickVisible=[&](const juce::String& caption){
             for(auto* child:ui->getChildren())
@@ -418,27 +418,27 @@ bool runQualityTests(){
                 }
             return false;
         };
-        for(int root=0;root<7;++root){
-            if(!click(*ui,"BAND "+juce::String(root+1))||!click(*ui,"BAND MODE"))return false;
+        for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
+            if(!click(*ui,"BAND "+juce::String(bandOrdinal+1))||!click(*ui,"BAND MODE"))return false;
             for(const auto* state:{"OFF","ON","ON","OFF","ON"}){
                 if(!clickVisible(state))return false;
                 const bool expected=juce::String(state)=="ON";
-                if((fresh->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(root,"on"))->load()>=.5f)!=expected)return false;
+                if((fresh->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"on"))->load()>=.5f)!=expected)return false;
             }
-            const auto muteId=PRISMVSTAudioProcessor::bandMuteId(root);
-            if(muteId!="band"+juce::String(root+1)+"_mute"||!fresh->apvts.getParameter(muteId)
-               ||fresh->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootControlId(root,"mute")))return false;
-            const auto onId=PRISMVSTAudioProcessor::rootsRootControlId(root,"on");
-            RootsGraph* bandGraph=nullptr;
+            const auto muteId=PRISMVSTAudioProcessor::bandMuteId(bandOrdinal);
+            if(muteId!="band"+juce::String(bandOrdinal+1)+"_mute"||!fresh->apvts.getParameter(muteId)
+               ||fresh->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"mute")))return false;
+            const auto onId=PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"on");
+            BandsGraph* bandGraph=nullptr;
             for(auto* c:ui->getChildren()){
                 if(auto* b=dynamic_cast<juce::TextButton*>(c);b&&b->isVisible()&&b->getButtonText()=="MUTE")return false;
-                if(auto* g=dynamic_cast<RootsGraph*>(c))bandGraph=g;
+                if(auto* g=dynamic_cast<BandsGraph*>(c))bandGraph=g;
             }
             if(!bandGraph||fresh->apvts.getRawParameterValue(muteId)->load()>=.5f)return false;
-            if(!bandGraph->toggleBandMuteFromMenu(root))return false;
+            if(!bandGraph->toggleBandMuteFromMenu(bandOrdinal))return false;
             if(fresh->apvts.getRawParameterValue(muteId)->load()<.5f||fresh->apvts.getRawParameterValue(onId)->load()<.5f)return false;
             if(!clickVisible("OFF")||fresh->apvts.getRawParameterValue(muteId)->load()<.5f)return false;
-            if(!bandGraph->toggleBandMuteFromMenu(root))return false;
+            if(!bandGraph->toggleBandMuteFromMenu(bandOrdinal))return false;
             if(fresh->apvts.getRawParameterValue(muteId)->load()>=.5f||fresh->apvts.getRawParameterValue(onId)->load()>=.5f)return false;
             if(!clickVisible("ON"))return false;
             if(!click(*ui,"CARVE"))return false;
@@ -457,7 +457,7 @@ bool runQualityTests(){
                 if((tightness->getText()!="Q WIDTH"||dials[2]->getTextFromValue(dials[2]->getValue())!="100.0"))return false;
                 dials[2]->setValue(.3,juce::sendNotificationSync);
                 if((tightness->getText()!="Q WIDTH"||dials[2]->getTextFromValue(dials[2]->getValue())!="0.0"))return false;
-                if(root==0&&slot==0){
+                if(bandOrdinal==0&&slot==0){
                     auto image=ui->createComponentSnapshot(ui->getLocalBounds());
                     juce::FileOutputStream file(juce::File::getCurrentWorkingDirectory().getChildFile("surgery-ui-CARVE-Q-zero.png"));
                     file.setPosition(0);file.truncate();
@@ -466,7 +466,7 @@ bool runQualityTests(){
                 for(const auto* state:{"OFF","ON","ON","OFF"}){
                     if(!clickVisible(state))return false;
                     const bool expected=juce::String(state)=="ON";
-                    if((fresh->apvts.getRawParameterValue(PRISMVSTAudioProcessor::carveId(root,slot,"on"))->load()>=.5f)!=expected)return false;
+                    if((fresh->apvts.getRawParameterValue(PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"on"))->load()>=.5f)!=expected)return false;
                 }
             }
         }
@@ -479,7 +479,7 @@ bool runQualityTests(){
             if(!control)return false;
             control->setToggleState(true,juce::sendNotificationSync);
             if(fresh->apvts.getRawParameterValue(
-                   PRISMVSTAudioProcessor::rootsRootControlId(0,item.second))->load()<0.5f)
+                   PRISMVSTAudioProcessor::bandTerritoryControlId(0,item.second))->load()<0.5f)
                 return false;
             control->setToggleState(false,juce::sendNotificationSync);
         }
@@ -492,7 +492,7 @@ bool runQualityTests(){
             std::cerr<<"1.0.8.2: per-band ratio selector or AUTO default missing\n";return false;
         }
         ratio->setSelectedId(7,juce::sendNotificationSync); // 12:1
-        const auto ratioId=PRISMVSTAudioProcessor::rootsRootControlId(3,"comp_ratio");
+        const auto ratioId=PRISMVSTAudioProcessor::bandTerritoryControlId(3,"comp_ratio");
         if(fresh->apvts.getRawParameterValue(ratioId)->load()!=6.f){
             std::cerr<<"1.0.8.2: 12:1 ratio did not bind or recall\n";return false;
         }
@@ -519,26 +519,26 @@ bool runQualityTests(){
         }
         std::array<float,7> held{};
         const auto high=fresh->getPeakHoldDb();
-        for(int root=0;root<7;++root){
-            held[(size_t)root]=fresh->getHeldRootBandPeakDb(root);
-            if(held[(size_t)root]<=-140.f){
-                std::cerr<<"1.0.8.2: no held signal in band "<<root+1<<'\n';return false;
+        for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
+            held[(size_t)bandOrdinal]=fresh->getHeldBandPeakDb(bandOrdinal);
+            if(held[(size_t)bandOrdinal]<=-140.f){
+                std::cerr<<"1.0.8.2: no held signal in band "<<bandOrdinal+1<<'\n';return false;
             }
         }
         for(int i=0;i<32;++i){
             peakBlock.clear();
             fresh->processBlock(peakBlock,midi);
         }
-        for(int root=0;root<7;++root)
-            if(held[(size_t)root]!=fresh->getHeldRootBandPeakDb(root)){
-                std::cerr<<"1.0.8.2: band hold changed in silence in band "<<root+1<<'\n';return false;
+        for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)
+            if(held[(size_t)bandOrdinal]!=fresh->getHeldBandPeakDb(bandOrdinal)){
+                std::cerr<<"1.0.8.2: band hold changed in silence in band "<<bandOrdinal+1<<'\n';return false;
             }
         if(high!=fresh->getPeakHoldDb()||!click(*ui,"RESET")||fresh->getPeakHoldDb()!=-144.f){
             std::cerr<<"1.0.8.2: output hold or RESET failed\n";return false;
         }
-        for(int root=0;root<7;++root)
-            if(fresh->getHeldRootBandPeakDb(root)!=-144.f){
-                std::cerr<<"1.0.8.2: RESET left a held peak in band "<<root+1<<'\n';return false;
+        for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)
+            if(fresh->getHeldBandPeakDb(bandOrdinal)!=-144.f){
+                std::cerr<<"1.0.8.2: RESET left a held peak in band "<<bandOrdinal+1<<'\n';return false;
             }
         std::cout<<"1.0.8.2: per-band ratio binding and recall, seven-band peak hold, and master RESET passed\n";
         click(*ui,"BAND 1");
@@ -549,19 +549,19 @@ bool runQualityTests(){
         auto hidden=PRISMVSTAudioProcessor::carveId(0,0,"threshold");
         if(fresh->apvts.getRawParameterValue(hidden)==nullptr)return false;
         set(*fresh,hidden,-37.2f);
-        set(*fresh,PRISMVSTAudioProcessor::rootsRootControlId(0,"comp"),3);
+        set(*fresh,PRISMVSTAudioProcessor::bandTerritoryControlId(0,"comp"),3);
         juce::MemoryBlock recalled;fresh->getStateInformation(recalled);
         auto restored=std::make_unique<PRISMVSTAudioProcessor>();
         restored->setStateInformation(recalled.getData(),(int)recalled.getSize());
         if(std::abs(restored->apvts.getRawParameterValue(hidden)->load()+37.2f)>.11f
-           ||restored->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"comp"))->load()!=3)return false;
+           ||restored->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandTerritoryControlId(0,"comp"))->load()!=3)return false;
         std::cout<<"QUALITY 1.0.2: all ROOTs default OFF/0 dBFS; threshold gesture stays OFF; hidden CARVE threshold and selected compressor recall\n";
     }
     auto render=[&](int size){
         auto p=std::make_unique<PRISMVSTAudioProcessor>();
-        set(*p,PRISMVSTAudioProcessor::rootsRootControlId(4,"comp"),4);
-        set(*p,PRISMVSTAudioProcessor::rootsRootControlId(4,"threshold"),-38);
-        set(*p,PRISMVSTAudioProcessor::rootsRootControlId(4,"onyx_tape"),30);
+        set(*p,PRISMVSTAudioProcessor::bandTerritoryControlId(4,"comp"),4);
+        set(*p,PRISMVSTAudioProcessor::bandTerritoryControlId(4,"threshold"),-38);
+        set(*p,PRISMVSTAudioProcessor::bandTerritoryControlId(4,"onyx_tape"),30);
         set(*p,PRISMVSTAudioProcessor::carveId(4,0,"on"),1);
         set(*p,PRISMVSTAudioProcessor::carveId(4,0,"hz"),900);
         set(*p,PRISMVSTAudioProcessor::carveId(4,0,"depth"),9);
@@ -585,13 +585,13 @@ bool runQualityTests(){
             }
     }
     std::cout<<"QUALITY: ROOT compression/ONYX/dynamic CARVE invariant across host buffer sizes\n";
-    // Full production processor adapter, not just standalone Roots math:
+    // Full production processor adapter, not just standalone Bands math:
     // OFF must bypass gain, dynamics, local mono/phase, both CARVE paths and
     // optical leveling while keeping the settings intact.
     const auto renderBandOff=[&](bool enabled,bool effects){
         auto fixture=std::make_unique<PRISMVSTAudioProcessor>();
-        constexpr int root=4;
-        const auto rid=[&](const char* suffix){return PRISMVSTAudioProcessor::rootsRootControlId(root,suffix);};
+        constexpr int bandOrdinal=4;
+        const auto rid=[&](const char* suffix){return PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,suffix);};
         set(*fixture,"roots_engine_mode",1);
         set(*fixture,rid("on"),enabled?1.f:0.f);
         if(effects){
@@ -602,11 +602,11 @@ bool runQualityTests(){
             set(*fixture,rid("phase"),1);
             set(*fixture,rid("limit_on"),1);
             for(int slot=0;slot<2;++slot){
-                set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"on"),1);
-                set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"hz"),slot==0?900.f:1100.f);
-                set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"q"),2);
-                if(slot==0)set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"gain_db"),12);
-                else set(*fixture,PRISMVSTAudioProcessor::carveId(root,slot,"depth"),12);
+                set(*fixture,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"on"),1);
+                set(*fixture,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"hz"),slot==0?900.f:1100.f);
+                set(*fixture,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"q"),2);
+                if(slot==0)set(*fixture,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"gain_db"),12);
+                else set(*fixture,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"depth"),12);
             }
         }
         fixture->prepareToPlay(48000,512);
@@ -637,7 +637,7 @@ bool runQualityTests(){
 
     auto p=std::make_unique<PRISMVSTAudioProcessor>();
     set(*p,"surgery_bypass",1);set(*p,"surgery_output_db",-12);
-    set(*p,PRISMVSTAudioProcessor::rootsRootGainId(4),12);
+    set(*p,PRISMVSTAudioProcessor::bandTerritoryGainId(4),12);
     p->prepareToPlay(48000,64);
     juce::AudioBuffer<float> block(2,4097);tone(block,0);
     juce::AudioBuffer<float> dry;dry.makeCopyOf(block);
@@ -654,7 +654,7 @@ bool runQualityTests(){
         if(!std::isfinite(block.getSample(c,i)))return false;
 
     // A/B is an instance-level audition buffer; preset files are durable.
-    const auto gain=PRISMVSTAudioProcessor::rootsRootGainId(4);
+    const auto gain=PRISMVSTAudioProcessor::bandTerritoryGainId(4);
     set(*p,gain,3);p->copyComparison();set(*p,gain,8);p->switchComparison();
     if(std::abs(p->apvts.getRawParameterValue(gain)->load()-3)>0.01f)return false;
     p->switchComparison();
@@ -670,10 +670,10 @@ bool runQualityTests(){
 
     // SOLO must audition ONYX and compression, not silently bypass either.
     auto soloEnergy=[&](bool effects){
-        prism::roots::v2::Engine engine(48000);
-        auto a=engine.get(8);a.hz=500;a.comp=effects?prism::roots::v2::Compressor::fet4:prism::roots::v2::Compressor::off;
+        prism::bands::v2::Engine engine(48000);
+        auto a=engine.get(8);a.hz=500;a.comp=effects?prism::bands::v2::Compressor::fet4:prism::bands::v2::Compressor::off;
         a.thresholdDb=-42;engine.config(8,a);auto z=engine.get(9);z.hz=2000;engine.config(9,z);
-        engine.setSoloRoot(4);double energy=0;
+        engine.setSoloBandTerritory(4);double energy=0;
         juce::AudioBuffer<float> b(2,16384);tone(b,0);
         engine.process(b.getWritePointer(0),b.getWritePointer(1),16384);
         for(int i=8192;i<16384;++i)energy+=b.getSample(0,i)*b.getSample(0,i);
@@ -683,10 +683,10 @@ bool runQualityTests(){
         std::cerr<<"SOLO did not audition compression\n";return false;
     }
     {
-        prism::roots::v2::Engine engine(48000);
+        prism::bands::v2::Engine engine(48000);
         auto config=engine.get(8);config.hz=500;config.tape=0.5;config.sparkle=0.5;
         engine.config(8,config);config=engine.get(9);config.hz=2000;engine.config(9,config);
-        engine.setRootGain(4,12);engine.setRootMono(4,true);engine.setSoloRoot(4);
+        engine.setBandTerritoryGain(4,12);engine.setBandTerritoryMono(4,true);engine.setSoloBandTerritory(4);
         juce::AudioBuffer<float> b(2,32768);tone(b,0);
         engine.process(b.getWritePointer(0),b.getWritePointer(1),32768);
         double side=0;
@@ -705,7 +705,7 @@ bool runQualityTests(){
     std::cout<<"QUALITY: SOLO processes dynamics; CARVE switching clears stale ringing\n";
 
     auto analyzer=std::make_unique<PRISMVSTAudioProcessor>();
-    set(*analyzer,"surgery_bypass",1); // Calibrate input, not the default active ROOT compressors.
+    set(*analyzer,"surgery_bypass",1); // Calibrate input, not the default active BAND compressors.
     auto spectralPeak=[&](bool antiPhase){
         analyzer->prepareToPlay(48000,512);
         juce::AudioBuffer<float> b(2,512);
@@ -726,7 +726,7 @@ bool runQualityTests(){
         return maximum;
     };
     const float monoPeak=spectralPeak(false),antiPeak=spectralPeak(true);
-    if(analyzer->getRootsMeter().correlation>-0.999)return false;
+    if(analyzer->getBandsMeter().correlation>-0.999)return false;
     if(std::abs(monoPeak+13.9794f)>0.3f||std::abs(antiPeak-monoPeak)>0.3f){
         std::cerr<<"Stereo analyzer calibration/phase failed: "<<monoPeak<<", "<<antiPeak<<"\n";return false;
     }
@@ -738,13 +738,13 @@ bool runQualityTests(){
     std::cout<<"QUALITY: calibrated stereo analyzer shows in-phase and anti-phase tones equally\n";
 
     set(*p,"surgery_bypass",0);set(*p,gain,0);p->prepareToPlay(48000,512);
-    for(int root=0;root<7;++root){
-        set(*p,PRISMVSTAudioProcessor::rootsRootControlId(root,"comp"),4);
-        set(*p,PRISMVSTAudioProcessor::rootsRootControlId(root,"onyx_tape"),20);
+    for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
+        set(*p,PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"comp"),4);
+        set(*p,PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"onyx_tape"),20);
         for(int slot=0;slot<4;++slot){
-            set(*p,PRISMVSTAudioProcessor::carveId(root,slot,"on"),1);
-            set(*p,PRISMVSTAudioProcessor::carveId(root,slot,"depth"),6);
-            set(*p,PRISMVSTAudioProcessor::carveId(root,slot,"dynamic"),1);
+            set(*p,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"on"),1);
+            set(*p,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"depth"),6);
+            set(*p,PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"dynamic"),1);
         }
     }
     juce::AudioBuffer<float> stress(2,512);
@@ -780,7 +780,7 @@ bool runQualityTests(){
     for(int i=oldState.getNumChildren();--i>=0;){
         const auto id=oldState.getChild(i).getProperty("id").toString();
         if(id=="surgery_bypass"||id=="surgery_output_db"||id.endsWith("_comp_ratio")||id.endsWith("_mute"))oldState.removeChild(i,nullptr);
-        else if(id==PRISMVSTAudioProcessor::rootsRootControlId(0,"on"))oldState.getChild(i).setProperty("value",0.f,nullptr);
+        else if(id==PRISMVSTAudioProcessor::bandTerritoryControlId(0,"on"))oldState.getChild(i).setProperty("value",0.f,nullptr);
     }
     auto legacy=juce::File::getCurrentWorkingDirectory().getChildFile("quality-legacy.surgerypreset");
     if(!oldState.createXml()->writeTo(legacy))return false;
@@ -789,8 +789,8 @@ bool runQualityTests(){
     if(!oldRecall->loadPreset(legacy)||std::abs(oldRecall->apvts.getRawParameterValue("surgery_output_db")->load())>0.001f)
         return false;
     if(oldRecall->apvts.getRawParameterValue("surgery_bypass")->load()>0.5f)return false;
-    if(oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"comp_ratio"))->load()!=0.f)return false;
-    if(oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandMuteId(0))->load()<.5f||oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::rootsRootControlId(0,"on"))->load()>=.5f)return false;
+    if(oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandTerritoryControlId(0,"comp_ratio"))->load()!=0.f)return false;
+    if(oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandMuteId(0))->load()<.5f||oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandTerritoryControlId(0,"on"))->load()>=.5f)return false;
     // A newly saved OFF without MUTE must not be migrated into a mute.
     set(*oldRecall,PRISMVSTAudioProcessor::bandMuteId(0),0);
     if(!oldRecall->savePreset(legacy)||!oldRecall->loadPreset(legacy)||oldRecall->apvts.getRawParameterValue(PRISMVSTAudioProcessor::bandMuteId(0))->load()>=.5f)return false;
@@ -800,7 +800,7 @@ bool runQualityTests(){
     const auto canonical=PRISMVSTAudioProcessor::bandMuteId(0);
     auto* formerMute=transitional->getChildByAttribute("id",canonical);
     if(!formerMute)return false;
-    formerMute->setAttribute("id",PRISMVSTAudioProcessor::rootsRootControlId(0,"mute"));
+    formerMute->setAttribute("id",PRISMVSTAudioProcessor::bandTerritoryControlId(0,"mute"));
     formerMute->setAttribute("value",0.f);
     set(*oldRecall,canonical,1);
     if(!transitional->writeTo(legacy)||!oldRecall->loadPreset(legacy)||oldRecall->apvts.getRawParameterValue(canonical)->load()>=.5f)return false;
@@ -932,7 +932,7 @@ bool runQualityTests(){
             struct Frame {juce::Component* component;juce::Rectangle<int> bounds;juce::AffineTransform transform;};
             std::vector<Frame> chrome;
             for(auto* child:review->getChildren()){
-                bool shared=dynamic_cast<RootsGraph*>(child)!=nullptr;
+                bool shared=dynamic_cast<BandsGraph*>(child)!=nullptr;
                 if(auto* b=dynamic_cast<juce::TextButton*>(child)){
                     const auto name=b->getButtonText();
                     shared=name.startsWith("BAND ")||name=="CARVE"||
@@ -963,7 +963,7 @@ bool runQualityTests(){
     // a fresh graphic surface is rasterized between screenshots.
     juce::Rectangle<int> liveLens;
     for(auto* child:editor->getChildren())
-        if(auto* graph=dynamic_cast<RootsGraph*>(child))
+        if(auto* graph=dynamic_cast<BandsGraph*>(child))
             liveLens=editor->getLocalArea(graph,graph->getLocalBounds()).reduced(3);
     if(liveLens.isEmpty())return false;
     auto rackReference=editor->createComponentSnapshot(editor->getLocalBounds());

@@ -20,8 +20,8 @@ inline bool verifyUI104(PRISMVSTAudioProcessor& processor,juce::AudioProcessorEd
             if(b->getButtonText()==name){b->onClick();return true;}
         return false;
     };
-    RootsGraph* graph=nullptr;
-    for(auto* c:editor.getChildren())if(auto* g=dynamic_cast<RootsGraph*>(c))graph=g;
+    BandsGraph* graph=nullptr;
+    for(auto* c:editor.getChildren())if(auto* g=dynamic_cast<BandsGraph*>(c))graph=g;
     if(!graph)return false;
     graph->setFrozen(false);
     // Scalpel exposes only the two musical BAND menus on its clean deck.
@@ -83,8 +83,8 @@ inline bool verifyUI104(PRISMVSTAudioProcessor& processor,juce::AudioProcessorEd
     graph->updateWeather(nullptr,1./60.,false,true,.18);
     auto second=std::make_unique<PRISMVSTAudioProcessor>();second->prepareToPlay(48000,512);
     std::unique_ptr<juce::AudioProcessorEditor> other(second->createEditor());
-    RootsGraph* graph2=nullptr;
-    for(auto* c:other->getChildren())if(auto* candidate=dynamic_cast<RootsGraph*>(c))graph2=candidate;
+    BandsGraph* graph2=nullptr;
+    for(auto* c:other->getChildren())if(auto* candidate=dynamic_cast<BandsGraph*>(c))graph2=candidate;
     if(!graph2)return false;
     auto threadCpuMs=[](){
 #if JUCE_WINDOWS

@@ -4,9 +4,9 @@
 #include <numbers>
 #include <vector>
 
-using prism::roots::Engine;
-using prism::roots::Domain;
-using prism::roots::Node;
+using prism::bands::Engine;
+using prism::bands::Domain;
+using prism::bands::Node;
 constexpr double sr=48000.0;
 constexpr std::size_t N=8192;
 

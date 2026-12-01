@@ -1,22 +1,22 @@
 #pragma once
-// Architecture A: each ROOT is one frequency interval defined by its TWO
+// Architecture A: each BAND is one frequency interval defined by its TWO
 // handles. The same interval model is used by the spectral colour renderer
 // and the real-time band-audition filters. No Q-dependent colour hallucination.
 #include <algorithm>
 #include <array>
 #include <cmath>
-namespace prism::roots::visual {
-constexpr int kRoots=7,kNodes=14;
+namespace prism::bands::visual {
+constexpr int kBandTerritories=7,kNodes=14;
 constexpr double kGraphLowHz=20.0,kGraphHighHz=20000.0;
 struct Node {double hz=1000.0,q=1.5;bool enabled=true;};
 struct Region {double lowHz=20.0,highHz=20000.0;bool enabled=true;};
 struct ColourWeights {
-    std::array<double,kRoots> weight{};
+    std::array<double,kBandTerritories> weight{};
     int strongest=-1;
     int contributors=0;
 };
-constexpr int rootOfNode(int node) noexcept {
-    return std::clamp(node/2,0,kRoots-1);
+constexpr int bandOfNode(int node) noexcept {
+    return std::clamp(node/2,0,kBandTerritories-1);
 }
 inline double graphUnit(double hz) noexcept {
     const double f=std::clamp(hz,kGraphLowHz,kGraphHighHz);
@@ -57,8 +57,8 @@ inline float underCurveAlpha(float measuredDb,float contourDb,float verticalUnit
     return std::clamp(strength*std::exp(-2.6f*depth)*
         std::min(1.f,(verticalUnit-top)*75.f),0.f,.86f);
 }
-inline Region region(int root,const std::array<Node,kNodes>& nodes) noexcept {
-    const int first=std::clamp(root,0,kRoots-1)*2;
+inline Region region(int bandOrdinal,const std::array<Node,kNodes>& nodes) noexcept {
+    const int first=std::clamp(bandOrdinal,0,kBandTerritories-1)*2;
     const auto& a=nodes[(size_t)first];
     const auto& b=nodes[(size_t)(first+1)];
     const double one=std::clamp(a.hz,kGraphLowHz,kGraphHighHz);
@@ -68,12 +68,12 @@ inline Region region(int root,const std::array<Node,kNodes>& nodes) noexcept {
 inline ColourWeights at(double hz,const std::array<Node,kNodes>& nodes) noexcept {
     ColourWeights out{};
     if(hz<kGraphLowHz||hz>kGraphHighHz)return out;
-    for(int root=0;root<kRoots;++root) {
-        const auto area=region(root,nodes);
+    for(int bandOrdinal=0;bandOrdinal<kBandTerritories;++bandOrdinal) {
+        const auto area=region(bandOrdinal,nodes);
         if(!area.enabled)continue;
         if(hz>=area.lowHz && hz<=area.highHz) {
-            out.weight[(size_t)root]=1.0;
-            if(out.strongest<0)out.strongest=root;
+            out.weight[(size_t)bandOrdinal]=1.0;
+            if(out.strongest<0)out.strongest=bandOrdinal;
             ++out.contributors;
         }
     }
@@ -81,4 +81,4 @@ inline ColourWeights at(double hz,const std::array<Node,kNodes>& nodes) noexcept
         for(auto& v:out.weight)v/=out.contributors;
     return out;
 }
-} // namespace prism::roots::visual
+} // namespace prism::bands::visual

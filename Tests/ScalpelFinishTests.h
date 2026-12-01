@@ -18,7 +18,7 @@ inline bool verifyScalpelFinish(){
             if(!choose(page))return fail(__LINE__);
             int rotaries=0,selectedTabs=0;
             for(auto* c:e->getChildren()){
-                if(auto* b=dynamic_cast<RootSelectorButton*>(c)){
+                if(auto* b=dynamic_cast<BandSelectorButton*>(c)){
                     const int index=scalpel::finish::bandKeyIndex(b->getButtonText());
                     if(index<0||b->getBounds()!=scalpel::reference::band(index))return fail(__LINE__);
                     const auto t=b->getTransform();const auto l=scalpel::omnis::Layout(size.x,size.y);

@@ -1,12 +1,12 @@
 #pragma once
-// Interactive ROOT/CARVE presentation geometry. Independent of JUCE and DSP.
-// The selected ROOT gets four top-rail CARVE slots; OFF slots are selectors,
+// Interactive BAND/CARVE presentation geometry. Independent of JUCE and DSP.
+// The selected BAND gets four top-rail CARVE slots; OFF slots are selectors,
 // not fake EQ points. Active markers retain their true host frequency/depth.
 #include <algorithm>
 #include <array>
 #include <cstddef>
 namespace surgery::ui {
-constexpr int kSlotsPerRoot=4;
+constexpr int kSlotsPerBand=4;
 struct CarveRect {
     float x=0,y=0,w=0,h=0;
     constexpr bool contains(float px,float py) const noexcept {
@@ -15,7 +15,7 @@ struct CarveRect {
 };
 constexpr CarveRect carveTabBounds(float graphWidth,int slot) noexcept {
     constexpr float width=76.0f,gap=7.0f;
-    const float first=graphWidth-46.0f-kSlotsPerRoot*width-(kSlotsPerRoot-1)*gap;
+    const float first=graphWidth-46.0f-kSlotsPerBand*width-(kSlotsPerBand-1)*gap;
     return {first+slot*(width+gap),24.0f,width,20.0f};
 }
 constexpr float carveY(float centre,float depthDb) noexcept {
@@ -30,8 +30,8 @@ constexpr float signedCarveY(float centre,float gainDb) noexcept {
 constexpr float gainFromY(float centre,float y) noexcept {
     return std::clamp((centre+23.0f-y)/1.10f,-40.0f,40.0f);
 }
-constexpr bool showForegroundCarve(int selectedRoot,int ownerRoot,bool enabled) noexcept {
-    return selectedRoot>=0&&selectedRoot<7&&ownerRoot==selectedRoot&&enabled;
+constexpr bool showForegroundCarve(int selectedBandTerritory,int ownerBandTerritory,bool enabled) noexcept {
+    return selectedBandTerritory>=0&&selectedBandTerritory<7&&ownerBandTerritory==selectedBandTerritory&&enabled;
 }
 
 // Resolve coincident BAND boundary handles without surrendering the active
@@ -39,21 +39,21 @@ constexpr bool showForegroundCarve(int selectedRoot,int ownerRoot,bool enabled) 
 template<std::size_t N>
 constexpr int chooseBoundaryNode(const std::array<bool,N>& candidates,
                                  int selectedNode,bool cycleBand) noexcept {
-    const int selectedRoot=selectedNode>=0?selectedNode/2:-1;
-    if(cycleBand&&selectedRoot>=0){
+    const int selectedBandTerritory=selectedNode>=0?selectedNode/2:-1;
+    if(cycleBand&&selectedBandTerritory>=0){
         // Prefer the next higher band represented at this exact point.
         for(std::size_t i=0;i<N;++i)
-            if(candidates[i]&&(int)i/2>selectedRoot)return (int)i;
+            if(candidates[i]&&(int)i/2>selectedBandTerritory)return (int)i;
         // Wrap only among genuinely different coincident bands.
         for(std::size_t i=0;i<N;++i)
-            if(candidates[i]&&(int)i/2!=selectedRoot)return (int)i;
+            if(candidates[i]&&(int)i/2!=selectedBandTerritory)return (int)i;
     }
     if(selectedNode>=0&&selectedNode<(int)N&&candidates[(std::size_t)selectedNode])
         return selectedNode;
     // The active band's other boundary wins if it is the coincident handle.
-    if(selectedRoot>=0)
+    if(selectedBandTerritory>=0)
         for(std::size_t i=0;i<N;++i)
-            if(candidates[i]&&(int)i/2==selectedRoot)return (int)i;
+            if(candidates[i]&&(int)i/2==selectedBandTerritory)return (int)i;
     for(std::size_t i=0;i<N;++i)
         if(candidates[i])return (int)i;
     return -1;

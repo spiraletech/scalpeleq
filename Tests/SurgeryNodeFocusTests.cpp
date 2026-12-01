@@ -14,16 +14,16 @@ int main(){
             last=r;
         }
     }
-    for(int root=0;root<7;++root)
+    for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)
         for(int owner=0;owner<7;++owner){
-            if(showForegroundCarve(root,owner,true)!=(root==owner))return 4;
-            if(showForegroundCarve(root,owner,false))return 5;
+            if(showForegroundCarve(bandOrdinal,owner,true)!=(bandOrdinal==owner))return 4;
+            if(showForegroundCarve(bandOrdinal,owner,false))return 5;
         }
-    // Every OFF node is invisible even in the selected ROOT; its rail
+    // Every OFF node is invisible even in the selected BAND; its rail
     // selector is still present as a deliberate activation route.
-    for(int root=0;root<7;++root)
+    for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)
         for(int slot=0;slot<4;++slot){
-            if(showForegroundCarve(root,root,false))return 7;
+            if(showForegroundCarve(bandOrdinal,bandOrdinal,false))return 7;
             const auto selector=carveTabBounds(1088.0f,slot);
             if(!selector.contains(selector.x+20.0f,selector.y+10.0f))return 8;
         }

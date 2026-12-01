@@ -1,6 +1,6 @@
 #include "../Source/RootsAudioEngine.h"
 #include <iostream>
-using namespace prism::roots::v2;
+using namespace prism::bands::v2;
 int main(){
     int failures=0;
     for(int sr:{44100,48000,96000,192000})for(auto domain:{Domain::mid,Domain::side}){

@@ -24,9 +24,9 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
         std::cerr<<"UI105: production editor is not 1344x786\n";return false;
     }
     int tabs=0,visibleBandButtons=0;
-    RootsGraph* graph=nullptr;
+    BandsGraph* graph=nullptr;
     for(auto* child:editor.getChildren()){
-        if(auto* candidate=dynamic_cast<RootsGraph*>(child))graph=candidate;
+        if(auto* candidate=dynamic_cast<BandsGraph*>(child))graph=candidate;
         if(auto* button=dynamic_cast<juce::TextButton*>(child)){
             const auto text=button->getButtonText();
             if(text=="BAND MODE"||text=="CARVE"||text=="ANALYZE")++tabs;

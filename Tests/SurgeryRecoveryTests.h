@@ -5,7 +5,7 @@
 inline bool verifySonarRecovery(){
     auto processor=std::make_unique<PRISMVSTAudioProcessor>();processor->prepareToPlay(48000,512);
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());editor->setSize(1120,755);
-    RootsGraph* graph=nullptr;for(auto* child:editor->getChildren())if(auto* g=dynamic_cast<RootsGraph*>(child))graph=g;
+    BandsGraph* graph=nullptr;for(auto* child:editor->getChildren())if(auto* g=dynamic_cast<BandsGraph*>(child))graph=g;
     if(!graph)return false;
     auto set=[&](const char* id,float value){auto* p=processor->apvts.getParameter(id);p->setValueNotifyingHost(p->convertTo0to1(value));};
     auto pump=[](int ms){juce::MessageManager::getInstance()->runDispatchLoopUntil(ms);};
@@ -46,11 +46,11 @@ inline bool verifySonarRecovery(){
     {
         const auto model=processor->magneticBandModel();
         const auto plot=scalpel::reference::plotLocal();
-        const int root=2;
-        if(!model.bands[(size_t)root].present)return false;
-        const float hz=(float)model.bands[(size_t)root].left;
+        const int bandOrdinal=2;
+        if(!model.bands[(size_t)bandOrdinal].present)return false;
+        const float hz=(float)model.bands[(size_t)bandOrdinal].left;
         const float x=juce::jlimit(plot.getX()+10.f,plot.getRight()-10.f,
-            plot.getX()+plot.getWidth()*(float)prism::roots::visual::graphUnit(hz));
+            plot.getX()+plot.getWidth()*(float)prism::bands::visual::graphUnit(hz));
         const juce::Point<float> point{x,plot.getCentreY()};
         const auto target=juce::Colour(0xff000000u|(unsigned)juce::roundToInt(
             processor->apvts.getRawParameterValue("surgery_root3_rgb")->load()));
@@ -80,15 +80,15 @@ inline bool verifySonarRecovery(){
         // A muted territory follows both boundaries, even while frozen,
         // in each shelf and while another band is selected.
         graph->selectNode(0);
-        const auto muteId=PRISMVSTAudioProcessor::bandMuteId(root);
+        const auto muteId=PRISMVSTAudioProcessor::bandMuteId(bandOrdinal);
         auto* muteParam=processor->apvts.getParameter(muteId);
         if(!muteParam)return false;
         const auto floorY=juce::roundToInt(plot.getBottom()-2.f);
         const auto floorPigment=target.brighter(.65f);
-        const auto xFor=[&](double f){return plot.getX()+plot.getWidth()*(float)prism::roots::visual::graphUnit((float)f);};
+        const auto xFor=[&](double f){return plot.getX()+plot.getWidth()*(float)prism::bands::visual::graphUnit((float)f);};
         auto checkFloor=[&](const scalpel::bands::Model& layout,const char* tab,const char* phase){
             const auto image=graph->createComponentSnapshot(graph->getLocalBounds());
-            const auto& b=layout.bands[(size_t)root];
+            const auto& b=layout.bands[(size_t)bandOrdinal];
             const int lo=juce::roundToInt(xFor(b.left))+3,hi=juce::roundToInt(xFor(b.right))-3;
             int matched=0;
             for(int x=lo;x<=hi;++x){
@@ -101,9 +101,9 @@ inline bool verifySonarRecovery(){
         };
         muteParam->setValueNotifyingHost(1.f);
         auto moved=model;
-        const auto& band=model.bands[(size_t)root];
-        if(!moved.moveSeam(root,scalpel::bands::Anchor::left,band.left*1.12)
-            ||!moved.moveSeam(root,scalpel::bands::Anchor::right,band.right*.90))return false;
+        const auto& band=model.bands[(size_t)bandOrdinal];
+        if(!moved.moveSeam(bandOrdinal,scalpel::bands::Anchor::left,band.left*1.12)
+            ||!moved.moveSeam(bandOrdinal,scalpel::bands::Anchor::right,band.right*.90))return false;
         for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
             if(!mode(tab))return false;
             processor->setMagneticBandModel(model);pump(220);
@@ -114,12 +114,12 @@ inline bool verifySonarRecovery(){
         processor->setMagneticBandModel(model);
         muteParam->setValueNotifyingHost(0.f);
         // Native graph union while frozen, independent of focused band.
-        auto solo=[&](int root,bool on){auto* p=processor->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootSoloId(root));p->setValueNotifyingHost(on?1.f:0.f);};
-        auto rail=[&](const juce::Image& image,int root){
-            const auto& b=model.bands[(size_t)root];
+        auto solo=[&](int bandOrdinal,bool on){auto* p=processor->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritorySoloId(bandOrdinal));p->setValueNotifyingHost(on?1.f:0.f);};
+        auto rail=[&](const juce::Image& image,int bandOrdinal){
+            const auto& b=model.bands[(size_t)bandOrdinal];
             const int x=juce::roundToInt((xFor(b.left)+xFor(b.right))*.5f);
             const int y=juce::roundToInt(plot.getY()+21.f);
-            const auto colour=juce::Colour(0xff000000u|(unsigned)juce::roundToInt(processor->apvts.getRawParameterValue("surgery_root"+juce::String(root+1)+"_rgb")->load())).brighter(.35f);
+            const auto colour=juce::Colour(0xff000000u|(unsigned)juce::roundToInt(processor->apvts.getRawParameterValue("surgery_root"+juce::String(bandOrdinal+1)+"_rgb")->load())).brighter(.35f);
             const auto c=image.getPixelAt(x,y);
             return std::max({std::abs(c.getRed()-colour.getRed()),std::abs(c.getGreen()-colour.getGreen()),std::abs(c.getBlue()-colour.getBlue())})<=18;
         };
@@ -138,14 +138,14 @@ inline bool verifySonarRecovery(){
         if(!mode("BAND MODE"))return false;
         // Exercise the exact domain command used by the asynchronous
         // popup callback, including state recall and independent master.
-        for(int root=0;root<7;++root)for(int domain:{1,2,0}){
-            if(!graph->setBandDomainFromMenu(root,domain))return false;
+        for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)for(int domain:{1,2,0}){
+            if(!graph->setBandDomainFromMenu(bandOrdinal,domain))return false;
             pump(25);
             const auto routed=processor->magneticBandModel();
             for(int j=0;j<7;++j){
                 const auto& a=routed.bands[(size_t)j];const auto& b=model.bands[(size_t)j];
                 if(a.left!=b.left||a.right!=b.right||a.present!=b.present||
-                    (int)a.domain!=(j==root?domain:0))return false;
+                    (int)a.domain!=(j==bandOrdinal?domain:0))return false;
             }
             if(processor->getMasterDomain()!=0)return false;
         }
@@ -241,7 +241,7 @@ inline bool verifySonarRecovery(){
             set("aura_color",1);graph->setFrozen(false);pump(25);
             if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-recovery-signal"+juce::String(signal)+"-"+tab+".png"))return false;
         }
-        // Selecting another ROOT changes presentation but never FFT buffers.
+        // Selecting another BAND changes presentation but never FFT buffers.
         std::array<float,PRISMVSTAudioProcessor::labBars> before{},pk{},after{},ap{};
         processor->copyPrismLabBars(before,pk);graph->selectNode(8);processor->copyPrismLabBars(after,ap);
         if(before!=after||pk!=ap)return false;graph->selectNode(0);

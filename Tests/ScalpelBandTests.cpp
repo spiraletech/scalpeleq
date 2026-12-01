@@ -10,11 +10,11 @@ namespace {
 struct Result {double energy=0,peak=-144;};
 struct PhaseResult {double error=0,rms=0,correlation=0;};
 PhaseResult phaseAlignment(bool correction,double offset=1.10,
-                           prism::roots::v2::Domain domain=prism::roots::v2::Domain::stereo){
+                           prism::bands::v2::Domain domain=prism::bands::v2::Domain::stereo){
     constexpr int sr=48000,count=96000;
     constexpr double frequency=350.0;
-    prism::roots::v2::Engine engine(sr);
-    using namespace prism::roots::v2;
+    prism::bands::v2::Engine engine(sr);
+    using namespace prism::bands::v2;
     Config low=engine.get(6),high=engine.get(7);
     low.hz=250;high.hz=500;low.phase=correction;low.enabled=true;low.domain=high.domain=domain;
     engine.config(6,low);engine.config(7,high);
@@ -46,8 +46,8 @@ PhaseResult phaseAlignment(bool correction,double offset=1.10,
 }
 Result run(bool phase,double limit,bool opposing,double amplitude){
     constexpr int sr=48000,count=48000;
-    prism::roots::v2::Engine engine(sr);
-    using namespace prism::roots::v2;
+    prism::bands::v2::Engine engine(sr);
+    using namespace prism::bands::v2;
     Config low=engine.get(6),high=engine.get(7);
     low.hz=250;high.hz=500;
     low.phase=phase;low.limit=limit;low.enabled=true;
@@ -63,18 +63,18 @@ Result run(bool phase,double limit,bool opposing,double amplitude){
         assert(std::isfinite(l[(size_t)i])&&std::isfinite(r[(size_t)i]));
         rms+=(double)l[(size_t)i]*l[(size_t)i]+(double)r[(size_t)i]*r[(size_t)i];
     }
-    return {std::sqrt(rms/count),engine.meter().rootPeakDb[3]};
+    return {std::sqrt(rms/count),engine.meter().bandTerritoryPeakDb[3]};
 }
 double bandRms(double hz,bool bandEnabled,bool mono=false,bool antiPhase=false,bool muted=false,double gain=0){
     constexpr int sr=48000,count=48000;
-    using namespace prism::roots::v2;
+    using namespace prism::bands::v2;
     Engine engine(sr);
     auto lo=engine.get(6),hi=engine.get(7);
     lo.hz=250;hi.hz=500;lo.enabled=bandEnabled;hi.enabled=bandEnabled;
     lo.muted=hi.muted=muted;
-    engine.setRootGain(3,gain);
+    engine.setBandTerritoryGain(3,gain);
     engine.config(6,lo);engine.config(7,hi);
-    engine.setRootMono(3,mono);
+    engine.setBandTerritoryMono(3,mono);
     std::vector<float> l(count),r(count);
     for(int i=0;i<count;++i){
         const float v=(float)(0.6*std::sin(2*std::numbers::pi*hz*i/sr));
@@ -88,15 +88,15 @@ double bandRms(double hz,bool bandEnabled,bool mono=false,bool antiPhase=false,b
     }
     return std::sqrt(rms/(count/2));
 }
-std::pair<double,double> domainRms(prism::roots::v2::Domain domain,bool solo){
+std::pair<double,double> domainRms(prism::bands::v2::Domain domain,bool solo){
     constexpr int sr=48000,count=48000;
-    using namespace prism::roots::v2;
+    using namespace prism::bands::v2;
     Engine engine(sr);
     auto lo=engine.get(0),hi=engine.get(1);
     lo.hz=200;hi.hz=2300;lo.domain=hi.domain=domain;
     engine.config(0,lo);engine.config(1,hi);
-    engine.setRootGain(0,solo?0:9);
-    if(solo)engine.setSoloRoot(0);
+    engine.setBandTerritoryGain(0,solo?0:9);
+    if(solo)engine.setSoloBandTerritory(0);
     std::vector<float> l(count),r(count);
     for(int i=0;i<count;++i){
         const double a=2*std::numbers::pi*900*i/sr;
@@ -114,12 +114,12 @@ std::pair<double,double> domainRms(prism::roots::v2::Domain domain,bool solo){
 }
 double soloMonoResidual(){
     constexpr int sr=48000,count=32768;
-    using namespace prism::roots::v2;
+    using namespace prism::bands::v2;
     Engine engine(sr);
     auto lo=engine.get(8),hi=engine.get(9);
     lo.hz=500;hi.hz=2000;lo.tape=.5;lo.sparkle=.5;
     engine.config(8,lo);engine.config(9,hi);
-    engine.setRootGain(4,12);engine.setRootMono(4,true);engine.setSoloRoot(4);
+    engine.setBandTerritoryGain(4,12);engine.setBandTerritoryMono(4,true);engine.setSoloBandTerritory(4);
     std::vector<float> l(count),r(count);
     for(int i=0;i<count;++i){
         const double x=.12*std::sin(2*std::numbers::pi*900*i/sr)
@@ -134,16 +134,16 @@ double soloMonoResidual(){
 }
 }
 // Run the same CARVE-before-dynamics path used by the production adapter.
-double preUiRender(double gain,prism::roots::v2::Compressor comp,double offset,
+double preUiRender(double gain,prism::bands::v2::Compressor comp,double offset,
                    double level,bool side,bool solo,double* other=nullptr,double ratio=0.0) {
-    using namespace prism::roots::v2;
+    using namespace prism::bands::v2;
     constexpr int rate=48000;
     Engine engine(rate);
     surgery::CarveEngine carve;
     carve.prepare(rate);
     carve.bounds(4,500,2000);
     const auto channel=side?surgery::Channel::side:surgery::Channel::mid;
-    carve.rootDomain(4,channel);
+    carve.bandTerritoryDomain(4,channel);
     surgery::CarveConfig eq;
     eq.enabled=true;eq.hz=1000;eq.q=2;eq.gainDb=gain;
     carve.configure(4,0,eq);
@@ -151,7 +151,7 @@ double preUiRender(double gain,prism::roots::v2::Compressor comp,double offset,
     band.comp=comp;band.compOffsetDb=offset;band.compRatio=ratio;
     band.domain=side?Domain::side:Domain::mid;
     engine.config(8,band);
-    if(solo)engine.setSoloRoot(4);
+    if(solo)engine.setSoloBandTerritory(4);
     std::vector<float> left(rate),right(rate);
     for(int i=0;i<rate;++i){
         const double x=level*std::sin(2*std::numbers::pi*i*1000/rate);
@@ -172,11 +172,11 @@ double preUiRender(double gain,prism::roots::v2::Compressor comp,double offset,
 }
 
 bool verifyBandGain(){
-    using namespace prism::roots::v2;
+    using namespace prism::bands::v2;
     for(const double rate:{44100.,48000.,96000.}){
-        for(int root=0;root<kTerritories;++root){
-            const auto low=Engine::defaults[(size_t)(root*2)];
-            const auto high=Engine::defaults[(size_t)(root*2+1)];
+        for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
+            const auto low=Engine::defaults[(size_t)(bandOrdinal*2)];
+            const auto high=Engine::defaults[(size_t)(bandOrdinal*2+1)];
             const auto band=scalpel::bands::GainBand::fromEdges(rate,low,high);
             const auto z=[rate](double hz){return std::polar(1.0,-2*std::numbers::pi*hz/rate);};
             for(const double target:{-60.,-12.,12.,60.}){
@@ -186,9 +186,9 @@ bool verifyBandGain(){
                     const auto measured=20.0*std::log10(std::abs(response.transfer(z(sample.first))));
                     if(!std::isfinite(measured)||std::abs(measured-sample.second)>.003)return false;
                 }
-                if((root!=0&&root!=3&&root!=6)||std::abs(target)!=60.)continue;
+                if((bandOrdinal!=0&&bandOrdinal!=3&&bandOrdinal!=6)||std::abs(target)!=60.)continue;
                 Engine engine(rate);
-                engine.setRootGain(root,target);
+                engine.setBandTerritoryGain(bandOrdinal,target);
                 constexpr double amplitude=.0005;
                 const int count=(int)(rate*2.6),start=(int)(rate*2.);
                 std::vector<float> l(count),r(count);
@@ -203,7 +203,7 @@ bool verifyBandGain(){
                 }
                 const auto measured=10.0*std::log10(out/in);
                 if(!std::isfinite(measured)||std::abs(measured-target)>.12){
-                    std::cerr<<"Band gain endpoint "<<rate<<' '<<root+1<<' '<<target<<' '<<measured<<"\n";
+                    std::cerr<<"Band gain endpoint "<<rate<<' '<<bandOrdinal+1<<' '<<target<<' '<<measured<<"\n";
                     return false;
                 }
             }
@@ -212,14 +212,14 @@ bool verifyBandGain(){
     return true;
 }
 
-double halfReleaseMs(prism::roots::v2::Compressor profile,int burstMs,double& firstDb){
-    using namespace prism::roots::v2;
-    constexpr int rate=48000,frame=48,root=4;
+double halfReleaseMs(prism::bands::v2::Compressor profile,int burstMs,double& firstDb){
+    using namespace prism::bands::v2;
+    constexpr int rate=48000,frame=48,bandOrdinal=4;
     Engine engine(rate);
-    auto c=engine.get(root*2);
+    auto c=engine.get(bandOrdinal*2);
     c.comp=profile;
     c.compOffsetDb=-9;
-    engine.config(root*2,c);
+    engine.config(bandOrdinal*2,c);
     std::array<float,frame> left{},right{};
     for(int t=0;t<500;++t)engine.process(left.data(),right.data(),frame);
     double endDb=0.0;
@@ -229,7 +229,7 @@ double halfReleaseMs(prism::roots::v2::Compressor profile,int burstMs,double& fi
             left[(size_t)i]=right[(size_t)i]=t<burstMs?(float)(.35*std::sin(phase)):0.f;
         }
         engine.process(left.data(),right.data(),frame);
-        const auto gr=engine.meter().dynamics[root].reductionDb;
+        const auto gr=engine.meter().dynamics[bandOrdinal].reductionDb;
         if(t==0)firstDb=gr;
         if(t==burstMs-1)endDb=gr;
         if(t>=burstMs&&endDb>0.0&&gr<=endDb*.5)return t-burstMs+1;
@@ -238,17 +238,17 @@ double halfReleaseMs(prism::roots::v2::Compressor profile,int burstMs,double& fi
 }
 
 int main(){
-    using prism::roots::v2::Compressor;
+    using prism::bands::v2::Compressor;
     if(!verifyBandGain())return 86;
     // WP06: main BAND Q is a relative bandwidth control; 1x preserves
     // the existing transfer function, and gain centre/territory stay fixed.
     {
-        using namespace prism::roots::v2;
+        using namespace prism::bands::v2;
         constexpr double sr=48000.0;
         constexpr int frames=48000;
         auto render=[](double q,double frequency,double gainDb){
             Engine engine(48000.0);
-            engine.setRootGain(4,gainDb);engine.setRootQ(4,q);
+            engine.setBandTerritoryGain(4,gainDb);engine.setBandTerritoryQ(4,q);
             std::vector<float> l(frames),r(frames);
             double input=0.0,output=0.0;
             for(int i=0;i<frames;++i){
@@ -341,7 +341,7 @@ int main(){
             return 83;
         }
     }
-    for(const auto domain:{prism::roots::v2::Domain::mid,prism::roots::v2::Domain::side}){
+    for(const auto domain:{prism::bands::v2::Domain::mid,prism::bands::v2::Domain::side}){
         const auto routedDry=phaseAlignment(false,1.1,domain);
         const auto routedWet=phaseAlignment(true,1.1,domain);
         if(routedDry.error!=routedWet.error||routedDry.rms!=routedWet.rms)return 84;
@@ -350,11 +350,11 @@ int main(){
     // independent detector inputs. In a single-band audition the four renders
     // obey wetBoth*dry == wetComp*wetLimit after the audition transition.
     for(const auto profile:{Compressor::dynamics176E,Compressor::dynamicsCE1B})
-    for(const auto domain:{prism::roots::v2::Domain::stereo,
-                           prism::roots::v2::Domain::mid,
-                           prism::roots::v2::Domain::side})
+    for(const auto domain:{prism::bands::v2::Domain::stereo,
+                           prism::bands::v2::Domain::mid,
+                           prism::bands::v2::Domain::side})
     for(const double depth:{0.35,1.0}){
-        using namespace prism::roots::v2;
+        using namespace prism::bands::v2;
         constexpr int sampleRate=48000,frames=96000;
         const double frequency=std::sqrt(500.0*2000.0);
         auto render=[&](bool comp,bool limit){
@@ -366,7 +366,7 @@ int main(){
             low.compOffsetDb=-9.0;low.compRatio=20.0;
             low.limit=limit?depth:0.0;
             engine.config(8,low);engine.config(9,high);
-            engine.setSoloRoot(4);
+            engine.setSoloBandTerritory(4);
             std::vector<float> l(frames),r(frames);
             for(int i=0;i<frames;++i){
                 const float v=(float)(0.95*std::sin(2*std::numbers::pi*frequency*i/sampleRate));
@@ -421,15 +421,15 @@ int main(){
     const auto monoSide=bandRms(350,true,true,true);
     assert(monoSide<stereoSide*.7);
     // EQ DOMAIN is a real per-band MID/SIDE processing target: with +9 dB
-    // ROOT gain, MID alters only MID and SIDE alters only SIDE.
-    const auto mid=domainRms(prism::roots::v2::Domain::mid,false);
-    const auto side=domainRms(prism::roots::v2::Domain::side,false);
+    // BAND gain, MID alters only MID and SIDE alters only SIDE.
+    const auto mid=domainRms(prism::bands::v2::Domain::mid,false);
+    const auto side=domainRms(prism::bands::v2::Domain::side,false);
     const double baselineM=.18/std::sqrt(2),baselineS=.12/std::sqrt(2);
     assert(mid.first>baselineM*1.08&&std::abs(mid.second-baselineS)<.005);
     assert(side.second>baselineS*1.08&&std::abs(side.first-baselineM)<.005);
     // SOLO audition must obey the selected EQ DOMAIN even at neutral gain.
-    const auto soloMid=domainRms(prism::roots::v2::Domain::mid,true);
-    const auto soloSide=domainRms(prism::roots::v2::Domain::side,true);
+    const auto soloMid=domainRms(prism::bands::v2::Domain::mid,true);
+    const auto soloSide=domainRms(prism::bands::v2::Domain::side,true);
     assert(soloMid.first>.01&&soloMid.second<1.0e-4);
     assert(soloSide.second>.01&&soloSide.first<1.0e-4);
     assert(soloMonoResidual()<1e-6);

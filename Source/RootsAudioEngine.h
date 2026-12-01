@@ -1,5 +1,5 @@
 #pragma once
-// PRISM ROOTS realtime engine v2: 14 independent overlapping EQ bands, stereo
+// PRISM BANDS realtime engine v2: 14 independent overlapping EQ bands, stereo
 // phase correction, frequency-band audition and inspired compressor profiles.
 // Standalone C++20; no allocation, locks, logging or DAW calls in process().
 #include <algorithm>
@@ -14,7 +14,7 @@
 #include "SurgeryCarveEngine.h"
 #include "Experimental/ScalpelBandStop.h"
 
-namespace prism::roots::v2 {
+namespace prism::bands::v2 {
 constexpr int kTerritories=7,kNodes=14;
 enum class Domain:int {stereo=0,mid=1,side=2};
 enum class Compressor:int {off=0,optical3=1,optical4=2,tube3=3,fet4=4,dynamics176E=5,dynamicsCE1B=6};
@@ -34,7 +34,7 @@ struct Config {
 struct DynamicsMeter {double detectorDb=-144.0,reductionDb=0.0,liftDb=0.0;};
 struct Meter {
     double correlation=1.0,midRms=0.0,sideRms=0.0,spaceApplied=1.0,largestGrDb=0.0;
-    std::array<double,kTerritories> rootPeakDb{};
+    std::array<double,kTerritories> bandTerritoryPeakDb{};
     std::array<DynamicsMeter,kTerritories> dynamics{};
 };
 
@@ -155,7 +155,7 @@ public:
             node.presenceMix=node.config.present?1.0:0.0;
             node.enableMix=node.config.enabled?1.0:0.0;
             node.muteMix=node.config.muted?1.0:0.0;
-            node.monoMix=(rootMono_[(size_t)(i/2)] && node.config.domain!=Domain::mid)?1.0:0.0;
+            node.monoMix=(bandTerritoryMono_[(size_t)(i/2)] && node.config.domain!=Domain::mid)?1.0:0.0;
             node.compMix=node.config.comp==Compressor::off?0.0:1.0;
             node.threshold=node.config.thresholdDb;
             node.compOffset=node.config.compOffsetDb;
@@ -164,13 +164,13 @@ public:
             config(i,node.config);
         }
         haveConfig_=true;
-        for(int root=0;root<kTerritories;++root){
-            auto& taps=soloBands_[(size_t)root];
+        for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
+            auto& taps=soloBands_[(size_t)bandOrdinal];
             for(auto& f:taps.filters)f.reset();
-            gainBands_[(size_t)root]={};
-            for(auto& f:rootFxBands_[(size_t)root].filters)f.reset();
-            for(auto& f:rootMuteBands_[(size_t)root].filters)f.reset();
-            updateSoloBand(root);
+            gainBands_[(size_t)bandOrdinal]={};
+            for(auto& f:bandTerritoryFxBands_[(size_t)bandOrdinal].filters)f.reset();
+            for(auto& f:bandTerritoryMuteBands_[(size_t)bandOrdinal].filters)f.reset();
+            updateSoloBand(bandOrdinal);
         }
     }
     void config(int index, Config c) noexcept {
@@ -192,30 +192,30 @@ public:
     }
     Config get(int index) const noexcept {return nodes_[(size_t)std::clamp(index,0,kNodes-1)].config;}
     void setSpace(double value) noexcept {space_=std::clamp(value,0.0,100.0);}
-    // Exactly seven parent-root gains. Frequency handles never own gain.
-    void setRootGain(int root,double gainDb) noexcept {
-        if(root>=0&&root<kTerritories)
-            rootGainDb_[(size_t)root]=std::clamp(gainDb,-60.0,60.0);
+    // Exactly seven parent-band gains. Frequency handles never own gain.
+    void setBandTerritoryGain(int bandOrdinal,double gainDb) noexcept {
+        if(bandOrdinal>=0&&bandOrdinal<kTerritories)
+            bandTerritoryGainDb_[(size_t)bandOrdinal]=std::clamp(gainDb,-60.0,60.0);
     }
-    double rootGain(int root) const noexcept {
-        return root>=0&&root<kTerritories?rootGainDb_[(size_t)root]:0.0;
+    double bandTerritoryGain(int bandOrdinal) const noexcept {
+        return bandOrdinal>=0&&bandOrdinal<kTerritories?bandTerritoryGainDb_[(size_t)bandOrdinal]:0.0;
     }
     // Relative Q changes the gain bell only, never the magnetic ownership interval.
-    void setRootQ(int root,double q) noexcept {
-        if(root>=0&&root<kTerritories)rootQ_[(size_t)root]=std::clamp(q,0.5,4.0);
+    void setBandTerritoryQ(int bandOrdinal,double q) noexcept {
+        if(bandOrdinal>=0&&bandOrdinal<kTerritories)bandTerritoryQ_[(size_t)bandOrdinal]=std::clamp(q,0.5,4.0);
     }
-    void setMono(bool mono) noexcept {mono_=mono;} // legacy only; UI uses setRootMono()
-    void setRootMono(int root,bool enabled) noexcept {
-        if(root>=0&&root<kTerritories)rootMono_[(size_t)root]=enabled;
+    void setMono(bool mono) noexcept {mono_=mono;} // legacy only; UI uses setBandMono()
+    void setBandTerritoryMono(int bandOrdinal,bool enabled) noexcept {
+        if(bandOrdinal>=0&&bandOrdinal<kTerritories)bandTerritoryMono_[(size_t)bandOrdinal]=enabled;
     }
     static constexpr unsigned allBandsMask=(1u<<kTerritories)-1u;
     void setBandSoloMask(unsigned mask) noexcept {bandSoloMask_=mask&allBandsMask;}
     unsigned bandSoloMask() const noexcept {return bandSoloMask_;}
     // Compatibility for existing standalone single-band DSP callers.
-    void setSoloRoot(int band) noexcept {
+    void setSoloBandTerritory(int band) noexcept {
         setBandSoloMask(band>=0&&band<kTerritories?1u<<band:0u);
     }
-    int soloRoot() const noexcept {
+    int soloBandTerritory() const noexcept {
         for(int band=0;band<kTerritories;++band)
             if(bandSoloMask_==(1u<<band))return band;
         return -1;
@@ -235,7 +235,7 @@ public:
         }
         double sumL=0.0,sumR=0.0,sumCross=0.0,sumM=0.0,sumS=0.0;
         double greatestGr=0.0;
-        std::array<double,kTerritories> blockRootPeak{};
+        std::array<double,kTerritories> blockBandTerritoryPeak{};
         const double globalWidth=mono_?0.0:spaceToWidth(space_);
         for(std::size_t i=0;i<count;++i) {
             if(gainCountdown_--==0){
@@ -246,12 +246,12 @@ public:
             const double dryS=((double)l[i]-(double)r[i])*0.5;
             double m=dryM,s=dryS;
             double carveMid=dryM,carveSide=dryS;
-            // One DSP state per ROOT; each pair of handles is ONLY the
-            // boundary definition. One stereo/dynamics profile per ROOT.
+            // One DSP state per BAND; each pair of handles is ONLY the
+            // boundary definition. One stereo/dynamics profile per BAND.
             std::array<double,kTerritories> processedM{},processedS{};
-            for(int root=0;root<kTerritories;++root) {
-                auto& node=nodes_[(size_t)(root*2)];
-                auto& tap=rootFxBands_[(size_t)root].filters;
+            for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal) {
+                auto& node=nodes_[(size_t)(bandOrdinal*2)];
+                auto& tap=bandTerritoryFxBands_[(size_t)bandOrdinal].filters;
                 // Keep both components measurable for phase-safe SPACE,
                 // even if compression was restricted to MID or SIDE.
                 const double bandMid=tap[1].sample(tap[0].sample(dryM));
@@ -260,28 +260,28 @@ public:
                 node.midEnergy+=ea*(bandMid*bandMid-node.midEnergy);
                 node.sideEnergy+=ea*(bandSide*bandSide-node.sideEnergy);
                 const double beforeMid=carveMid,beforeSide=carveSide;
-                if(carves)carves->processRootSample(root,carveMid,carveSide);
+                if(carves)carves->processBandTerritorySample(bandOrdinal,carveMid,carveSide);
                 const double shapedMid=bandMid+(carveMid-beforeMid);
                 const double shapedSide=bandSide+(carveSide-beforeSide);
                 double fm=shapedMid,fs=shapedSide;
-                applyRootEffects(root,shapedMid,shapedSide,fm,fs,greatestGr);
+                applyBandTerritoryEffects(bandOrdinal,shapedMid,shapedSide,fm,fs,greatestGr);
                 m+=fm-bandMid;s+=fs-bandSide;
-                auto& gain=gainBands_[(size_t)root];
+                auto& gain=gainBands_[(size_t)bandOrdinal];
                 if(gain.db!=0.0){
                     if(node.config.domain!=Domain::side)fm=gain.filters[2].sample(fm);
                     if(node.config.domain!=Domain::mid)fs=gain.filters[3].sample(fs);
                 }
-                processedM[(size_t)root]=fm;processedS[(size_t)root]=fs;
+                processedM[(size_t)bandOrdinal]=fm;processedS[(size_t)bandOrdinal]=fs;
                 const double bandPeak=node.config.domain==Domain::mid?std::abs(fm):
                     node.config.domain==Domain::side?std::abs(fs):
                     std::max(std::abs(fm+fs),std::abs(fm-fs));
-                blockRootPeak[(size_t)root]=std::max(blockRootPeak[(size_t)root],
+                blockBandTerritoryPeak[(size_t)bandOrdinal]=std::max(blockBandTerritoryPeak[(size_t)bandOrdinal],
                     node.presenceMix*node.enableMix*bandPeak);
             }
-            for(int root=0;root<kTerritories;++root){
-                auto& gain=gainBands_[(size_t)root];
+            for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
+                auto& gain=gainBands_[(size_t)bandOrdinal];
                 if(gain.db==0.0)continue;
-                const auto domain=nodes_[(size_t)(root*2)].config.domain;
+                const auto domain=nodes_[(size_t)(bandOrdinal*2)].config.domain;
                 if(domain!=Domain::side)m=gain.filters[0].sample(m);
                 if(domain!=Domain::mid)s=gain.filters[1].sample(s);
             }
@@ -312,11 +312,11 @@ public:
             // MUTE removes its territory only in the assigned channel
             // domain. BAND OFF bypasses effects, not audio. MONO uses
             // that same independently filtered territory on SIDE only, so
-            // its audible width change extends throughout the actual root
+            // its audible width change extends throughout the actual band
             // boundaries, not just the narrower colour/compressor tap.
             // Continuous notch state + 10 ms wet smoothing prevent clicks.
-            for(int root=0;root<kTerritories;++root){
-                auto& node=nodes_[(size_t)(root*2)];
+            for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
+                auto& node=nodes_[(size_t)(bandOrdinal*2)];
                 const double muted=node.presenceMix*node.muteMix;
                 const double midMuted=node.config.domain==Domain::side?0.0:muted;
                 const double sideMuted=node.config.domain==Domain::mid?0.0:muted;
@@ -327,18 +327,18 @@ public:
                 // ringing cannot replay at the next engagement.
                 if(midMuted>1.e-8){
                     node.muteMidActive=true;
-                    auto& filter=rootMuteBands_[(size_t)root].filters[0];
+                    auto& filter=bandTerritoryMuteBands_[(size_t)bandOrdinal].filters[0];
                     m+=midMuted*(filter.sample(m)-m);
                 }else if(node.muteMidActive){
-                    rootMuteBands_[(size_t)root].filters[0].reset();
+                    bandTerritoryMuteBands_[(size_t)bandOrdinal].filters[0].reset();
                     node.muteMidActive=false;
                 }
                 if(sideWet>1.e-8){
                     node.muteSideActive=true;
-                    auto& filter=rootMuteBands_[(size_t)root].filters[1];
+                    auto& filter=bandTerritoryMuteBands_[(size_t)bandOrdinal].filters[1];
                     s+=sideWet*(filter.sample(s)-s);
                 }else if(node.muteSideActive){
-                    rootMuteBands_[(size_t)root].filters[1].reset();
+                    bandTerritoryMuteBands_[(size_t)bandOrdinal].filters[1].reset();
                     node.muteSideActive=false;
                 }
             }
@@ -365,11 +365,11 @@ public:
         meter_.sideRms=std::sqrt(sumS/(double)count);
         meter_.spaceApplied=appliedSpace_;
         meter_.largestGrDb=greatestGr;
-        for(int root=0;root<kTerritories;++root){
-            const auto& node=nodes_[(size_t)(root*2)];
-            meter_.rootPeakDb[(size_t)root]=20.0*std::log10(std::max(1.0e-12,blockRootPeak[(size_t)root]));
+        for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
+            const auto& node=nodes_[(size_t)(bandOrdinal*2)];
+            meter_.bandTerritoryPeakDb[(size_t)bandOrdinal]=20.0*std::log10(std::max(1.0e-12,blockBandTerritoryPeak[(size_t)bandOrdinal]));
             const double wet=node.compMix*node.presenceMix*node.enableMix;
-            meter_.dynamics[(size_t)root]={node.detectorDb,node.g2*wet,node.g1*wet};
+            meter_.dynamics[(size_t)bandOrdinal]={node.detectorDb,node.g2*wet,node.g1*wet};
         }
     }
 private:
@@ -388,9 +388,9 @@ private:
         bool muteMidActive=false,muteSideActive=false;
         Compressor profile=Compressor::optical3;
     };
-    void applyRootEffects(int root, double bandMid, double bandSide,
+    void applyBandTerritoryEffects(int bandOrdinal, double bandMid, double bandSide,
                           double& m, double& s, double& greatestGr) noexcept {
-        auto& node=nodes_[(size_t)(root*2)];
+        auto& node=nodes_[(size_t)(bandOrdinal*2)];
         const auto& c=node.config;
         const double originalM=m,originalS=s;
         const double a=1.0-gainSmoothingAlpha_;
@@ -399,7 +399,7 @@ private:
         node.muteMix+=a*((c.muted?1.0:0.0)-node.muteMix);
         // MID is already mono; its MONO flag must never suppress the untouched SIDE.
         // Keep the stored flag for session recall and smooth the effective routing.
-        const bool monoActive=rootMono_[(size_t)root]&&c.domain!=Domain::mid;
+        const bool monoActive=bandTerritoryMono_[(size_t)bandOrdinal]&&c.domain!=Domain::mid;
         node.monoMix+=a*((monoActive?1.0:0.0)-node.monoMix);
         node.compMix+=a*((c.comp==Compressor::off?0.0:1.0)-node.compMix);
         node.threshold+=a*(c.thresholdDb-node.threshold);
@@ -411,7 +411,7 @@ private:
             if(requested>1.0&&node.sideEnergy>1e-15)
                 allowed=std::min(requested,std::max(1.0,
                    std::sqrt(0.98*node.midEnergy/node.sideEnergy)));
-            // Only the SIDE content in this ROOT is changed.
+            // Only the SIDE content in this BAND is changed.
             s+=(allowed-1.0)*bandSide;
         }
         // Analyze the complex L/R cross-power at this band's center. Split
@@ -544,32 +544,32 @@ private:
                                              node.presenceMix);
         }
         // The final frequency-selective SIDE suppression is applied after
-        // root gain and dynamics in process().
+        // band gain and dynamics in process().
         const double active=node.presenceMix*node.enableMix;
         m=originalM+active*(m-originalM);
         s=originalS+active*(s-originalS);
     }
-    // Each root's two boundary handles determine the exact frequency
+    // Each band's two boundary handles determine the exact frequency
     // interval for BOTH the palette and the audible bandpass.
-    void updateSoloBand(int root) noexcept {
-        const auto a=nodes_[(size_t)(2*root)].config.hz;
-        const auto b=nodes_[(size_t)(2*root+1)].config.hz;
+    void updateSoloBand(int bandOrdinal) noexcept {
+        const auto a=nodes_[(size_t)(2*bandOrdinal)].config.hz;
+        const auto b=nodes_[(size_t)(2*bandOrdinal+1)].config.hz;
         const double low=std::min(a,b),high=std::max(a,b);
         const double phaseCenter=std::sqrt(std::max(20.0,low)*
                                            std::max(low+0.01,high));
-        auto& node=nodes_[(size_t)(root*2)];
+        auto& node=nodes_[(size_t)(bandOrdinal*2)];
         node.phaseLeft.set(sr_,phaseCenter);
         node.phaseRight.set(sr_,phaseCenter);
-        auto& tap=soloBands_[(size_t)root].filters;
+        auto& tap=soloBands_[(size_t)bandOrdinal].filters;
         tap[0].setEdge(sr_,low,true); tap[1].setEdge(sr_,high,false);
         tap[2].setEdge(sr_,low,true); tap[3].setEdge(sr_,high,false);
-        auto& gain=gainBands_[(size_t)root];
+        auto& gain=gainBands_[(size_t)bandOrdinal];
         gain.shape=scalpel::bands::GainBand::fromEdges(sr_,low,high);
         gain.dirty=true;
-        auto& fxTap=rootFxBands_[(size_t)root].filters;
+        auto& fxTap=bandTerritoryFxBands_[(size_t)bandOrdinal].filters;
         fxTap[0].setEdge(sr_,low,true);fxTap[1].setEdge(sr_,high,false);
         fxTap[2].setEdge(sr_,low,true);fxTap[3].setEdge(sr_,high,false);
-        auto& mute=rootMuteBands_[(size_t)root].filters;
+        auto& mute=bandTerritoryMuteBands_[(size_t)bandOrdinal].filters;
         for(auto& filter:mute)filter.configure(sr_,low,high);
     }
     void updateFilters(int i) noexcept {
@@ -578,14 +578,14 @@ private:
         n.midTap.tap(sr_,n.config);n.sideTap.tap(sr_,n.config);
     }
     void updateBandGain() noexcept {
-        for(int root=0;root<kTerritories;++root){
-            auto& gain=gainBands_[(size_t)root];
-            const auto& c=nodes_[(size_t)(root*2)].config;
-            const double target=c.enabled&&c.present?rootGainDb_[(size_t)root]:0.0;
+        for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
+            auto& gain=gainBands_[(size_t)bandOrdinal];
+            const auto& c=nodes_[(size_t)(bandOrdinal*2)].config;
+            const double target=c.enabled&&c.present?bandTerritoryGainDb_[(size_t)bandOrdinal]:0.0;
             double next=target+(gain.db-target)*bandGainAlpha_;
             if(std::abs(next-target)<1.0e-5)next=target;
-            double q=rootQ_[(size_t)root]+(gain.q-rootQ_[(size_t)root])*bandGainAlpha_;
-            if(std::abs(q-rootQ_[(size_t)root])<1.e-5)q=rootQ_[(size_t)root];
+            double q=bandTerritoryQ_[(size_t)bandOrdinal]+(gain.q-bandTerritoryQ_[(size_t)bandOrdinal])*bandGainAlpha_;
+            if(std::abs(q-bandTerritoryQ_[(size_t)bandOrdinal])<1.e-5)q=bandTerritoryQ_[(size_t)bandOrdinal];
             if(next==gain.db&&q==gain.q&&!gain.dirty)continue;
             gain.q=q;
             gain.dirty=false;
@@ -631,11 +631,11 @@ private:
         meter_.spaceApplied=1.0;meter_.largestGrDb=0.0;
     }
     std::array<Node,kNodes> nodes_{};
-    struct RootBand { std::array<Filter,4> filters; };
-    struct RootMuteBand {
+    struct BandFilterBank { std::array<Filter,4> filters; };
+    struct BandMuteFilterBank {
         std::array<scalpel::experimental::CrossfadedBandStop,2> filters;
     };
-    std::array<RootBand,kTerritories> soloBands_{};
+    std::array<BandFilterBank,kTerritories> soloBands_{};
     struct BandGain {
         scalpel::bands::GainBand shape{};
         std::array<Filter,4> filters;
@@ -643,11 +643,11 @@ private:
         bool dirty=true;
     };
     std::array<BandGain,kTerritories> gainBands_{};
-    std::array<RootBand,kTerritories> rootFxBands_{};
-    std::array<RootMuteBand,kTerritories> rootMuteBands_{};
-    std::array<double,kTerritories> rootGainDb_{};
-    std::array<double,kTerritories> rootQ_{1.,1.,1.,1.,1.,1.,1.};
-    std::array<bool,kTerritories> rootMono_{};
+    std::array<BandFilterBank,kTerritories> bandTerritoryFxBands_{};
+    std::array<BandMuteFilterBank,kTerritories> bandTerritoryMuteBands_{};
+    std::array<double,kTerritories> bandTerritoryGainDb_{};
+    std::array<double,kTerritories> bandTerritoryQ_{1.,1.,1.,1.,1.,1.,1.};
+    std::array<bool,kTerritories> bandTerritoryMono_{};
     int gainCountdown_=0;
     double gainSmoothingAlpha_=0.99,bandGainAlpha_=0.99;
     double releaseMemoryAttack_=0.99,releaseMemoryDecay_=0.99;
@@ -664,4 +664,4 @@ private:
     double normalSoloMix_=1.0;
     Meter meter_{};
 };
-} // namespace prism::roots::v2
+} // namespace prism::bands::v2

@@ -40,7 +40,7 @@ inline bool verifyWeatherUI(){
     const auto* legacyChoice=dynamic_cast<juce::AudioParameterChoice*>(p->apvts.getParameter("sonar_weather_mode"));
     if(!legacyChoice||legacyChoice->choices.size()!=2||legacyChoice->convertTo0to1(1)!=1||p->apvts.getRawParameterValue("sonar_visual_style")->load()!=0||p->apvts.getRawParameterValue("juke_mode")->load()!=0)return fail("legacy normalized choice / fresh defaults");
     std::unique_ptr<juce::AudioProcessorEditor> editor(p->createEditor());editor->setSize(1120,755);
-    RootsGraph* graph=nullptr;for(auto* child:editor->getChildren())if(auto* g=dynamic_cast<RootsGraph*>(child))graph=g;if(!graph)return false;
+    BandsGraph* graph=nullptr;for(auto* child:editor->getChildren())if(auto* g=dynamic_cast<BandsGraph*>(child))graph=g;if(!graph)return false;
     editor->addToDesktop(0);editor->setTopLeftPosition(20,20);editor->setVisible(true);
     juce::AudioFormatManager musicFormats;musicFormats.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> musicReader(musicFormats.createReaderFor(juce::File::getCurrentWorkingDirectory().getChildFile("surgery-test-music.ogg")));
@@ -177,8 +177,8 @@ inline bool verifyWeatherUI(){
     // Re-run bit-exact audio and allocation checks across every new mode.
     editor->removeFromDesktop();
     // Benchmark update/simulation/upload + graph drawing, including two independent fields.
-    restored->prepareToPlay(48000,512);std::unique_ptr<juce::AudioProcessorEditor> editor2(restored->createEditor());RootsGraph* graph2=nullptr;
-    for(auto* child:editor2->getChildren())if(auto* g=dynamic_cast<RootsGraph*>(child))graph2=g;if(!graph2)return false;
+    restored->prepareToPlay(48000,512);std::unique_ptr<juce::AudioProcessorEditor> editor2(restored->createEditor());BandsGraph* graph2=nullptr;
+    for(auto* child:editor2->getChildren())if(auto* g=dynamic_cast<BandsGraph*>(child))graph2=g;if(!graph2)return false;
     auto cpuMs=[](){
 #if JUCE_WINDOWS
         FILETIME a,b,k,u;if(GetThreadTimes(GetCurrentThread(),&a,&b,&k,&u)){ULARGE_INTEGER kernel,user;kernel.LowPart=k.dwLowDateTime;kernel.HighPart=k.dwHighDateTime;user.LowPart=u.dwLowDateTime;user.HighPart=u.dwHighDateTime;return (kernel.QuadPart+user.QuadPart)/10000.;}

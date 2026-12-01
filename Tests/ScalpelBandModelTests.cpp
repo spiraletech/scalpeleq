@@ -123,15 +123,15 @@ int main(){
 
     // The right-click command and its enablement use the same
     // transactional model edit. Exercise every factory band and route.
-    for(int root=0;root<count;++root)for(auto target:{Domain::mid,Domain::side,Domain::stereo}){
+    for(int bandOrdinal=0;bandOrdinal<count;++bandOrdinal)for(auto target:{Domain::mid,Domain::side,Domain::stereo}){
         auto layout=movableFactory;
-        if(!layout.setDomain(root,target)||!layout.valid())return 26;
+        if(!layout.setDomain(bandOrdinal,target)||!layout.valid())return 26;
         for(int i=0;i<count;++i){
             const auto& a=layout.bands[(size_t)i];const auto& b=movableFactory.bands[(size_t)i];
             if(a.left!=b.left||a.right!=b.right||a.present!=b.present||
-                a.domain!=(i==root?target:Domain::stereo))return 27;
+                a.domain!=(i==bandOrdinal?target:Domain::stereo))return 27;
         }
-        if(!layout.setDomain(root,Domain::stereo))return 28;
+        if(!layout.setDomain(bandOrdinal,Domain::stereo))return 28;
     }
     auto linked=movableFactory;
     if(!linked.connect(1,Anchor::right,2,Anchor::left)

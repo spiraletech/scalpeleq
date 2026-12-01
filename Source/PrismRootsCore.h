@@ -1,6 +1,6 @@
 #pragma once
 
-// ROOTS experimental C++20 DSP kernel. NOT connected to PRISM v1.2's signal path.
+// BANDS experimental C++20 DSP kernel. NOT connected to PRISM v1.2's signal path.
 // No allocation, I/O, locks, or UI work in process().
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <numbers>
 
-namespace prism::roots {
+namespace prism::bands {
 constexpr int kTerritories=7, kNodesPerTerritory=2, kNodeCount=14;
 enum class Domain { stereo, mid, side };
 
@@ -151,4 +151,4 @@ private:
     std::array<std::array<Biquad,2>,kNodeCount> filters_{};
     StereoMeter meters_{};
 };
-} // namespace prism::roots
+} // namespace prism::bands

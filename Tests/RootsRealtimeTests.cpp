@@ -3,7 +3,7 @@
 #include <iostream>
 #include <numbers>
 #include <vector>
-using namespace prism::roots::v2;
+using namespace prism::bands::v2;
 constexpr double sr=48000.0;
 constexpr int n=16384;
 bool approx(double a,double b,double tol){return std::abs(a-b)<tol;}
@@ -36,7 +36,7 @@ int main(){
         if(l!=beforeL||r!=beforeR){std::cerr<<"A FAIL bypass\n";return 1;}
         std::cout<<"A PASS bit-exact neutral bypass\n";
     }
-    // PROOF B: Exactly one gain per parent ROOT, with ±60 dB limits.
+    // PROOF B: Exactly one gain per parent BAND, with ±60 dB limits.
     // Changing either boundary alters the gain territory without assigning
     // any gain or vertical movement to the handle.
     {
@@ -52,29 +52,29 @@ int main(){
         if(l!=dry||r!=dry){
             std::cerr<<"B FAIL obsolete handle gain still audible\n";return 2;
         }
-        engine.setRootGain(0,6.0);
-        if(engine.rootGain(0)!=6.0 || engine.rootGain(1)!=0.0)return 2;
+        engine.setBandTerritoryGain(0,6.0);
+        if(engine.bandTerritoryGain(0)!=6.0 || engine.bandTerritoryGain(1)!=0.0)return 2;
         sine(l,r,1000.0,0.01);
         engine.process(l.data(),r.data(),n);
         const double boost=20.0*std::log10(amplitude(l,1000.0)/amplitude(dry,1000.0));
         if(!(boost>2.5&&boost<8.0)){
             std::cerr<<"B FAIL root gain boost "<<boost<<"\n";return 2;
         }
-        engine.setRootGain(0,-6.0);
+        engine.setBandTerritoryGain(0,-6.0);
         sine(l,r,1000.0,0.01);
         engine.process(l.data(),r.data(),n);
         const double cut=20.0*std::log10(amplitude(l,1000.0)/amplitude(dry,1000.0));
         if(!(cut<1.0)){
             std::cerr<<"B FAIL root gain attenuation "<<cut<<"\n";return 2;
         }
-        engine.setRootGain(0,10000.0);
-        if(engine.rootGain(0)!=60.0)return 2;
-        engine.setRootGain(0,-10000.0);
-        if(engine.rootGain(0)!=-60.0)return 2;
+        engine.setBandTerritoryGain(0,10000.0);
+        if(engine.bandTerritoryGain(0)!=60.0)return 2;
+        engine.setBandTerritoryGain(0,-10000.0);
+        if(engine.bandTerritoryGain(0)!=-60.0)return 2;
         std::cout<<"B PASS per-root-only gain, retired node gain, and ±60 clamp\n";
     }
-    // PROOF C: SOLO listens to the interval defined by TWO nodes of ROOT 1.
-    // Selecting/switching ROOT 2 changes the audition over an 8ms crossfade.
+    // PROOF C: SOLO listens to the interval defined by TWO nodes of BAND 1.
+    // Selecting/switching BAND 2 changes the audition over an 8ms crossfade.
     {
         Engine engine(sr);std::vector<float> l(n),r(n);
         for(int i=0;i<n;++i){
@@ -84,21 +84,21 @@ int main(){
         }
         auto a=engine.get(0);a.hz=550;engine.config(0,a);
         auto b=engine.get(1);b.hz=1800;engine.config(1,b);
-        engine.setSoloRoot(0);
+        engine.setSoloBandTerritory(0);
         engine.process(l.data(),r.data(),n);
         const auto high=amplitude(l,1000.0);
         const auto low=amplitude(l,100.0);
         if(!(high>0.075&&high>8.0*low)){
             std::cerr<<"C FAIL root-band specificity "<<high<<","<<low<<"\n";return 3;
         }
-        // The same parent ROOT gain must work while that ROOT is soloed.
-        engine.setRootGain(0,6.0);
+        // The same parent BAND gain must work while that BAND is soloed.
+        engine.setBandTerritoryGain(0,6.0);
         sine(l,r,1000.0,0.15);
         engine.process(l.data(),r.data(),n);
         if(!(amplitude(l,1000.0)>high*1.65)){
             std::cerr<<"C FAIL parent gain not audible in ROOT SOLO\n";return 3;
         }
-        engine.setSoloRoot(1);
+        engine.setSoloBandTerritory(1);
         std::vector<float> shortL(128),shortR(128);
         for(int i=0;i<128;++i)shortL[(size_t)i]=shortR[(size_t)i]=(float)
              (0.15*std::sin(2*std::numbers::pi*100.0*(i+n)/sr)
@@ -109,7 +109,7 @@ int main(){
         }
         std::vector<float> remainingL(512),remainingR(512);
         engine.process(remainingL.data(),remainingR.data(),512);
-        if(engine.soloTransitionSamplesRemaining()!=0||engine.soloRoot()!=1){
+        if(engine.soloTransitionSamplesRemaining()!=0||engine.soloBandTerritory()!=1){
             std::cerr<<"C FAIL unfinished root-level crossfade\n";return 3;
         }
         std::cout<<"C PASS whole-root bandpass audition and 8ms A/B crossfade\n";
@@ -120,7 +120,7 @@ int main(){
         Engine engine(sr);std::vector<float> l(n),r(n);
         sine(l,r,1000,0.65);
         const double dry=rms(l);
-        // Test inside the ROOT passband, not at the 2-pole filter
+        // Test inside the BAND passband, not at the 2-pole filter
         // crossover where partial cancellation can raise broadband RMS.
         Config c=engine.get(0);c.hz=200;c.q=2.0;c.comp=Compressor::fet4;
         c.thresholdDb=-30.0;c.detector=Detector::linked;
@@ -278,7 +278,7 @@ int main(){
         Engine engine(rate);
         for(int band=0;band<7;++band)if(engine.get(band*2).domain!=Domain::stereo)return 10;
         auto c=engine.get(8);c.domain=domain;engine.config(8,c);
-        engine.setRootGain(4,9.);
+        engine.setBandTerritoryGain(4,9.);
         const int frames=(int)rate;
         std::vector<float> l(frames),r(frames);
         for(int i=0;i<frames;++i){

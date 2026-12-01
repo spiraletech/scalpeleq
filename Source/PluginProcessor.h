@@ -90,40 +90,40 @@ public:
 
     static juce::String sectionId(int section, const juce::String& suffix);
     static juce::String crossoverId(int crossover);
-    static juce::String rootsNodeId(int node, const juce::String& suffix);
-    static juce::String carveId(int root, int slot, const juce::String& suffix);
+    static juce::String bandNodeId(int node, const juce::String& suffix);
+    static juce::String carveId(int bandOrdinal, int slot, const juce::String& suffix);
     // Message-thread, host-automatable node resets used by the graph double-click.
-    bool resetRootBoundary(int node);
-    bool resetCarveNode(int root, int slot);
-    static juce::String rootsRootSoloId(int root);
-    static juce::String rootsRootGainId(int root);
-    static juce::String rootsRootControlId(int root, const juce::String& suffix);
+    bool resetBandTerritoryBoundary(int node);
+    bool resetCarveNode(int bandOrdinal, int slot);
+    static juce::String bandTerritorySoloId(int bandOrdinal);
+    static juce::String bandTerritoryGainId(int bandOrdinal);
+    static juce::String bandTerritoryControlId(int bandOrdinal, const juce::String& suffix);
     static juce::String bandMuteId(int band);
-    prism::roots::v2::Meter getRootsMeter() const noexcept {
-        return { rootMeters[0].load(), rootMeters[1].load(), rootMeters[2].load(),
-                 rootMeters[3].load(), rootMeters[4].load() };
+    prism::bands::v2::Meter getBandsMeter() const noexcept {
+        return { bandTerritoryMeters[0].load(), bandTerritoryMeters[1].load(), bandTerritoryMeters[2].load(),
+                 bandTerritoryMeters[3].load(), bandTerritoryMeters[4].load() };
     }
     void setAnalyzerDomain(int domain) noexcept { analyzerDomain_.store(juce::jlimit(0,2,domain)); }
     int getMasterDomain() const noexcept { return juce::roundToInt(masterDomainValue_->load()); }
     int getAnalyzerDomain() const noexcept { return measuredAnalyzerDomain_.load(); }
-    float getCarveGainDb(int root,int slot) const noexcept {
-        const auto index=(size_t)(root*4+slot);
+    float getCarveGainDb(int bandOrdinal,int slot) const noexcept {
+        const auto index=(size_t)(bandOrdinal*4+slot);
         const auto signedGain=carveGainParameters[index]->load();
         return signedGain!=0.f?signedGain:-carveParameters[index][2]->load();
     }
-    float getRootBandPeakDb(int root) const noexcept {
-        return root>=0&&root<numSections?rootBandPeakDb[(size_t)root].load():-144.f;
+    float getBandPeakDb(int bandOrdinal) const noexcept {
+        return bandOrdinal>=0&&bandOrdinal<numSections?bandPeakDb_[(size_t)bandOrdinal].load():-144.f;
     }
-    float getHeldRootBandPeakDb(int root) const noexcept {
-        return root >= 0 && root < numSections ? heldPeak(root) : -144.f;
+    float getHeldBandPeakDb(int bandOrdinal) const noexcept {
+        return bandOrdinal >= 0 && bandOrdinal < numSections ? heldPeak(bandOrdinal) : -144.f;
     }
-    std::array<float,3> getBandDynamics(int root) const noexcept {
-        const auto& values=bandDynamics_[(size_t)juce::jlimit(0,numSections-1,root)];
+    std::array<float,3> getBandDynamics(int bandOrdinal) const noexcept {
+        const auto& values=bandDynamics_[(size_t)juce::jlimit(0,numSections-1,bandOrdinal)];
         return {values[0].load(std::memory_order_relaxed),values[1].load(std::memory_order_relaxed),
                 values[2].load(std::memory_order_relaxed)};
     }
-    std::uint64_t getRootBandPeakRevision() const noexcept {
-        return rootBandPeakRevision_.load(std::memory_order_acquire);
+    std::uint64_t getBandPeakRevision() const noexcept {
+        return bandPeakRevision_.load(std::memory_order_acquire);
     }
     static const char* sectionName(int section) noexcept;
 
@@ -181,14 +181,14 @@ private:
     std::array<SectionState, numSections> sectionStates;
     std::array<juce::MemoryBlock, 2> comparisonStates;
     int comparisonSlot_ = 0;
-    struct RootParameters {
+    struct BandTerritoryParameters {
         // Legacy indices 0..11 are frozen for recall; the new COLOR DYNAMIC,
         // PHASE, and optical LIMIT controls append without reordering them.
         // Presence is appended at index 16. BAND OFF remains index 2 and
         // bypasses local effects; independent MUTE owns spectral removal.
         std::array<std::atomic<float>*, 17> values {};
     };
-    std::array<RootParameters, numSections> rootParameters;
+    std::array<BandTerritoryParameters, numSections> bandTerritoryParameters;
     std::array<std::array<std::atomic<float>*, 2>, 14> nodeParameters {};
     std::array<std::atomic<float>*,28> carveGainParameters {};
     std::array<std::atomic<float>*,numSections> dynamicsModeParameters {}, dynamicsOffsetParameters {}, dynamicsRatioParameters {};
@@ -198,8 +198,8 @@ private:
     std::atomic<float>* bypassValue = nullptr;
     std::atomic<float>* trimValue = nullptr;
     std::atomic<float>* masterDomainValue_ = nullptr;
-    std::array<std::atomic<double>, 5> rootMeters { 1.0, 0.0, 0.0, 1.0, 0.0 };
-    std::array<std::atomic<float>,numSections> rootBandPeakDb {};
+    std::array<std::atomic<double>, 5> bandTerritoryMeters { 1.0, 0.0, 0.0, 1.0, 0.0 };
+    std::array<std::atomic<float>,numSections> bandPeakDb_ {};
     std::array<std::array<std::atomic<float>,3>,numSections> bandDynamics_ {};
     // Each published hold carries its reset epoch, so an in-flight audio block
     // cannot repopulate a cleared reading from before RESET.
@@ -207,10 +207,10 @@ private:
     std::array<std::atomic<std::uint64_t>,numSections+1> heldPeaks_ {};
     float heldPeak(int index) const noexcept;
     void recordPeak(int index, float peak, std::uint32_t epoch) noexcept;
-    std::atomic<std::uint64_t> rootBandPeakRevision_ {0};
+    std::atomic<std::uint64_t> bandPeakRevision_ {0};
     juce::SmoothedValue<float> outputTrimSmoother, bypassMix, masterMidGain_, masterSideGain_;
     juce::AudioBuffer<float> dryScratch;
-    prism::roots::v2::Engine rootsEngine;
+    prism::bands::v2::Engine bandTerritoriesEngine;
     surgery::CarveEngine carveEngine, signedCarveEngine;
     std::array<std::atomic<float>, numSections> stereoActivity {};
     std::array<juce::String, numSections> soloParameterIds {};
@@ -294,7 +294,7 @@ private:
     void sanitizeCrossovers();
     void updateCrossoverCoefficients(int blockSamples);
     void processSevenSectionEngine(juce::AudioBuffer<float>& buffer);
-    void processRootsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch);
+    void processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch);
     void updateMeters(const juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch);
     void pushAnalyzerSamples(const juce::AudioBuffer<float>& buffer);
     void runAnalyzerThread();

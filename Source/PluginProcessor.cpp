@@ -36,7 +36,7 @@ bool finiteParameterState(const juce::XmlElement& xml,
         const auto id=child->getStringAttribute("id");
         bool transitionalMute=false;
         for(int band=0;band<PRISMVSTAudioProcessor::numSections;++band)
-            transitionalMute|=id==PRISMVSTAudioProcessor::rootsRootControlId(band,"mute");
+            transitionalMute|=id==PRISMVSTAudioProcessor::bandTerritoryControlId(band,"mute");
         if(parameters.getParameter(id)==nullptr&&!transitionalMute)continue;
         const auto text=child->getStringAttribute("value").trim();
         const auto* begin=text.toRawUTF8();
@@ -52,8 +52,8 @@ bool finiteParameterState(const juce::XmlElement& xml,
 const char* PRISMVSTAudioProcessor::sectionName(int section) noexcept
 {
     static constexpr std::array<const char*, numSections> names {
-        "ROOT 1", "ROOT 2", "ROOT 3", "ROOT 4",
-        "ROOT 5", "ROOT 6", "ROOT 7"
+        "BAND 1", "BAND 2", "BAND 3", "BAND 4",
+        "BAND 5", "BAND 6", "BAND 7"
     };
     return names[(size_t)juce::jlimit(0, numSections - 1, section)];
 }
@@ -63,9 +63,9 @@ juce::String PRISMVSTAudioProcessor::sectionId(int section, const juce::String& 
     return "section" + juce::String(section + 1) + "_" + suffix;
 }
 
-juce::String PRISMVSTAudioProcessor::rootsRootControlId(int root,const juce::String& suffix)
+juce::String PRISMVSTAudioProcessor::bandTerritoryControlId(int bandOrdinal,const juce::String& suffix)
 {
-    return "roots_root" + juce::String(root + 1) + "_" + suffix;
+    return "roots_root" + juce::String(bandOrdinal + 1) + "_" + suffix;
 }
 
 juce::String PRISMVSTAudioProcessor::bandMuteId(int band)
@@ -73,48 +73,48 @@ juce::String PRISMVSTAudioProcessor::bandMuteId(int band)
     return "band" + juce::String(band + 1) + "_mute";
 }
 
-juce::String PRISMVSTAudioProcessor::rootsRootGainId(int root)
+juce::String PRISMVSTAudioProcessor::bandTerritoryGainId(int bandOrdinal)
 {
-    return "roots_root" + juce::String(root + 1) + "_gain_db";
+    return "roots_root" + juce::String(bandOrdinal + 1) + "_gain_db";
 }
 
-juce::String PRISMVSTAudioProcessor::rootsRootSoloId(int root)
+juce::String PRISMVSTAudioProcessor::bandTerritorySoloId(int bandOrdinal)
 {
-    return "roots_root" + juce::String(root + 1) + "_solo";
+    return "roots_root" + juce::String(bandOrdinal + 1) + "_solo";
 }
 
-juce::String PRISMVSTAudioProcessor::carveId(int root,int slot,const juce::String& suffix)
+juce::String PRISMVSTAudioProcessor::carveId(int bandOrdinal,int slot,const juce::String& suffix)
 {
-    return "surgery_carve_r"+juce::String(root+1)+"_c"+juce::String(slot+1)+"_"+suffix;
+    return "surgery_carve_r"+juce::String(bandOrdinal+1)+"_c"+juce::String(slot+1)+"_"+suffix;
 }
 
-bool PRISMVSTAudioProcessor::resetRootBoundary(int node)
+bool PRISMVSTAudioProcessor::resetBandTerritoryBoundary(int node)
 {
-    if(node<0||node>=prism::roots::v2::kNodes)return false;
-    if(auto* parameter=apvts.getParameter(rootsNodeId(node,"hz"))) {
+    if(node<0||node>=prism::bands::v2::kNodes)return false;
+    if(auto* parameter=apvts.getParameter(bandNodeId(node,"hz"))) {
         parameter->beginChangeGesture();
         parameter->setValueNotifyingHost(parameter->convertTo0to1(
-            (float)prism::roots::v2::Engine::defaults[(size_t)node]));
+            (float)prism::bands::v2::Engine::defaults[(size_t)node]));
         parameter->endChangeGesture();
         return true;
     }
     return false;
 }
 
-bool PRISMVSTAudioProcessor::resetCarveNode(int root,int slot)
+bool PRISMVSTAudioProcessor::resetCarveNode(int bandOrdinal,int slot)
 {
-    if(root<0||root>=surgery::kRoots||slot<0||slot>=surgery::kSlots)return false;
+    if(bandOrdinal<0||bandOrdinal>=surgery::kBandTerritories||slot<0||slot>=surgery::kSlots)return false;
     // Center the neutral node inside its currently edited territory.
-    // The global 1 kHz factory value would land outside most ROOTS.
-    const float a=read(apvts,rootsNodeId(root*2,"hz"));
-    const float b=read(apvts,rootsNodeId(root*2+1,"hz"));
+    // The global 1 kHz factory value would land outside most BANDS.
+    const float a=read(apvts,bandNodeId(bandOrdinal*2,"hz"));
+    const float b=read(apvts,bandNodeId(bandOrdinal*2+1,"hz"));
     const double fraction=(slot+1.0)/5.0;
     const float low=juce::jmax(20.0f,std::min(a,b));
     const float high=juce::jmax(low,std::max(a,b));
     const float frequency=juce::jlimit(20.0f,20000.0f,
         (float)std::exp(std::log((double)low)+fraction*std::log(high/low)));
-    const auto assign=[this,root,slot](const char* suffix,float value) {
-        if(auto* parameter=apvts.getParameter(carveId(root,slot,suffix))) {
+    const auto assign=[this,bandOrdinal,slot](const char* suffix,float value) {
+        if(auto* parameter=apvts.getParameter(carveId(bandOrdinal,slot,suffix))) {
             parameter->beginChangeGesture();
             parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
             parameter->endChangeGesture();
@@ -131,7 +131,7 @@ bool PRISMVSTAudioProcessor::resetCarveNode(int root,int slot)
     return true;
 }
 
-juce::String PRISMVSTAudioProcessor::rootsNodeId(int node,const juce::String& suffix)
+juce::String PRISMVSTAudioProcessor::bandNodeId(int node,const juce::String& suffix)
 {
     return "roots_node" + juce::String(node + 1) + "_" + suffix;
 }
@@ -269,28 +269,28 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "PARAMETERS", createParameterLayout())
 {
-    const char* rootNames[] = { "gain_db", "mono", "on", "domain", "comp", "detector", "threshold",
+    const char* bandTerritoryNames[] = { "gain_db", "mono", "on", "domain", "comp", "detector", "threshold",
         "onyx_sparkle", "onyx_shine", "onyx_smooth", "onyx_tape", "solo",
         "color_dynamic", "phase", "limit_amount", "limit_on", "present" };
-    for (int root = 0; root < numSections; ++root)
+    for (int bandOrdinal = 0; bandOrdinal < numSections; ++bandOrdinal)
         for (int field = 0; field < 17; ++field)
-            rootParameters[(size_t)root].values[(size_t)field] = apvts.getRawParameterValue(rootsRootControlId(root, rootNames[field]));
+            bandTerritoryParameters[(size_t)bandOrdinal].values[(size_t)field] = apvts.getRawParameterValue(bandTerritoryControlId(bandOrdinal, bandTerritoryNames[field]));
     for (int node = 0; node < 14; ++node)
         for (int field = 0; field < 2; ++field)
-            nodeParameters[(size_t)node][(size_t)field] = apvts.getRawParameterValue(rootsNodeId(node, field == 0 ? "hz" : "q"));
+            nodeParameters[(size_t)node][(size_t)field] = apvts.getRawParameterValue(bandNodeId(node, field == 0 ? "hz" : "q"));
     const char* carveNames[] = { "on", "hz", "depth", "q", "threshold", "dynamic", "domain" };
-    for (int root = 0; root < 7; ++root)
+    for (int bandOrdinal = 0; bandOrdinal < 7; ++bandOrdinal)
         for (int slot = 0; slot < 4; ++slot)
             for (int field = 0; field < 7; ++field)
-                carveParameters[(size_t)(root * 4 + slot)][(size_t)field] = apvts.getRawParameterValue(carveId(root, slot, carveNames[field]));
-    for(int root=0;root<numSections;++root){
-        dynamicsModeParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"dynamics_mode"));
-        dynamicsOffsetParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"comp_offset"));
-        dynamicsRatioParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"comp_ratio"));
-        bandMuteParameters[(size_t)root]=apvts.getRawParameterValue(bandMuteId(root));
-        bandQParameters[(size_t)root]=apvts.getRawParameterValue(rootsRootControlId(root,"band_q"));
+                carveParameters[(size_t)(bandOrdinal * 4 + slot)][(size_t)field] = apvts.getRawParameterValue(carveId(bandOrdinal, slot, carveNames[field]));
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
+        dynamicsModeParameters[(size_t)bandOrdinal]=apvts.getRawParameterValue(bandTerritoryControlId(bandOrdinal,"dynamics_mode"));
+        dynamicsOffsetParameters[(size_t)bandOrdinal]=apvts.getRawParameterValue(bandTerritoryControlId(bandOrdinal,"comp_offset"));
+        dynamicsRatioParameters[(size_t)bandOrdinal]=apvts.getRawParameterValue(bandTerritoryControlId(bandOrdinal,"comp_ratio"));
+        bandMuteParameters[(size_t)bandOrdinal]=apvts.getRawParameterValue(bandMuteId(bandOrdinal));
+        bandQParameters[(size_t)bandOrdinal]=apvts.getRawParameterValue(bandTerritoryControlId(bandOrdinal,"band_q"));
         for(int slot=0;slot<4;++slot)
-            carveGainParameters[(size_t)(root*4+slot)]=apvts.getRawParameterValue(carveId(root,slot,"gain_db"));
+            carveGainParameters[(size_t)(bandOrdinal*4+slot)]=apvts.getRawParameterValue(carveId(bandOrdinal,slot,"gain_db"));
     }
     engineMode = apvts.getRawParameterValue("roots_engine_mode");
     bypassValue = apvts.getRawParameterValue("surgery_bypass");
@@ -306,24 +306,24 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
     for (int s = 0; s < numSections; ++s)
     {
         stereoActivity[(size_t)s].store(0.0f);
-        rootBandPeakDb[(size_t)s].store(-144.0f);
+        bandPeakDb_[(size_t)s].store(-144.0f);
         bandDynamics_[(size_t)s][0].store(-144.0f);
         soloParameterIds[(size_t)s] = sectionId(s, "solo");
         apvts.addParameterListener(soloParameterIds[(size_t)s], this);
     }
     for(int band=0;band<numSections;++band)
-        bandSoloParameterIds[(size_t)band]=rootsRootSoloId(band); // stable existing host ID
+        bandSoloParameterIds[(size_t)band]=bandTerritorySoloId(band); // stable existing host ID
     for(int node=0;node<14;++node) {
-        magneticFrequencyParameterIds[(size_t)node]=rootsNodeId(node,"hz");
+        magneticFrequencyParameterIds[(size_t)node]=bandNodeId(node,"hz");
         apvts.addParameterListener(magneticFrequencyParameterIds[(size_t)node],this);
     }
-    for(int root=0;root<numSections;++root) {
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal) {
         const std::array<juce::String,4> ids {
-            rootsRootControlId(root,"present"), rootsRootControlId(root,"domain"),
-            rootsRootControlId(root,"left_link"), rootsRootControlId(root,"right_link")
+            bandTerritoryControlId(bandOrdinal,"present"), bandTerritoryControlId(bandOrdinal,"domain"),
+            bandTerritoryControlId(bandOrdinal,"left_link"), bandTerritoryControlId(bandOrdinal,"right_link")
         };
         for(int field=0;field<4;++field) {
-            const auto index=(size_t)(root*4+field);
+            const auto index=(size_t)(bandOrdinal*4+field);
             magneticStateParameterIds[index]=ids[(size_t)field];
             apvts.addParameterListener(magneticStateParameterIds[index],this);
         }
@@ -365,8 +365,8 @@ unsigned PRISMVSTAudioProcessor::getBandSoloMask() const noexcept
 {
     unsigned mask=0;
     for(int band=0;band<numSections;++band)
-        if(rootParameters[(size_t)band].values[16]->load()>=0.5f
-           &&rootParameters[(size_t)band].values[11]->load()>=0.5f)
+        if(bandTerritoryParameters[(size_t)band].values[16]->load()>=0.5f
+           &&bandTerritoryParameters[(size_t)band].values[11]->load()>=0.5f)
             mask|=1u<<band;
     return mask;
 }
@@ -404,16 +404,16 @@ scalpel::bands::Model PRISMVSTAudioProcessor::readMagneticBandModel() const noex
 {
     using namespace scalpel::bands;
     Model model;
-    for(int root=0;root<numSections;++root) {
-        auto& band=model.bands[(size_t)root];
-        band.present=rootParameters[(size_t)root].values[16]->load()>=0.5f;
-        band.left=nodeParameters[(size_t)(root*2)][0]->load();
-        band.right=nodeParameters[(size_t)(root*2+1)][0]->load();
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal) {
+        auto& band=model.bands[(size_t)bandOrdinal];
+        band.present=bandTerritoryParameters[(size_t)bandOrdinal].values[16]->load()>=0.5f;
+        band.left=nodeParameters[(size_t)(bandOrdinal*2)][0]->load();
+        band.right=nodeParameters[(size_t)(bandOrdinal*2+1)][0]->load();
         band.domain=(Domain)juce::jlimit(0,2,juce::roundToInt(
-            rootParameters[(size_t)root].values[3]->load()));
+            bandTerritoryParameters[(size_t)bandOrdinal].values[3]->load()));
         for(int anchor=0;anchor<2;++anchor) {
             const auto suffix=anchor==0?"left_link":"right_link";
-            const int encoded=juce::roundToInt(read(apvts,rootsRootControlId(root,suffix)));
+            const int encoded=juce::roundToInt(read(apvts,bandTerritoryControlId(bandOrdinal,suffix)));
             band.links[(size_t)anchor]=encoded>=0&&encoded<14
                 ?Link{encoded/2,encoded%2?Anchor::right:Anchor::left}:Link{};
         }
@@ -440,21 +440,21 @@ void PRISMVSTAudioProcessor::setMagneticBandModel(const scalpel::bands::Model& m
             if(parameter->getValue()!=normal) parameter->setValueNotifyingHost(normal);
         }
     };
-    for(int root=0;root<count;++root) {
-        const auto& band=model.bands[(size_t)root];
+    for(int bandOrdinal=0;bandOrdinal<count;++bandOrdinal) {
+        const auto& band=model.bands[(size_t)bandOrdinal];
         if(band.present){
-            assign(magneticFrequencyParameterIds[(size_t)(root*2)],(float)band.left);
-            assign(magneticFrequencyParameterIds[(size_t)(root*2+1)],(float)band.right);
-            assign(magneticStateParameterIds[(size_t)(root*4+1)],(float)band.domain);
+            assign(magneticFrequencyParameterIds[(size_t)(bandOrdinal*2)],(float)band.left);
+            assign(magneticFrequencyParameterIds[(size_t)(bandOrdinal*2+1)],(float)band.right);
+            assign(magneticStateParameterIds[(size_t)(bandOrdinal*4+1)],(float)band.domain);
         }else{
-            assign(bandSoloParameterIds[(size_t)root],0.f);
+            assign(bandSoloParameterIds[(size_t)bandOrdinal],0.f);
         }
-        assign(magneticStateParameterIds[(size_t)(root*4)],band.present?1.f:0.f);
+        assign(magneticStateParameterIds[(size_t)(bandOrdinal*4)],band.present?1.f:0.f);
         for(int anchor=0;anchor<2;++anchor){
             const auto connection=band.links[(size_t)anchor];
             const float encoded=connection.band<0?-1.f:
                 (float)(connection.band*2+(connection.anchor==Anchor::right));
-            assign(magneticStateParameterIds[(size_t)(root*4+2+anchor)],encoded);
+            assign(magneticStateParameterIds[(size_t)(bandOrdinal*4+2+anchor)],encoded);
         }
     }
     magneticEditSequence.fetch_add(1);
@@ -477,17 +477,17 @@ void PRISMVSTAudioProcessor::sanitizeMagneticBandState()
         if(auto* parameter=apvts.getParameter(id))
             parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
     };
-    for(int root=0;root<numSections;++root) {
-        const auto& band=lastValidBandModel_.bands[(size_t)root];
-        assign(rootsRootControlId(root,"present"),band.present?1.f:0.f);
-        assign(rootsRootControlId(root,"domain"),(float)band.domain);
-        assign(rootsNodeId(root*2,"hz"),(float)band.left);
-        assign(rootsNodeId(root*2+1,"hz"),(float)band.right);
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal) {
+        const auto& band=lastValidBandModel_.bands[(size_t)bandOrdinal];
+        assign(bandTerritoryControlId(bandOrdinal,"present"),band.present?1.f:0.f);
+        assign(bandTerritoryControlId(bandOrdinal,"domain"),(float)band.domain);
+        assign(bandNodeId(bandOrdinal*2,"hz"),(float)band.left);
+        assign(bandNodeId(bandOrdinal*2+1,"hz"),(float)band.right);
         for(int anchor=0;anchor<2;++anchor) {
             const auto connection=band.links[(size_t)anchor];
             const float encoded=connection.band<0?-1.f:
                 (float)(connection.band*2+(connection.anchor==Anchor::right?1:0));
-            assign(rootsRootControlId(root,anchor==0?"left_link":"right_link"),encoded);
+            assign(bandTerritoryControlId(bandOrdinal,anchor==0?"left_link":"right_link"),encoded);
         }
     }
     sanitizingMagneticState_=false;
@@ -599,29 +599,29 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
             juce::NormalisableRange<float>(-1.0f, 1.0f, 0.001f), 0.0f));
     }
 
-    // ROOTS replaces the visible six-knob interface. Keep legacy parameter
-    // IDs for saved Alpha compatibility; the dedicated ROOTS path ignores them.
+    // BANDS replaces the visible six-knob interface. Keep legacy parameter
+    // IDs for saved Alpha compatibility; the dedicated BANDS path ignores them.
     p.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID { "roots_engine_mode", 1 }, "ROOTS Engine", true));
+        juce::ParameterID { "roots_engine_mode", 1 }, "BAND Engine", true));
     p.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID { "roots_mono", 1 }, "ROOTS Mono", false));
+        juce::ParameterID { "roots_mono", 1 }, "BAND Mono", false));
     p.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "scalpel_xray", 1 }, "X-RAY Visualizer", true));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID { "roots_space", 1 }, "ROOTS Space",
+        juce::ParameterID { "roots_space", 1 }, "BAND Space",
         juce::NormalisableRange<float>(0.0f,100.0f,0.1f),50.0f));
 
-    for(int root=0;root<numSections;++root)
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal)
     {
         p.push_back(std::make_unique<juce::AudioParameterBool>(
-            juce::ParameterID { rootsRootSoloId(root), 1 },
-            "BAND "+juce::String(root+1)+" SOLO",false));
+            juce::ParameterID { bandTerritorySoloId(bandOrdinal), 1 },
+            "BAND "+juce::String(bandOrdinal+1)+" SOLO",false));
         p.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID { rootsRootGainId(root), 1 },
-            juce::String(sectionName(root)) + " ROOT Gain",
+            juce::ParameterID { bandTerritoryGainId(bandOrdinal), 1 },
+            juce::String(sectionName(bandOrdinal)) + " Gain",
             juce::NormalisableRange<float>(-60.0f,60.0f,0.01f),0.0f));
-        const auto id=[root](const char* suffix){return rootsRootControlId(root,suffix);};
-        const auto label=juce::String(sectionName(root))+" ";
+        const auto id=[bandOrdinal](const char* suffix){return bandTerritoryControlId(bandOrdinal,suffix);};
+        const auto label=juce::String(sectionName(bandOrdinal))+" ";
         p.push_back(std::make_unique<juce::AudioParameterBool>(
             juce::ParameterID{id("on"),1},label+"Enabled",true));
         p.push_back(std::make_unique<juce::AudioParameterBool>(
@@ -645,27 +645,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
 
     // The v1.0 global ONYX IDs remain registered for session compatibility;
     // they no longer alter the master bus.
-    for (int root=0;root<numSections;++root)
+    for (int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal)
         for(const auto& fx:std::array<std::pair<const char*,const char*>,4> {{
             {"sparkle","Sparkle"},{"shine","Shine"},{"smooth","Smoothening"},{"tape","Vintage Tape"} }})
             p.push_back(std::make_unique<juce::AudioParameterFloat>(
-                juce::ParameterID { rootsRootControlId(root,juce::String("onyx_")+fx.first), 1 },
-                juce::String(sectionName(root))+" ONYX "+fx.second,
+                juce::ParameterID { bandTerritoryControlId(bandOrdinal,juce::String("onyx_")+fx.first), 1 },
+                juce::String(sectionName(bandOrdinal))+" ONYX "+fx.second,
                 juce::NormalisableRange<float>(0.0f,100.0f,0.1f),0.0f));
     // Newly allocated IDs cannot collide with existing ONYX/CARVE automation.
-    for(int root=0;root<numSections;++root){
-        const auto label=juce::String(sectionName(root))+" ";
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
+        const auto label=juce::String(sectionName(bandOrdinal))+" ";
         p.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{rootsRootControlId(root,"color_dynamic"),1},label+"COLOR Dynamic",
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"color_dynamic"),1},label+"COLOR Dynamic",
             juce::NormalisableRange<float>(0.0f,100.0f,0.1f),0.0f));
         p.push_back(std::make_unique<juce::AudioParameterBool>(
-            juce::ParameterID{rootsRootControlId(root,"phase"),1},
-            juce::String("BAND ")+juce::String(root+1)+" PHASE CORRECTION",false));
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"phase"),1},
+            juce::String("BAND ")+juce::String(bandOrdinal+1)+" PHASE CORRECTION",false));
         p.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{rootsRootControlId(root,"limit_amount"),1},label+"LIMIT Optical Amount",
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"limit_amount"),1},label+"LIMIT Optical Amount",
             juce::NormalisableRange<float>(0.0f,100.0f,0.1f),0.0f));
         p.push_back(std::make_unique<juce::AudioParameterBool>(
-            juce::ParameterID{rootsRootControlId(root,"limit_on"),1},label+"LIMIT Optical Enabled",false));
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"limit_on"),1},label+"LIMIT Optical Enabled",false));
     }
     for (const auto& effect : std::array<std::pair<const char*, const char*>,4> {{
         {"surgery_onyx_sparkle","ONYX Sparkle"}, {"surgery_onyx_shine","ONYX Shine"},
@@ -674,12 +674,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
             juce::ParameterID { effect.first, 1 }, effect.second,
             juce::NormalisableRange<float>(0.0f,100.0f,0.1f),0.0f));
     // Deprecated per-handle effect IDs are retained for old presets, but ignored
-    // by the ROOTS engine. Only the two Hz handles remain active.
-    for (int i=0;i<prism::roots::v2::kNodes;++i)
+    // by the BANDS engine. Only the two Hz handles remain active.
+    for (int i=0;i<prism::bands::v2::kNodes;++i)
     {
-        using namespace prism::roots::v2;
-        const auto id=[i](const char* suffix){return rootsNodeId(i,suffix);};
-        const juce::String name="ROOTS " + juce::String(i+1) + " ";
+        using namespace prism::bands::v2;
+        const auto id=[i](const char* suffix){return bandNodeId(i,suffix);};
+        const juce::String name="BAND BOUNDARY " + juce::String(i+1) + " ";
         juce::NormalisableRange<float> hzRange(20.0f,20000.0f,0.01f);
         hzRange.setSkewForCentre(1000.0f);
         p.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -731,18 +731,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     p.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "surgery_heat_view", 1 }, "Legacy Spectrum View (Retired)", false));
 
-    // Four original surgically controllable EQ nodes in each of seven ROOTS.
-    for(int root=0;root<surgery::kRoots;++root)
+    // Four original surgically controllable EQ nodes in each of seven BANDS.
+    for(int bandOrdinal=0;bandOrdinal<surgery::kBandTerritories;++bandOrdinal)
         for(int slot=0;slot<surgery::kSlots;++slot) {
-            const auto id=[root,slot](const char* s){return carveId(root,slot,s);};
-            const auto name=juce::String("CARVE ")+juce::String(root+1)+"/"+juce::String(slot+1)+" ";
+            const auto id=[bandOrdinal,slot](const char* s){return carveId(bandOrdinal,slot,s);};
+            const auto name=juce::String("CARVE ")+juce::String(bandOrdinal+1)+"/"+juce::String(slot+1)+" ";
             p.push_back(std::make_unique<juce::AudioParameterBool>(
                 juce::ParameterID{id("on"),1},name+"Enabled",false));
             juce::NormalisableRange<float> range(20.0f,20000.0f,0.01f);
             range.setSkewForCentre(1000.0f);
             p.push_back(std::make_unique<juce::AudioParameterFloat>(
                 juce::ParameterID{id("hz"),1},name+"Frequency",range,
-                surgery::defaultCarveHz(root,slot)));
+                surgery::defaultCarveHz(bandOrdinal,slot)));
             p.push_back(std::make_unique<juce::AudioParameterFloat>(
                 juce::ParameterID{id("depth"),1},name+"Cut Depth",
                 juce::NormalisableRange<float>(0.0f,36.0f,0.01f),0.0f));
@@ -766,10 +766,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     static constexpr unsigned colours[]{
         0xE05246,0xD99045,0x6EAA78,0x55BFCB,0x425D9B,0x9A63B8,0xD97A9C
     };
-    for(int root=0;root<7;++root)
+    for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)
         p.push_back(std::make_unique<juce::AudioParameterInt>(
-            juce::ParameterID{"surgery_root"+juce::String(root+1)+"_rgb",1},
-            "ROOT "+juce::String(root+1)+" Colour",0,16777215,(int)colours[root]));
+            juce::ParameterID{"surgery_root"+juce::String(bandOrdinal+1)+"_rgb",1},
+            "BAND "+juce::String(bandOrdinal+1)+" Colour",0,16777215,(int)colours[bandOrdinal]));
     // Append new IDs so every historical parameter and its ordering stays intact.
     p.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { "surgery_bypass", 1 }, "Surgery Bypass", false));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID { "surgery_output_db", 1 }, "Surgery Output Trim",
@@ -781,49 +781,49 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     p.push_back(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{"juke_mode",1},"JUKE Mode",juce::StringArray{"Real Jukebox","Storm Tube","Symbiote Flow","Pulse Rail","Ambient Idle","Off"},0));
     // Magnetic lifecycle state is appended after all historical IDs. Every
     // factory band remains present, matching the approved seven-band graph.
-    for(int root=0;root<numSections;++root){
-        const auto label=juce::String("BAND ")+juce::String(root+1)+" ";
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
+        const auto label=juce::String("BAND ")+juce::String(bandOrdinal+1)+" ";
         p.push_back(std::make_unique<BandPresenceParameter>(
-            juce::ParameterID{rootsRootControlId(root,"present"),1},
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"present"),1},
             label+"Present",true));
         p.push_back(std::make_unique<juce::AudioParameterInt>(
-            juce::ParameterID{rootsRootControlId(root,"left_link"),1},
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"left_link"),1},
             label+"Left Magnetic Link",-1,13,-1));
         p.push_back(std::make_unique<juce::AudioParameterInt>(
-            juce::ParameterID{rootsRootControlId(root,"right_link"),1},
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"right_link"),1},
             label+"Right Magnetic Link",-1,13,-1));
     }
-    for(int root=0;root<numSections;++root){
-        const auto label="BAND "+juce::String(root+1)+" ";
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
+        const auto label="BAND "+juce::String(bandOrdinal+1)+" ";
         p.push_back(std::make_unique<juce::AudioParameterChoice>(
-            juce::ParameterID{rootsRootControlId(root,"dynamics_mode"),1},
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"dynamics_mode"),1},
             label+"Dynamics Mode",juce::StringArray{"Disabled","Off","176E","CE1B"},1));
         p.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{rootsRootControlId(root,"comp_offset"),1},label+"Comp Calibration",
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"comp_offset"),1},label+"Comp Calibration",
             juce::NormalisableRange<float>(-9.0f,9.0f,0.1f),0.0f));
         for(int slot=0;slot<4;++slot)
             p.push_back(std::make_unique<juce::AudioParameterFloat>(
-                juce::ParameterID{carveId(root,slot,"gain_db"),1},
-                "CARVE "+juce::String(root+1)+"/"+juce::String(slot+1)+" Gain",
+                juce::ParameterID{carveId(bandOrdinal,slot,"gain_db"),1},
+                "CARVE "+juce::String(bandOrdinal+1)+"/"+juce::String(slot+1)+" Gain",
                 juce::NormalisableRange<float>(-40.0f,40.0f,0.01f),0.0f));
     }
     p.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"master_output_domain",1},"Master Output Domain",
         juce::StringArray{"Stereo","Mid","Side"},0));
-    for (int root=0; root<numSections; ++root)
+    for (int bandOrdinal=0; bandOrdinal<numSections; ++bandOrdinal)
         p.push_back(std::make_unique<juce::AudioParameterChoice>(
-            juce::ParameterID{rootsRootControlId(root,"comp_ratio"),1},
-            "BAND "+juce::String(root+1)+" Compressor Ratio",
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"comp_ratio"),1},
+            "BAND "+juce::String(bandOrdinal+1)+" Compressor Ratio",
             juce::StringArray{"AUTO","2:1","3:1","4:1","6:1","8:1","12:1","20:1"},0));
     // Append only: retain every historical host parameter ID and index.
-    for(int root=0;root<numSections;++root)
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal)
         p.push_back(std::make_unique<juce::AudioParameterBool>(
-            juce::ParameterID{bandMuteId(root),1},
-            "BAND "+juce::String(root+1)+" Mute",false));
-    for(int root=0;root<numSections;++root)
+            juce::ParameterID{bandMuteId(bandOrdinal),1},
+            "BAND "+juce::String(bandOrdinal+1)+" Mute",false));
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal)
         p.push_back(std::make_unique<juce::AudioParameterFloat>(
-            juce::ParameterID{rootsRootControlId(root,"band_q"),1},
-            "BAND "+juce::String(root+1)+" Relative Q",
+            juce::ParameterID{bandTerritoryControlId(bandOrdinal,"band_q"),1},
+            "BAND "+juce::String(bandOrdinal+1)+" Relative Q",
             juce::NormalisableRange<float>(0.5f,4.0f,0.01f),1.0f));
     // Appended visual-only parameter; preserve every previous ID and index.
     p.push_back(std::make_unique<juce::AudioParameterChoice>(
@@ -862,12 +862,12 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     bypassMix.setCurrentAndTargetValue(bypassValue->load() >= 0.5f ? 1.0f : 0.0f);
     inputPeakDb.store(kFloorDb); peakDb.store(kFloorDb); gainReductionDb.store(0);
     lufsShort.store(kFloorDb); lufsIntegrated.store(kFloorDb);
-    rootMeters[0].store(1); rootMeters[1].store(0); rootMeters[2].store(0); rootMeters[3].store(1); rootMeters[4].store(0);
-    for(auto& peak:rootBandPeakDb)peak.store(-144.f);
+    bandTerritoryMeters[0].store(1); bandTerritoryMeters[1].store(0); bandTerritoryMeters[2].store(0); bandTerritoryMeters[3].store(1); bandTerritoryMeters[4].store(0);
+    for(auto& peak:bandPeakDb_)peak.store(-144.f);
     for(auto& band:bandDynamics_){
         band[0].store(-144.f);band[1].store(0.f);band[2].store(0.f);
     }
-    rootsEngine.prepare(sampleRate);
+    bandTerritoriesEngine.prepare(sampleRate);
     carveEngine.prepare(sampleRate);
     signedCarveEngine.prepare(sampleRate);
     sanitizeCrossovers();
@@ -1306,12 +1306,12 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
         const double l=left[i],r=right[i],m=0.5*(l+r),s=0.5*(l-r);
         leftPower+=l*l;rightPower+=r*r;cross+=l*r;midPower+=m*m;sidePower+=s*s;
     }
-    rootMeters[0].store(leftPower>1e-20&&rightPower>1e-20?
+    bandTerritoryMeters[0].store(leftPower>1e-20&&rightPower>1e-20?
         std::clamp(cross/std::sqrt(leftPower*rightPower),-1.0,1.0):1.0);
-    rootMeters[1].store(std::sqrt(midPower/n));rootMeters[2].store(std::sqrt(sidePower/n));
+    bandTerritoryMeters[1].store(std::sqrt(midPower/n));bandTerritoryMeters[2].store(std::sqrt(sidePower/n));
     if(bypassMix.getCurrentValue()>=1.0f){
-        gainReductionDb.store(0);rootMeters[4].store(0);
-        for(auto& band:rootBandPeakDb)band.store(-144.f);
+        gainReductionDb.store(0);bandTerritoryMeters[4].store(0);
+        for(auto& band:bandPeakDb_)band.store(-144.f);
     }
 
     const auto count = (uint64_t)n * 2u;
@@ -1327,22 +1327,22 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
         ? (float)(-0.691 + 10.0 * std::log10(intMean)) : kFloorDb);
 }
 
-void PRISMVSTAudioProcessor::processRootsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch)
+void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch)
 {
-    using namespace prism::roots::v2;
+    using namespace prism::bands::v2;
     // Take one coherent boundary snapshot for the complete block. Host
     // automation can write parameters in any order, so reject an inverted or
     // same-domain-overlapping intermediate state before it reaches either DSP
     // engine. This is fixed-size, allocation-free and lock-free.
     const auto editSequence=magneticEditSequence.load();
     scalpel::bands::Model realtimeModel;
-    for(int root=0;root<numSections;++root) {
-        auto& band=realtimeModel.bands[(size_t)root];
-        band.present=rootParameters[(size_t)root].values[16]->load()>=0.5f;
-        band.left=nodeParameters[(size_t)(root*2)][0]->load();
-        band.right=nodeParameters[(size_t)(root*2+1)][0]->load();
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal) {
+        auto& band=realtimeModel.bands[(size_t)bandOrdinal];
+        band.present=bandTerritoryParameters[(size_t)bandOrdinal].values[16]->load()>=0.5f;
+        band.left=nodeParameters[(size_t)(bandOrdinal*2)][0]->load();
+        band.right=nodeParameters[(size_t)(bandOrdinal*2+1)][0]->load();
         band.domain=(scalpel::bands::Domain)juce::jlimit(0,2,juce::roundToInt(
-            rootParameters[(size_t)root].values[3]->load()));
+            bandTerritoryParameters[(size_t)bandOrdinal].values[3]->load()));
         band.links={}; // relationships are message-thread state, not DSP data
     }
     if((editSequence%2)==0&&editSequence==magneticEditSequence.load()&&realtimeModel.valid())
@@ -1356,55 +1356,55 @@ void PRISMVSTAudioProcessor::processRootsEngine(juce::AudioBuffer<float>& buffer
         if(!layout.bands[(size_t)band].present)soloMask&=~(1u<<band);
     // Historical global SPACE/MONO parameters remain for session recall,
     // but they are no longer exposed or allowed to alter this audio path.
-    rootsEngine.setSpace(50.0);
-    rootsEngine.setMono(false);
-    rootsEngine.setBandSoloMask(soloMask);
-    for(int root=0;root<numSections;++root){
-        rootsEngine.setRootGain(root,rootParameters[(size_t)root].values[0]->load());
-        rootsEngine.setRootQ(root,bandQParameters[(size_t)root]->load());
-        rootsEngine.setRootMono(root,
-            rootParameters[(size_t)root].values[1]->load()>=0.5f);
+    bandTerritoriesEngine.setSpace(50.0);
+    bandTerritoriesEngine.setMono(false);
+    bandTerritoriesEngine.setBandSoloMask(soloMask);
+    for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
+        bandTerritoriesEngine.setBandTerritoryGain(bandOrdinal,bandTerritoryParameters[(size_t)bandOrdinal].values[0]->load());
+        bandTerritoriesEngine.setBandTerritoryQ(bandOrdinal,bandQParameters[(size_t)bandOrdinal]->load());
+        bandTerritoriesEngine.setBandTerritoryMono(bandOrdinal,
+            bandTerritoryParameters[(size_t)bandOrdinal].values[1]->load()>=0.5f);
     }
     for(int i=0;i<kNodes;++i)
     {
         Config c;
-        const int root=i/2;
-        const auto& band=layout.bands[(size_t)root];
+        const int bandOrdinal=i/2;
+        const auto& band=layout.bands[(size_t)bandOrdinal];
         c.hz=i%2==0?band.left:band.right;
         c.gainDb=0.0; // retained obsolete host parameter is ignored
         c.q=nodeParameters[(size_t)i][1]->load();
         c.present=band.present;
-        c.enabled=rootParameters[(size_t)root].values[2]->load()>=0.5f;
-        c.muted=bandMuteParameters[(size_t)root]->load()>=0.5f;
+        c.enabled=bandTerritoryParameters[(size_t)bandOrdinal].values[2]->load()>=0.5f;
+        c.muted=bandMuteParameters[(size_t)bandOrdinal]->load()>=0.5f;
         c.solo=false; // BAND membership is authoritative
         c.domain=static_cast<Domain>(band.domain);
-        c.space=50.0; // deprecated invisible ROOT SPACE neutralized
-        const int mode=juce::roundToInt(dynamicsModeParameters[(size_t)root]->load());
+        c.space=50.0; // deprecated invisible BAND SPACE neutralized
+        const int mode=juce::roundToInt(dynamicsModeParameters[(size_t)bandOrdinal]->load());
         c.comp=mode==2?Compressor::dynamics176E:mode==3?Compressor::dynamicsCE1B:Compressor::off;
-        c.compOffsetDb=dynamicsOffsetParameters[(size_t)root]->load();
+        c.compOffsetDb=dynamicsOffsetParameters[(size_t)bandOrdinal]->load();
         constexpr std::array<double,8> ratios{0,2,3,4,6,8,12,20};
-        c.compRatio=ratios[(size_t)juce::jlimit(0,7,juce::roundToInt(dynamicsRatioParameters[(size_t)root]->load()))];
-        c.phase=rootParameters[(size_t)root].values[13]->load()>=0.5f;
+        c.compRatio=ratios[(size_t)juce::jlimit(0,7,juce::roundToInt(dynamicsRatioParameters[(size_t)bandOrdinal]->load()))];
+        c.phase=bandTerritoryParameters[(size_t)bandOrdinal].values[13]->load()>=0.5f;
         // The front panel has a dedicated LIMIT switch but no third rotary.
         // A previously neutral 0% hidden amount must not turn LIMIT into a
         // placebo button. Use a musical optical default; the retained host
         // parameter can still override it for saved advanced automation.
-        const float amount=rootParameters[(size_t)root].values[14]->load();
-        c.limit=rootParameters[(size_t)root].values[15]->load()>=0.5f?
+        const float amount=bandTerritoryParameters[(size_t)bandOrdinal].values[14]->load();
+        c.limit=bandTerritoryParameters[(size_t)bandOrdinal].values[15]->load()>=0.5f?
             (amount<=0.001f?0.35f:juce::jlimit(0.0f,1.0f,amount*0.01f)):0.0f;
-        rootsEngine.config(i,c);
+        bandTerritoriesEngine.config(i,c);
     }
-    // Bounds come from actual ROOT handle positions, with smooth acoustic tails.
-    for(int root=0;root<surgery::kRoots;++root) {
-        const auto& band=layout.bands[(size_t)root];
-        const bool enabled=band.present&&rootParameters[(size_t)root].values[2]->load()>=0.5f;
+    // Bounds come from actual BAND handle positions, with smooth acoustic tails.
+    for(int bandOrdinal=0;bandOrdinal<surgery::kBandTerritories;++bandOrdinal) {
+        const auto& band=layout.bands[(size_t)bandOrdinal];
+        const bool enabled=band.present&&bandTerritoryParameters[(size_t)bandOrdinal].values[2]->load()>=0.5f;
         for(auto* engine:{&carveEngine,&signedCarveEngine}){
-            engine->bounds(root,(float)band.left,(float)band.right);
-            engine->rootEnabled(root,enabled);
-            engine->rootDomain(root,static_cast<surgery::Channel>(band.domain));
+            engine->bounds(bandOrdinal,(float)band.left,(float)band.right);
+            engine->bandTerritoryEnabled(bandOrdinal,enabled);
+            engine->bandTerritoryDomain(bandOrdinal,static_cast<surgery::Channel>(band.domain));
         }
         for(int slot=0;slot<surgery::kSlots;++slot) {
-            const auto& values = carveParameters[(size_t)(root*4+slot)];
+            const auto& values = carveParameters[(size_t)(bandOrdinal*4+slot)];
             surgery::CarveConfig c;
             c.enabled=values[0]->load()>=0.5f;
             c.hz=values[1]->load();
@@ -1413,41 +1413,41 @@ void PRISMVSTAudioProcessor::processRootsEngine(juce::AudioBuffer<float>& buffer
             c.thresholdDb=values[4]->load();
             c.dynamic=values[5]->load()>=0.5f;
             c.channel=(surgery::Channel)juce::roundToInt(values[6]->load());
-            const double signedGain=carveGainParameters[(size_t)(root*4+slot)]->load();
+            const double signedGain=carveGainParameters[(size_t)(bandOrdinal*4+slot)]->load();
             const bool enabled=c.enabled;
             c.enabled=enabled&&signedGain==0.0;
-            carveEngine.configure(root,slot,c);
+            carveEngine.configure(bandOrdinal,slot,c);
             c.enabled=enabled&&signedGain!=0.0;
             c.gainDb=signedGain;
             c.depthDb=0.0;
             c.channel=static_cast<surgery::Channel>(band.domain);
-            signedCarveEngine.configure(root,slot,c);
+            signedCarveEngine.configure(bandOrdinal,slot,c);
         }
     }
     if(buffer.getNumChannels()>=2)
-        rootsEngine.process(buffer.getWritePointer(0),buffer.getWritePointer(1),
+        bandTerritoriesEngine.process(buffer.getWritePointer(0),buffer.getWritePointer(1),
                             (size_t)buffer.getNumSamples(),&signedCarveEngine);
     if(buffer.getNumChannels()>=2)
         carveEngine.processBandSoloMask(buffer.getWritePointer(0),buffer.getWritePointer(1),
                             (size_t)buffer.getNumSamples(),soloMask);
-    const auto meters = rootsEngine.meter();
-    rootMeters[0].store(meters.correlation); rootMeters[1].store(meters.midRms);
-    rootMeters[2].store(meters.sideRms); rootMeters[3].store(meters.spaceApplied);
-    rootMeters[4].store(meters.largestGrDb);
+    const auto meters = bandTerritoriesEngine.meter();
+    bandTerritoryMeters[0].store(meters.correlation); bandTerritoryMeters[1].store(meters.midRms);
+    bandTerritoryMeters[2].store(meters.sideRms); bandTerritoryMeters[3].store(meters.spaceApplied);
+    bandTerritoryMeters[4].store(meters.largestGrDb);
     const bool measuring = bypassMix.getCurrentValue() < 1.f || bypassMix.getTargetValue() < 1.f;
-    for (int root=0; root<numSections; ++root) {
-        const auto peak = measuring ? std::max(kFloorDb, (float)meters.rootPeakDb[(size_t)root]) : kFloorDb;
-        rootBandPeakDb[(size_t)root].store(peak, std::memory_order_relaxed);
-        recordPeak(root, peak, bandPeakEpoch);
-        const auto& dynamics=meters.dynamics[(size_t)root];
-        auto& values=bandDynamics_[(size_t)root];
+    for (int bandOrdinal=0; bandOrdinal<numSections; ++bandOrdinal) {
+        const auto peak = measuring ? std::max(kFloorDb, (float)meters.bandTerritoryPeakDb[(size_t)bandOrdinal]) : kFloorDb;
+        bandPeakDb_[(size_t)bandOrdinal].store(peak, std::memory_order_relaxed);
+        recordPeak(bandOrdinal, peak, bandPeakEpoch);
+        const auto& dynamics=meters.dynamics[(size_t)bandOrdinal];
+        auto& values=bandDynamics_[(size_t)bandOrdinal];
         values[0].store(measuring?(float)dynamics.detectorDb:-144.f,std::memory_order_relaxed);
         values[1].store(measuring?(float)dynamics.reductionDb:0.f,std::memory_order_relaxed);
         values[2].store(measuring?(float)dynamics.liftDb:0.f,std::memory_order_relaxed);
     }
     // UI may consume a measurement only once. Otherwise stopping the host
     // after a loud block would refresh the red warning indefinitely.
-    rootBandPeakRevision_.fetch_add(1,std::memory_order_release);
+    bandPeakRevision_.fetch_add(1,std::memory_order_release);
     gainReductionDb.store((float)meters.largestGrDb);
 }
 
@@ -1484,7 +1484,7 @@ void PRISMVSTAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             dryScratch.copyFrom(c, 0, buffer, c, offset, count);
         float* channels[] = { buffer.getWritePointer(0, offset), buffer.getWritePointer(1, offset) };
         juce::AudioBuffer<float> chunk(channels, 2, count);
-        if (engineMode->load() >= 0.5f) processRootsEngine(chunk, bandPeakEpoch);
+        if (engineMode->load() >= 0.5f) processBandsEngine(chunk, bandPeakEpoch);
         else processSevenSectionEngine(chunk);
         for (int i = 0; i < count; ++i)
         {
@@ -1532,14 +1532,14 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             if(xml->getChildByAttribute("id","juke_mode")==nullptr){auto* v=xml->createNewChildElement("PARAM");v->setAttribute("id","juke_mode");const auto* old=xml->getChildByAttribute("id","sonar_weather_mode");v->setAttribute("value",old&&old->getDoubleAttribute("value")>=.5&&xml->getChildByAttribute("id","aura_color")&&xml->getChildByAttribute("id","aura_color")->getDoubleAttribute("value")>=.5?2.0:5.0);}
             // 1.0.7.7 states predate lifecycle/link parameters. Restore their
             // approved seven visible regions and leave them initially unlinked.
-            for(int root=0;root<numSections;++root){
-                const auto presence=rootsRootControlId(root,"present");
+            for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
+                const auto presence=bandTerritoryControlId(bandOrdinal,"present");
                 if(xml->getChildByAttribute("id",presence)==nullptr){
                     auto* value=xml->createNewChildElement("PARAM");
                     value->setAttribute("id",presence);value->setAttribute("value",1.0);
                 }
                 for(const auto* suffix:{"left_link","right_link"}){
-                    const auto id=rootsRootControlId(root,suffix);
+                    const auto id=bandTerritoryControlId(bandOrdinal,suffix);
                     if(xml->getChildByAttribute("id",id)==nullptr){
                         auto* value=xml->createNewChildElement("PARAM");
                         value->setAttribute("id",id);value->setAttribute("value",-1.0);
@@ -1553,19 +1553,19 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             };
             std::array<juce::XmlElement*,14> frequencies {};
             bool previousFactory=true;
-            for(int root=0;root<numSections;++root){
+            for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
                 const auto value=[&](const juce::String& id,double fallback){
                     const auto* parameter=xml->getChildByAttribute("id",id);
                     return parameter?parameter->getDoubleAttribute("value"):fallback;
                 };
-                if(value(rootsRootControlId(root,"present"),1.0)<0.5
-                    ||value(rootsRootControlId(root,"domain"),0.0)!=0.0
-                    ||value(rootsRootControlId(root,"left_link"),-1.0)>=0.0
-                    ||value(rootsRootControlId(root,"right_link"),-1.0)>=0.0)
+                if(value(bandTerritoryControlId(bandOrdinal,"present"),1.0)<0.5
+                    ||value(bandTerritoryControlId(bandOrdinal,"domain"),0.0)!=0.0
+                    ||value(bandTerritoryControlId(bandOrdinal,"left_link"),-1.0)>=0.0
+                    ||value(bandTerritoryControlId(bandOrdinal,"right_link"),-1.0)>=0.0)
                     previousFactory=false;
             }
             for(size_t node=0;node<frequencies.size();++node){
-                auto* frequency=xml->getChildByAttribute("id",rootsNodeId((int)node,"hz"));
+                auto* frequency=xml->getChildByAttribute("id",bandNodeId((int)node,"hz"));
                 frequencies[node]=frequency;
                 if(frequency==nullptr||std::abs(frequency->getDoubleAttribute("value")
                     -previousDefaults[node])>0.005)previousFactory=false;
@@ -1579,24 +1579,24 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
                 parameter->setAttribute("id",id);
                 parameter->setAttribute("value",value);
             };
-            for(int root=0;root<numSections;++root){
-                addDefault(rootsRootControlId(root,"dynamics_mode"),1.0);
-                addDefault(rootsRootControlId(root,"comp_offset"));
-                addDefault(rootsRootControlId(root,"comp_ratio"));
-                addDefault(rootsRootControlId(root,"band_q"),1.0);
+            for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
+                addDefault(bandTerritoryControlId(bandOrdinal,"dynamics_mode"),1.0);
+                addDefault(bandTerritoryControlId(bandOrdinal,"comp_offset"));
+                addDefault(bandTerritoryControlId(bandOrdinal,"comp_ratio"));
+                addDefault(bandTerritoryControlId(bandOrdinal,"band_q"),1.0);
                 // Old BAND OFF meant spectral mute. Preserve that sound on
                 // recall, while new saves explicitly store independent MUTE.
-                const auto* oldOn=xml->getChildByAttribute("id",rootsRootControlId(root,"on"));
-                // The unpublished WP-02 prototype used a legacy ROOTS ID.
+                const auto* oldOn=xml->getChildByAttribute("id",bandTerritoryControlId(bandOrdinal,"on"));
+                // The unpublished WP-02 prototype used a legacy BANDS ID.
                 // Accept it only when reading saved state; never register it.
-                const auto muteId=bandMuteId(root);
-                if(auto* oldMute=xml->getChildByAttribute("id",rootsRootControlId(root,"mute"))){
+                const auto muteId=bandMuteId(bandOrdinal);
+                if(auto* oldMute=xml->getChildByAttribute("id",bandTerritoryControlId(bandOrdinal,"mute"))){
                     if(xml->getChildByAttribute("id",muteId)==nullptr)
                         oldMute->setAttribute("id",muteId);
                     else xml->removeChildElement(oldMute,true);
                 }
                 addDefault(muteId,oldOn&&oldOn->getDoubleAttribute("value")<0.5?1.0:0.0);
-                for(int slot=0;slot<4;++slot)addDefault(carveId(root,slot,"gain_db"));
+                for(int slot=0;slot<4;++slot)addDefault(carveId(bandOrdinal,slot,"gain_db"));
             }
             addDefault("master_output_domain");
             addDefault("black_blood_optics",0.0);
@@ -1625,7 +1625,7 @@ bool PRISMVSTAudioProcessor::loadPreset(const juce::File& file)
     auto xml = juce::XmlDocument::parse(file);
     if (!xml || !xml->hasTagName(apvts.state.getType())||!finiteParameterState(*xml,apvts)) return false;
     // Reject arbitrary/empty XML, rather than silently pretending it is a preset.
-    if (!xml->getChildByAttribute("id", rootsNodeId(0, "hz"))) return false;
+    if (!xml->getChildByAttribute("id", bandNodeId(0, "hz"))) return false;
     juce::MemoryBlock data;
     copyXmlToBinary(*xml, data);
     setStateInformation(data.getData(), (int)data.getSize());
@@ -1650,7 +1650,7 @@ void PRISMVSTAudioProcessor::copyComparison()
 
 juce::AudioProcessorEditor* PRISMVSTAudioProcessor::createEditor()
 {
-    return new RootsEditor(*this);
+    return new BandsEditor(*this);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

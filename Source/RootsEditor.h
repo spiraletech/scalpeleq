@@ -62,9 +62,9 @@ private:
     juce::ParameterAttachment signedGain_,legacyCut_;
 };
 
-class RootSelectorButton final : public juce::TextButton {
+class BandSelectorButton final : public juce::TextButton {
 public:
-    RootSelectorButton(){juce::ignoreUnused(scalpel::aura::Images::get());}
+    BandSelectorButton(){juce::ignoreUnused(scalpel::aura::Images::get());}
     std::function<void()> onContext;
     void mouseDown(const juce::MouseEvent& event) override {
         if(event.mods.isPopupMenu()) {
@@ -169,10 +169,10 @@ public:
     }
 private: bool contextPress_=false;
 };
-class RootsGraph final : public juce::Component {
+class BandsGraph final : public juce::Component {
 public:
-    explicit RootsGraph(PRISMVSTAudioProcessor& owner);
-    ~RootsGraph() override;
+    explicit BandsGraph(PRISMVSTAudioProcessor& owner);
+    ~BandsGraph() override;
     void paint(juce::Graphics&) override;
     std::uint64_t paintedFrames() const noexcept {return paintedFrames_;}
     void mouseDown(const juce::MouseEvent&) override;
@@ -199,9 +199,9 @@ public:
     std::function<void(int)> onSelectCarve;
     int selectedNode() const noexcept{return selected_;}
     void selectNode(int node);
-    void showRootMenu(int root,juce::Component& button);
-    bool toggleBandMuteFromMenu(int root);
-    bool setBandDomainFromMenu(int root,int domain);
+    void showBandTerritoryMenu(int bandOrdinal,juce::Component& button);
+    bool toggleBandMuteFromMenu(int bandOrdinal);
+    bool setBandDomainFromMenu(int bandOrdinal,int domain);
     surgery::SpectralSnapshot spectralMetrics() const noexcept {
         return surgery::summarizeSpectrum(bands_);
     }
@@ -251,14 +251,14 @@ private:
     int selected_=0,dragging_=-1,draggingCarve_=-1,draggingInterior_=-1;
     float dragStartX_=0.0f,dragStartHz_=0.0f;
     double snapTargetHz_=0.0;
-    std::array<bool,prism::roots::v2::kNodes> bandGestures_ {};
+    std::array<bool,prism::bands::v2::kNodes> bandGestures_ {};
     scalpel::bands::Model dragStartModel_ {};
     bool fineDragging_=false;
     int mode_=0,slot_=0;
     surgery::LiveSpectrumEnvelope<PRISMVSTAudioProcessor::labBars> spectrumEnvelope_;
     int displayDomain_=0;
     unsigned lastSoloGraphMask_=0;
-    std::array<float,surgery::kRoots> peakReadouts_ {};
+    std::array<float,surgery::kBandTerritories> peakReadouts_ {};
     bool hover_=false,frozen_=false,xrayActive_=false,bloodActive_=false;
     juce::Point<float> mouse_;
     std::array<float,3> dynamicsReadout_{-144.f,0.f,0.f};
@@ -315,14 +315,14 @@ private:
     int hitCarveNode(juce::Point<float>) const;
     int hitCarveTab(juce::Point<float>) const;
     void popup(juce::Component* bandButton=nullptr,juce::Point<int> screenPoint={});
-    void clampCarvesToRoot(int root);
+    void clampCarvesToBandTerritory(int bandOrdinal);
     juce::Colour colour(int territory) const;
 };
 
-class RootsEditor final:public juce::AudioProcessorEditor,private juce::Timer {
+class BandsEditor final:public juce::AudioProcessorEditor,private juce::Timer {
 public:
-    explicit RootsEditor(PRISMVSTAudioProcessor&);
-    ~RootsEditor() override;
+    explicit BandsEditor(PRISMVSTAudioProcessor&);
+    ~BandsEditor() override;
     void paint(juce::Graphics&) override;
     void resized() override;
     void paintOverChildren(juce::Graphics&) override;
@@ -348,12 +348,12 @@ private:
     void updateCarveTightness();
     using ButtonA=juce::AudioProcessorValueTreeState::ButtonAttachment;
     PRISMVSTAudioProcessor& processor_;
-    RootsGraph graph_;
+    BandsGraph graph_;
     SurgeryLookAndFeel lookAndFeel_;
     juce::Image rackBackground_;
     int backgroundMode_=-1;
     float backgroundScale_=0;
-    std::array<RootSelectorButton,7> rootButtons_;
+    std::array<BandSelectorButton,7> bandTerritoryButtons_;
     std::array<double,7> peakWarningUntilMs_{};
     std::uint64_t lastPeakRevision_=0;
     juce::Slider gain_,limitAmount_,analyzerSlope_,analyzerMemory_,traceMorph_,displayRange_;
@@ -407,7 +407,7 @@ private:
     void bindCarve();
     void setMode(int mode);
     void updateCarveButtons();
-    void updateRootButtons();
+    void updateBandTerritoryButtons();
     void timerCallback() override;
     void setOpticalHostValue(const char* id,float value);
     void chooseOpticalCompanion(int slot,bool on=true);

@@ -4,7 +4,7 @@
 #include <iostream>
 
 int main() {
-    using prism::roots::visual::underCurveAlpha;
+    using prism::bands::visual::underCurveAlpha;
     for(float y=0.f;y<=1.f;y+=.005f) {
         assert(underCurveAlpha(-144.f,-12.f,y)==0.f);
         assert(underCurveAlpha(-60.f,-60.f,y)==0.f);

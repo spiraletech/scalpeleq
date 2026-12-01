@@ -9,9 +9,9 @@
 using namespace surgery::calibration;
 struct Result {double power=0,peak=0,jump=0,gr=0;bool finite=true;};
 static Result compressor(int mode,double threshold,double sr){
-    auto engine=std::make_unique<prism::roots::v2::Engine>(sr);
-    auto c=engine->get(8);c.comp=(prism::roots::v2::Compressor)mode;c.thresholdDb=threshold;engine->config(8,c);
-    engine->prepare(sr);engine->setSoloRoot(4);
+    auto engine=std::make_unique<prism::bands::v2::Engine>(sr);
+    auto c=engine->get(8);c.comp=(prism::bands::v2::Compressor)mode;c.thresholdDb=threshold;engine->config(8,c);
+    engine->prepare(sr);engine->setSoloBandTerritory(4);
     std::array<float,256> l{},r{};Result result;double last=0;int count=0;
     for(int offset=0;offset<(int)(sr*.65);offset+=256){
         for(int i=0;i<256;++i)l[(size_t)i]=r[(size_t)i]=(float)(.25*std::sin(2*std::numbers::pi*1000*(offset+i)/sr));

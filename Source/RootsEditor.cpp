@@ -50,14 +50,14 @@ void rotary(juce::Slider& s,juce::String suffix,double resetValue) {
     s.setDoubleClickReturnValue(true,resetValue);
 }
 }
-RootsGraph::RootsGraph(PRISMVSTAudioProcessor& owner):processor_(owner) {
+BandsGraph::BandsGraph(PRISMVSTAudioProcessor& owner):processor_(owner) {
     processor_.beginWeatherConsumer();
     bands_.fill(-144.0f);peaks_.fill(-144.0f);
     setMouseCursor(juce::MouseCursor::CrosshairCursor);
     bindCarveRepaints();
     peakReadouts_.fill(-144.f);
 }
-RootsGraph::~RootsGraph(){
+BandsGraph::~BandsGraph(){
     for(auto& attachment:carveRepaintAttachments_)attachment.reset();
     processor_.endWeatherConsumer();
     endBandGesture();
@@ -66,38 +66,38 @@ RootsGraph::~RootsGraph(){
             if(auto* parameter=processor_.apvts.getParameter(PRISMVSTAudioProcessor::carveId(selected_/2,draggingCarve_,suffix)))
                 parameter->endChangeGesture();
 }
-juce::Rectangle<float> RootsGraph::area() const {
+juce::Rectangle<float> BandsGraph::area() const {
     // 1.0.5 reserves a true utility bay for PEAK and independent L/R meters.
     // The spectrum remains logarithmic and interactive inside the left lens.
     const auto b=getLocalBounds().toFloat();
     (void)b;
     return scalpel::reference::plotLocal();
 }
-float RootsGraph::freqToX(float f) const {
+float BandsGraph::freqToX(float f) const {
     const auto r=area();
-    return r.getX()+r.getWidth()*(float)prism::roots::visual::graphUnit(f);
+    return r.getX()+r.getWidth()*(float)prism::bands::visual::graphUnit(f);
 }
-float RootsGraph::xToFreq(float x)const {
+float BandsGraph::xToFreq(float x)const {
     const auto r=area();
-    return (float)prism::roots::visual::graphFrequency(
+    return (float)prism::bands::visual::graphFrequency(
         juce::jlimit(0.0f,1.0f,(x-r.getX())/juce::jmax(1.0f,r.getWidth())));
 }
-float RootsGraph::param(int i,const char* suffix)const {
-    return pval(processor_.apvts,PRISMVSTAudioProcessor::rootsNodeId(i,suffix));
+float BandsGraph::param(int i,const char* suffix)const {
+    return pval(processor_.apvts,PRISMVSTAudioProcessor::bandNodeId(i,suffix));
 }
-juce::Point<float> RootsGraph::boundaryPoint(int node,const scalpel::bands::Model& model) const {
+juce::Point<float> BandsGraph::boundaryPoint(int node,const scalpel::bands::Model& model) const {
     const auto graph=area();
     using scalpel::bands::Anchor;
-    const int root=node/2;
+    const int bandOrdinal=node/2;
     const auto anchor=node%2==0?Anchor::left:Anchor::right;
-    const float x=freqToX((float)model.frequency(root,anchor));
+    const float x=freqToX((float)model.frequency(bandOrdinal,anchor));
     return {juce::jlimit(graph.getX()+10.f,graph.getRight()-10.f,x),graph.getCentreY()};
 }
-int RootsGraph::hitNode(juce::Point<float> p,bool cycleCoincidentBand)const{
+int BandsGraph::hitNode(juce::Point<float> p,bool cycleCoincidentBand)const{
     float nearest=18.0f;
     const auto model=loadBandModel();
-    std::array<float,prism::roots::v2::kNodes> distances{};
-    for(int i=0;i<prism::roots::v2::kNodes;++i){
+    std::array<float,prism::bands::v2::kNodes> distances{};
+    for(int i=0;i<prism::bands::v2::kNodes;++i){
         if(!model.bands[(size_t)(i/2)].present){
             distances[(size_t)i]=100000.f;continue;
         }
@@ -105,23 +105,23 @@ int RootsGraph::hitNode(juce::Point<float> p,bool cycleCoincidentBand)const{
         nearest=juce::jmin(nearest,distances[(size_t)i]);
     }
     if(nearest>=18.0f)return -1;
-    std::array<bool,prism::roots::v2::kNodes> candidates{};
-    for(int i=0;i<prism::roots::v2::kNodes;++i)
+    std::array<bool,prism::bands::v2::kNodes> candidates{};
+    for(int i=0;i<prism::bands::v2::kNodes;++i)
         candidates[(size_t)i]=distances[(size_t)i]<=nearest+1.25f;
     return surgery::ui::chooseBoundaryNode(candidates,selected_,
                                             cycleCoincidentBand);
 }
-scalpel::bands::Model RootsGraph::loadBandModel() const {
+scalpel::bands::Model BandsGraph::loadBandModel() const {
     return processor_.magneticBandModel();
 }
-void RootsGraph::storeBandModel(const scalpel::bands::Model& model){
+void BandsGraph::storeBandModel(const scalpel::bands::Model& model){
     if(!model.valid())return;
     if(dragging_>=0||draggingInterior_>=0){
-        for(int node=0;node<prism::roots::v2::kNodes;++node){
+        for(int node=0;node<prism::bands::v2::kNodes;++node){
             const auto anchor=node%2==0?scalpel::bands::Anchor::left:scalpel::bands::Anchor::right;
             if(bandGestures_[(size_t)node]
                 ||(float)model.frequency(node/2,anchor)==param(node,"hz"))continue;
-            if(auto* parameter=processor_.apvts.getParameter(PRISMVSTAudioProcessor::rootsNodeId(node,"hz"))){
+            if(auto* parameter=processor_.apvts.getParameter(PRISMVSTAudioProcessor::bandNodeId(node,"hz"))){
                 parameter->beginChangeGesture();
                 bandGestures_[(size_t)node]=true;
             }
@@ -129,29 +129,29 @@ void RootsGraph::storeBandModel(const scalpel::bands::Model& model){
     }
     processor_.setMagneticBandModel(model);
 }
-void RootsGraph::endBandGesture(){
-    for(int node=0;node<prism::roots::v2::kNodes;++node){
+void BandsGraph::endBandGesture(){
+    for(int node=0;node<prism::bands::v2::kNodes;++node){
         if(!bandGestures_[(size_t)node])continue;
-        if(auto* parameter=processor_.apvts.getParameter(PRISMVSTAudioProcessor::rootsNodeId(node,"hz")))
+        if(auto* parameter=processor_.apvts.getParameter(PRISMVSTAudioProcessor::bandNodeId(node,"hz")))
             parameter->endChangeGesture();
         bandGestures_[(size_t)node]=false;
     }
 }
-int RootsGraph::hitBandInterior(juce::Point<float> point) const {
+int BandsGraph::hitBandInterior(juce::Point<float> point) const {
     const auto graph=area();
     if(!graph.contains(point))return -1;
     const auto model=loadBandModel();
     const double hz=xToFreq(point.x);
     const int focused=selected_/2;
-    const auto contains=[&](int root){
-        const auto& band=model.bands[(size_t)root];
+    const auto contains=[&](int bandOrdinal){
+        const auto& band=model.bands[(size_t)bandOrdinal];
         return band.present&&hz>band.left&&hz<band.right;
     };
     if(contains(focused))return focused;
-    for(int root=0;root<7;++root)if(contains(root))return root;
+    for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)if(contains(bandOrdinal))return bandOrdinal;
     return -1;
 }
-double RootsGraph::snappedFrequency(double frequency,bool disableSnap,
+double BandsGraph::snappedFrequency(double frequency,bool disableSnap,
                                     int movingBand,
                                     scalpel::bands::Anchor movingAnchor){
     if(disableSnap){snapTargetHz_=0.0;return frequency;}
@@ -181,22 +181,22 @@ double RootsGraph::snappedFrequency(double frequency,bool disableSnap,
     if(seam.band<0){
         const auto opposite=movingAnchor==scalpel::bands::Anchor::left?
             scalpel::bands::Anchor::right:scalpel::bands::Anchor::left;
-        for(int root=0;root<scalpel::bands::count;++root){
-            if(root==movingBand||!model.bands[(size_t)root].present
-                ||model.bands[(size_t)root].domain!=model.bands[(size_t)movingBand].domain
-                ||model.link(root,opposite).band>=0)continue;
-            consider(model.frequency(root,opposite));
+        for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal){
+            if(bandOrdinal==movingBand||!model.bands[(size_t)bandOrdinal].present
+                ||model.bands[(size_t)bandOrdinal].domain!=model.bands[(size_t)movingBand].domain
+                ||model.link(bandOrdinal,opposite).band>=0)continue;
+            consider(model.frequency(bandOrdinal,opposite));
         }
     }
     for(const double value:grid)consider(value);
     return nearest;
 }
-juce::Colour RootsGraph::colour(int root) const {
-    const auto id="surgery_root"+juce::String(root+1)+"_rgb";
+juce::Colour BandsGraph::colour(int bandOrdinal) const {
+    const auto id="surgery_root"+juce::String(bandOrdinal+1)+"_rgb";
     return juce::Colour(0xff000000u |
         (unsigned)juce::roundToInt(pval(processor_.apvts,id)));
 }
-void RootsGraph::updateAnalyzer(
+void BandsGraph::updateAnalyzer(
     const std::array<float,PRISMVSTAudioProcessor::labBars>& values,
     const std::array<float,PRISMVSTAudioProcessor::labBars>& pk){
     const std::array<float,5> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range")};
@@ -212,9 +212,9 @@ void RootsGraph::updateAnalyzer(
     if(frozen_)return;
     temporalInput_=values;
     bool peakChanged=false;
-    for(int root=0;root<surgery::kRoots;++root){
-        const auto peak=juce::roundToInt(processor_.getHeldRootBandPeakDb(root)*10.0f)*0.1f;
-        auto& shown=peakReadouts_[(size_t)root];
+    for(int bandOrdinal=0;bandOrdinal<surgery::kBandTerritories;++bandOrdinal){
+        const auto peak=juce::roundToInt(processor_.getHeldBandPeakDb(bandOrdinal)*10.0f)*0.1f;
+        auto& shown=peakReadouts_[(size_t)bandOrdinal];
         peakChanged|=shown!=peak;
         shown=peak;
     }
@@ -235,7 +235,7 @@ void RootsGraph::updateAnalyzer(
     dynamicsReadout_=dynamics;
     if(previous!=bands_||previousPeaks!=peaks_||peakChanged||dynamicsChanged)repaint();
 }
-void RootsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double elapsed,bool active,bool reduced,double memory,int style){
+void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double elapsed,bool active,bool reduced,double memory,int style){
     style=style>0?7:0; // All retained legacy values resolve to Standard+.
     if(bloodActive_)mercuryElapsed_=elapsed;
     const bool visible=active&&style>0;
@@ -274,7 +274,7 @@ void RootsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     }
     repaint();
 }
-void RootsGraph::bindCarveRepaints(){
+void BandsGraph::bindCarveRepaints(){
     for(auto& attachment:carveRepaintAttachments_)attachment.reset();
     size_t index=0;
     const auto observe=[this,&index](const juce::String& id){
@@ -282,22 +282,22 @@ void RootsGraph::bindCarveRepaints(){
             carveRepaintAttachments_[index++]=std::make_unique<juce::ParameterAttachment>(
                 *parameter,[this](float){repaint();},nullptr);
     };
-    const int root=selected_/2;
+    const int bandOrdinal=selected_/2;
     for(int slot=0;slot<surgery::kSlots;++slot)
         for(const char* suffix:carveRepaintFields_)
-            observe(PRISMVSTAudioProcessor::carveId(root,slot,suffix));
-    observe(PRISMVSTAudioProcessor::rootsNodeId(root*2,"hz"));
-    observe(PRISMVSTAudioProcessor::rootsNodeId(root*2+1,"hz"));
-    observe(PRISMVSTAudioProcessor::rootsRootGainId(root));
+            observe(PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,suffix));
+    observe(PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2,"hz"));
+    observe(PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2+1,"hz"));
+    observe(PRISMVSTAudioProcessor::bandTerritoryGainId(bandOrdinal));
     for(const auto* field:{"on","present","domain","dynamics_mode","comp_offset","band_q"})
-        observe(PRISMVSTAudioProcessor::rootsRootControlId(root,field));
+        observe(PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,field));
 }
-void RootsGraph::selectNode(int i){
-    const int target=juce::jlimit(0,prism::roots::v2::kNodes-1,i);
+void BandsGraph::selectNode(int i){
+    const int target=juce::jlimit(0,prism::bands::v2::kNodes-1,i);
     if(target==selected_)return;
-    const bool changedRoot=selected_/2!=target/2;
+    const bool changedBandTerritory=selected_/2!=target/2;
     selected_=target;
-    if(changedRoot){
+    if(changedBandTerritory){
         bindCarveRepaints();
         dynamicsReadout_=processor_.getBandDynamics(selected_/2);
     }
@@ -305,9 +305,9 @@ void RootsGraph::selectNode(int i){
     if(onSelectNode)onSelectNode(selected_);
     repaint();
 }
-bool RootsGraph::toggleBandMuteFromMenu(int root){
-    if(root<0||root>=7||!loadBandModel().bands[(size_t)root].present)return false;
-    const auto id=PRISMVSTAudioProcessor::bandMuteId(root);
+bool BandsGraph::toggleBandMuteFromMenu(int bandOrdinal){
+    if(bandOrdinal<0||bandOrdinal>=7||!loadBandModel().bands[(size_t)bandOrdinal].present)return false;
+    const auto id=PRISMVSTAudioProcessor::bandMuteId(bandOrdinal);
     auto* parameter=processor_.apvts.getParameter(id);
     if(!parameter)return false;
     parameter->beginChangeGesture();
@@ -316,23 +316,23 @@ bool RootsGraph::toggleBandMuteFromMenu(int root){
     repaint();
     return true;
 }
-bool RootsGraph::setBandDomainFromMenu(int root,int domain){
+bool BandsGraph::setBandDomainFromMenu(int bandOrdinal,int domain){
     auto layout=loadBandModel();
-    if(!layout.setDomain(root,static_cast<scalpel::bands::Domain>(domain)))return false;
-    const auto id=PRISMVSTAudioProcessor::rootsRootControlId(root,"domain");
+    if(!layout.setDomain(bandOrdinal,static_cast<scalpel::bands::Domain>(domain)))return false;
+    const auto id=PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"domain");
     auto* parameter=processor_.apvts.getParameter(id);
     if(!parameter)return false;
     parameter->beginChangeGesture();
     storeBandModel(layout);
     parameter->endChangeGesture();
     repaint();
-    return (int)loadBandModel().bands[(size_t)root].domain==domain;
+    return (int)loadBandModel().bands[(size_t)bandOrdinal].domain==domain;
 }
-void RootsGraph::showRootMenu(int root,juce::Component& button){
-    selectNode(juce::jlimit(0,6,root)*2);
+void BandsGraph::showBandTerritoryMenu(int bandOrdinal,juce::Component& button){
+    selectNode(juce::jlimit(0,6,bandOrdinal)*2);
     popup(&button);
 }
-void RootsGraph::paintStaticFrame(juce::Graphics& g) const {
+void BandsGraph::paintStaticFrame(juce::Graphics& g) const {
     const auto full=getLocalBounds().toFloat(),r=area();
     scalpel::omnis::material(g,scalpel::omnis::analyzerInner.translated(-8,-150),scalpel::omnis::analyzerMaterial,9);
     g.setFont(scalpel::finish::font(14,false));
@@ -354,7 +354,7 @@ void RootsGraph::paintStaticFrame(juce::Graphics& g) const {
     // WP07: clean lens. Keep calibrated dBFS internally and on hover;
     // do not paint a permanent amplitude ruler or horizontal dBFS grid.
 }
-void RootsGraph::paintRails(juce::Graphics& g) const {
+void BandsGraph::paintRails(juce::Graphics& g) const {
     using namespace scalpel::omnis;
     text(g,"PEAK (dBFS)",{1076,88,124,18},10,.78f);
     const auto peak=processor_.getPeakHoldDb();
@@ -365,7 +365,7 @@ void RootsGraph::paintRails(juce::Graphics& g) const {
         text(g,ch==0?"L":"R",{x,244,15,14},10,.75f);
     }
 }
-void RootsGraph::paint(juce::Graphics& g){
+void BandsGraph::paint(juce::Graphics& g){
     const auto r=area();
     if(displayVisible_>=1.)paintSignal(g);
     else {
@@ -388,7 +388,7 @@ void RootsGraph::paint(juce::Graphics& g){
     }
     paintRails(g);
 }
-void RootsGraph::paintSignal(juce::Graphics& g){
+void BandsGraph::paintSignal(juce::Graphics& g){
     ++paintedFrames_;
     const auto full=getLocalBounds().toFloat();
     const auto r=area();
@@ -406,17 +406,17 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     }
     g.setOpacity(1);g.drawImage(staticFrame_,full);
     const auto bandModel=loadBandModel();
-    for(int root=0;root<scalpel::bands::count;++root) {
-        const auto& band=bandModel.bands[(size_t)root];
+    for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal) {
+        const auto& band=bandModel.bands[(size_t)bandOrdinal];
         if(!band.present||pval(processor_.apvts,
-            PRISMVSTAudioProcessor::rootsRootControlId(root,"on"))<0.5f)continue;
+            PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"on"))<0.5f)continue;
         const float x1=freqToX((float)band.left);
         const float x2=freqToX((float)band.right);
-        const auto warning=peakWarnings_[(size_t)root];
+        const auto warning=peakWarnings_[(size_t)bandOrdinal];
         const auto accent=warning>0.f?juce::Colour(0xffd71916):
-            (root==selected_/2?colour(root):juce::Colour(0xff85909b));
+            (bandOrdinal==selected_/2?colour(bandOrdinal):juce::Colour(0xff85909b));
         g.setColour(accent.withAlpha(warning>0.f?warning*.33f:
-            root==selected_/2?.095f:.017f));
+            bandOrdinal==selected_/2?.095f:.017f));
         g.fillRect(x1,r.getY(),juce::jmax(0.0f,x2-x1),r.getHeight());
     }
     // Single live FFT envelope. X is 20-20k logarithmic Hz; Y is measured dBFS.
@@ -505,7 +505,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                     const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
                     if(level<=0.f)continue;
                     const float top=1.f-level;
-                    const float strength=prism::roots::visual::heatmapStrength(sampleContour(bands_,u));
+                    const float strength=prism::bands::visual::heatmapStrength(sampleContour(bands_,u));
                     // Fill to the actual graph floor, not a coarse interpolated
                     // mesh boundary. Every active spectral column stays attached.
                     const auto basePigment=scalpel::optics::primaryPigment(u,material,&materialContext);
@@ -538,7 +538,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
                     const float u=(x+.5f)/pixels.width;
                     const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
                     const float measured=sampleContour(bands_,u);
-                    const float energy=prism::roots::visual::heatmapStrength(measured);
+                    const float energy=prism::bands::visual::heatmapStrength(measured);
                     const float illumination=materialContext.lightAt(u);
                     const float top=1.f-level;
                     if(level<=0.f)continue;
@@ -575,7 +575,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     if(optical&&(heatOn||material==1||material==3)&&!xrayActive_){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
-            const auto col=scalpel::optics::rim(u,prism::roots::visual::heatmapStrength(bands_[(size_t)i]),material,heatOn,false,&materialContext);
+            const auto col=scalpel::optics::rim(u,prism::bands::visual::heatmapStrength(bands_[(size_t)i]),material,heatOn,false,&materialContext);
             const auto lit=scalpel::optics::interpretedLight(col,0.f,materialContext.lightAt(u),false,heatOn);
             g.setColour(juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,1.f));
             const float f0=prism::analysis::LabBands::centreFrequency(i-1),f1=prism::analysis::LabBands::centreFrequency(i);
@@ -598,28 +598,28 @@ void RootsGraph::paintSignal(juce::Graphics& g){
 
     // The output FFT uses the right dBFS scale. The selected band's static
     // EQ target uses an independent signed dB scale and the actual filters.
-    const int selectedRoot=selected_/2;
+    const int selectedBandTerritory=selected_/2;
     const double sr=processor_.getSampleRate()>=8000.0?processor_.getSampleRate():48000.0;
-    const auto& selectedBand=bandModel.bands[(size_t)selectedRoot];
+    const auto& selectedBand=bandModel.bands[(size_t)selectedBandTerritory];
     const bool selectedPresent=selectedBand.present;
     const float lowHz=(float)selectedBand.left,highHz=(float)selectedBand.right;
-    const auto rid=[selectedRoot](const char* id){
-        return PRISMVSTAudioProcessor::rootsRootControlId(selectedRoot,id);
+    const auto rid=[selectedBandTerritory](const char* id){
+        return PRISMVSTAudioProcessor::bandTerritoryControlId(selectedBandTerritory,id);
     };
     const bool bandEnabled=selectedPresent&&pval(processor_.apvts,rid("on"))>=.5f;
-    const bool bandMuted=selectedPresent&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(selectedRoot))>=.5f;
-    const double gain=pval(processor_.apvts,PRISMVSTAudioProcessor::rootsRootGainId(selectedRoot));
+    const bool bandMuted=selectedPresent&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(selectedBandTerritory))>=.5f;
+    const double gain=pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryGainId(selectedBandTerritory));
     const bool showResponse=selectedPresent&&!bandMuted;
     const auto responseY=[r](float db){return scalpel::dbaxis::responseY(db,r.getY(),r.getHeight());};
     const float baseY=responseY(0.f);
     const float overlayScale=juce::jlimit(.5f,4.f,g.getInternalContext().getPhysicalPixelScaleFactor());
-    std::array<double,40> overlayKey{sr,(double)getWidth(),(double)getHeight(),(double)selectedRoot,
+    std::array<double,40> overlayKey{sr,(double)getWidth(),(double)getHeight(),(double)selectedBandTerritory,
         lowHz,highHz,(double)slot_,(double)mode_,gain,(double)bandEnabled,overlayScale,(double)showResponse};
     for(int slot=0;slot<4;++slot){
         int i=12+slot*4;
         for(const auto* id:{"on","hz","q"})
-            overlayKey[(size_t)i++]=pval(processor_.apvts,PRISMVSTAudioProcessor::carveId(selectedRoot,slot,id));
-        overlayKey[(size_t)i]=processor_.getCarveGainDb(selectedRoot,slot);
+            overlayKey[(size_t)i++]=pval(processor_.apvts,PRISMVSTAudioProcessor::carveId(selectedBandTerritory,slot,id));
+        overlayKey[(size_t)i]=processor_.getCarveGainDb(selectedBandTerritory,slot);
     }
     overlayKey[28]=(double)bandMuted;
     const double bandQ=pval(processor_.apvts,rid("band_q"));
@@ -682,7 +682,7 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         overlay.setColour(scalpel::finish::ice.withAlpha(.10f));overlay.fillPath(fill);
         for(size_t slot=0;slot<nodes.size();++slot){
             if(nodes[slot].isEmpty())continue;
-            overlay.setColour(colour(selectedRoot).brighter(.65f).withAlpha(slot==(size_t)slot_?.82f:.35f));
+            overlay.setColour(colour(selectedBandTerritory).brighter(.65f).withAlpha(slot==(size_t)slot_?.82f:.35f));
             overlay.strokePath(nodes[slot],juce::PathStrokeType(slot==(size_t)slot_?1.6f:1.1f));
         }
         overlay.setColour(scalpel::finish::ice.withAlpha(.94f));
@@ -711,13 +711,13 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     {
         juce::Graphics::ScopedSaveState selectedGlass(g);
         g.reduceClipRegion(r.toNearestInt());
-        for(int root=0;root<7;++root){
-            if(!bandModel.bands[(size_t)root].present)continue;
-            const float lo=freqToX((float)bandModel.bands[(size_t)root].left);
-            const float hi=freqToX((float)bandModel.bands[(size_t)root].right);
-            const float warning=peakWarnings_[(size_t)root];
-            const bool focused=root==selectedRoot;
-            const auto tint=warning>0.f?juce::Colour(0xffed2d22):colour(root);
+        for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
+            if(!bandModel.bands[(size_t)bandOrdinal].present)continue;
+            const float lo=freqToX((float)bandModel.bands[(size_t)bandOrdinal].left);
+            const float hi=freqToX((float)bandModel.bands[(size_t)bandOrdinal].right);
+            const float warning=peakWarnings_[(size_t)bandOrdinal];
+            const bool focused=bandOrdinal==selectedBandTerritory;
+            const auto tint=warning>0.f?juce::Colour(0xffed2d22):colour(bandOrdinal);
             juce::ColourGradient selection(
                 tint.withAlpha(warning>0.f?.22f:(focused?.105f:.052f)),lo,r.getY(),
                 tint.withAlpha(focused?.035f:.018f),hi,r.getY(),false);
@@ -725,8 +725,8 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             g.fillRect(lo,r.getY(),hi-lo,r.getHeight());
         }
         if(selectedPresent){
-            const float warning=peakWarnings_[(size_t)selectedRoot];
-            const auto tint=warning>0.f?juce::Colour(0xffed2d22):colour(selectedRoot);
+            const float warning=peakWarnings_[(size_t)selectedBandTerritory];
+            const auto tint=warning>0.f?juce::Colour(0xffed2d22):colour(selectedBandTerritory);
             g.setColour(tint.withAlpha(warning>0.f?.95f:.60f));
             g.drawVerticalLine(juce::roundToInt(freqToX(selected_%2==0?lowHz:highHz)),
                                r.getY(),r.getBottom());
@@ -739,11 +739,11 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     if(soloMask!=0){
         juce::Graphics::ScopedSaveState audition(g);
         g.reduceClipRegion(r.toNearestInt());
-        for(int root=0;root<scalpel::bands::count;++root){
-            const auto& band=bandModel.bands[(size_t)root];
-            if(!band.present||!(soloMask&(1u<<root)))continue;
+        for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal){
+            const auto& band=bandModel.bands[(size_t)bandOrdinal];
+            if(!band.present||!(soloMask&(1u<<bandOrdinal)))continue;
             const float lo=freqToX((float)band.left),hi=freqToX((float)band.right);
-            const auto pigment=colour(root);
+            const auto pigment=colour(bandOrdinal);
             // Full territory wash plus crisp upper rail; no fabricated
             // floor response. MUTE remains a separate lower marker.
             g.setColour(pigment.withAlpha(.085f));
@@ -761,12 +761,12 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     {
         juce::Graphics::ScopedSaveState muteTargets(g);
         g.reduceClipRegion(r.toNearestInt());
-        for(int root=0;root<scalpel::bands::count;++root){
-            const auto& band=bandModel.bands[(size_t)root];
-            if(!band.present||pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(root))<.5f)continue;
+        for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal){
+            const auto& band=bandModel.bands[(size_t)bandOrdinal];
+            if(!band.present||pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))<.5f)continue;
             const float lo=freqToX((float)band.left),hi=freqToX((float)band.right);
             const float floor=r.getBottom()-2.f;
-            const auto pigment=colour(root).brighter(.65f);
+            const auto pigment=colour(bandOrdinal).brighter(.65f);
             juce::Path target;
             target.startNewSubPath(lo,baseY);target.lineTo(lo,floor);
             target.lineTo(hi,floor);target.lineTo(hi,baseY);
@@ -779,32 +779,32 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     // Both boundary handles always live on one horizontal rail.
     g.setColour(scalpel::finish::text.withAlpha(.65f));
     g.drawHorizontalLine(juce::roundToInt(r.getCentreY()),r.getX(),r.getRight());
-    // Two-pass z-order keeps the selected ROOT boundary pair above neighbors.
+    // Two-pass z-order keeps the selected BAND boundary pair above neighbors.
     for(int pass=0;pass<2;++pass)
-    for(int i=0;i<prism::roots::v2::kNodes;++i){
-        const int root=i/2;
-        if(!bandModel.bands[(size_t)root].present)continue;
+    for(int i=0;i<prism::bands::v2::kNodes;++i){
+        const int bandOrdinal=i/2;
+        if(!bandModel.bands[(size_t)bandOrdinal].present)continue;
         const auto anchor=i%2?scalpel::bands::Anchor::right:
                                 scalpel::bands::Anchor::left;
-        const auto persistentLink=bandModel.link(root,anchor);
-        const auto linked=bandModel.touchingNeighbor(root,anchor);
+        const auto persistentLink=bandModel.link(bandOrdinal,anchor);
+        const auto linked=bandModel.touchingNeighbor(bandOrdinal,anchor);
         const int linkedNode=linked.band<0?-1:
             linked.band*2+(linked.anchor==scalpel::bands::Anchor::right);
         if(linkedNode>=0&&i>linkedNode)continue; // one fused shared magnet
-        const bool focused=root==selectedRoot||linked.band==selectedRoot;
+        const bool focused=bandOrdinal==selectedBandTerritory||linked.band==selectedBandTerritory;
         if(focused!=(pass==1))continue;
-        const float hz=(float)bandModel.frequency(root,anchor);
+        const float hz=(float)bandModel.frequency(bandOrdinal,anchor);
         const float guideX=freqToX(hz);
         const auto magnet=boundaryPoint(i,bandModel);
         const float x=magnet.x,y=magnet.y;
         const bool enabled=pval(processor_.apvts,
-            PRISMVSTAudioProcessor::rootsRootControlId(root,"on"))>=0.5f;
+            PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"on"))>=0.5f;
         const bool solo=pval(processor_.apvts,
-             PRISMVSTAudioProcessor::rootsRootSoloId(root))>=0.5f;
+             PRISMVSTAudioProcessor::bandTerritorySoloId(bandOrdinal))>=0.5f;
         // Vertical guides represent frequency boundaries, not gain movements.
-        const auto col=root==selectedRoot&&peakWarnings_[(size_t)root]>0.f?
+        const auto col=bandOrdinal==selectedBandTerritory&&peakWarnings_[(size_t)bandOrdinal]>0.f?
             juce::Colour(0xffff4f38):
-            colour(root);
+            colour(bandOrdinal);
         g.setColour(col.withAlpha(enabled?(focused?0.85f:0.65f):0.045f));
         g.drawVerticalLine(juce::roundToInt(guideX),r.getY(),r.getBottom());
         g.setColour(col.withAlpha(enabled?(focused?0.24f:0.045f):0.025f));
@@ -837,25 +837,25 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             g.setColour(juce::Colours::white.withAlpha(focused?.88f:.58f));
             g.fillEllipse(x-2.25f,y-2.25f,4.5f,4.5f);
         }
-        // Precise ROOT selection details live in the contextual control shelf,
+        // Precise BAND selection details live in the contextual control shelf,
         // not in floating text that masks live spectrum or CARVE contours.
     }
     // Carve selection is housed in the dedicated mechanical CARVE shelf.
-    const auto focusedColor=colour(selectedRoot).brighter(.25f);
+    const auto focusedColor=colour(selectedBandTerritory).brighter(.25f);
 
-    // Selected ROOT CARVE markers always render AFTER boundary handles and heat.
+    // Selected BAND CARVE markers always render AFTER boundary handles and heat.
     // Active cuts use their actual host frequency and depth; inactive slots
     // exist only as OFF selectors in the top rail (no fabricated filter plot).
-    for(int slot=0;slot<surgery::ui::kSlotsPerRoot;++slot){
+    for(int slot=0;slot<surgery::ui::kSlotsPerBand;++slot){
         if(!selectedPresent)break;
-        const auto id=[selectedRoot,slot](const char* suffix){
-            return PRISMVSTAudioProcessor::carveId(selectedRoot,slot,suffix);
+        const auto id=[selectedBandTerritory,slot](const char* suffix){
+            return PRISMVSTAudioProcessor::carveId(selectedBandTerritory,slot,suffix);
         };
         const bool enabled=pval(processor_.apvts,id("on"))>=0.5f;
         if(!enabled)continue; // Disabled CARVEs are genuinely invisible on the graph.
         const float x=freqToX(surgery::precision::boundedFrequency(
             pval(processor_.apvts,id("hz")),lowHz,highHz));
-        const float depth=processor_.getCarveGainDb(selectedRoot,slot);
+        const float depth=processor_.getCarveGainDb(selectedBandTerritory,slot);
         const float y=responseY(depth);
         const auto outline=focusedColor.brighter(0.35f);
         if(enabled) {
@@ -877,9 +877,9 @@ void RootsGraph::paintSignal(juce::Graphics& g){
     // native labels/readouts remain crisp above the optical layer.
 
     const auto domain=displayDomain_;
-    const auto peak=peakReadouts_[(size_t)selectedRoot];
+    const auto peak=peakReadouts_[(size_t)selectedBandTerritory];
     const juce::String output=domain==1?"MID OUT":domain==2?"SIDE OUT":"STEREO OUT";
-    const juce::String info=output+"  /  BAND "+juce::String(selectedRoot+1)+
+    const juce::String info=output+"  /  BAND "+juce::String(selectedBandTerritory+1)+
         " PEAK "+(peak<=-140.f?juce::String("--"):juce::String(peak,1)+" dBFS");
     g.setColour(juce::Colours::white.withAlpha(.82f));
     g.setFont(juce::Font(juce::FontOptions("Segoe UI",11.0f,juce::Font::bold)));
@@ -920,14 +920,14 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         }
         const int hoveredCarve=hitCarveNode(mouse_);
         if(hoveredCarve>=0) {
-            const int root=selected_/2;
-            const auto id=[root,hoveredCarve](const char* suffix){
-                return PRISMVSTAudioProcessor::carveId(root,hoveredCarve,suffix);
+            const int bandOrdinal=selected_/2;
+            const auto id=[bandOrdinal,hoveredCarve](const char* suffix){
+                return PRISMVSTAudioProcessor::carveId(bandOrdinal,hoveredCarve,suffix);
             };
             text="C"+juce::String(hoveredCarve+1)+" / "+
                  hzText(pval(processor_.apvts,id("hz")))+" Hz / Q "+
                  juce::String(pval(processor_.apvts,id("q")),2)+" / GAIN "+
-                 juce::String(processor_.getCarveGainDb(root,hoveredCarve),1)+" dB";
+                 juce::String(processor_.getCarveGainDb(bandOrdinal,hoveredCarve),1)+" dB";
         }
         const auto hoverFont=scalpel::omnis::font(11);
         juce::GlyphArrangement glyphs;
@@ -945,27 +945,27 @@ void RootsGraph::paintSignal(juce::Graphics& g){
         scalpel::omnis::text(g,text,tip.reduced(6,1),11,.9f,false,0,-1);
     }
 }
-int RootsGraph::hitCarveTab(juce::Point<float> point) const {
+int BandsGraph::hitCarveTab(juce::Point<float> point) const {
     // C1–C4 buttons were moved off the graph into the physical CARVE shelf.
     juce::ignoreUnused(point);
     return -1;
 }
-int RootsGraph::hitCarveNode(juce::Point<float> point) const {
-    const int root=selected_/2;
+int BandsGraph::hitCarveNode(juce::Point<float> point) const {
+    const int bandOrdinal=selected_/2;
     const auto model=loadBandModel();
-    const auto& band=model.bands[(size_t)root];
+    const auto& band=model.bands[(size_t)bandOrdinal];
     if(!band.present)return -1;
     float nearest=15.0f;
     int target=-1;
-    for(int slot=0;slot<surgery::ui::kSlotsPerRoot;++slot){
-        const auto id=[root,slot](const char* suffix){
-            return PRISMVSTAudioProcessor::carveId(root,slot,suffix);
+    for(int slot=0;slot<surgery::ui::kSlotsPerBand;++slot){
+        const auto id=[bandOrdinal,slot](const char* suffix){
+            return PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,suffix);
         };
         if(pval(processor_.apvts,id("on"))<0.5f)continue; // Invisible means not hit-testable.
         const float x=freqToX(surgery::precision::boundedFrequency(
             pval(processor_.apvts,id("hz")),(float)band.left,(float)band.right));
         const auto plot=area();
-        const float y=scalpel::dbaxis::responseY(processor_.getCarveGainDb(root,slot),plot.getY(),plot.getHeight());
+        const float y=scalpel::dbaxis::responseY(processor_.getCarveGainDb(bandOrdinal,slot),plot.getY(),plot.getHeight());
         const float distance=point.getDistanceFrom({x,y});
         // Prefer the selected slot for overlapping real audio nodes.
         if(distance<nearest-0.5f || (slot==slot_&&distance<=nearest+0.5f)){
@@ -974,7 +974,7 @@ int RootsGraph::hitCarveNode(juce::Point<float> point) const {
     }
     return target;
 }
-void RootsGraph::mouseDown(const juce::MouseEvent& e){
+void BandsGraph::mouseDown(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
     if(!e.mods.isPopupMenu()&&mode_==1){
         const int tab=hitCarveTab(e.position);
@@ -987,15 +987,15 @@ void RootsGraph::mouseDown(const juce::MouseEvent& e){
         if(slot>=0){
             // Dragging only moves an explicitly enabled, visible CARVE.
             draggingCarve_=slot;
-            const int root=selected_/2;
+            const int bandOrdinal=selected_/2;
             dragStartX_=e.position.x;
             dragStartHz_=pval(processor_.apvts,
-                PRISMVSTAudioProcessor::carveId(root,slot,"hz"));
+                PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"hz"));
             fineDragging_=e.mods.isCtrlDown();
             if(onSelectCarve)onSelectCarve(slot);
             for(const auto* suffix:{"hz","gain_db"})
                 if(auto* parameter=processor_.apvts.getParameter(
-                       PRISMVSTAudioProcessor::carveId(root,slot,suffix)))
+                       PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,suffix)))
                     parameter->beginChangeGesture();
             return;
         }
@@ -1026,13 +1026,13 @@ void RootsGraph::mouseDown(const juce::MouseEvent& e){
         }
     }
 }
-void RootsGraph::mouseDrag(const juce::MouseEvent& e){
+void BandsGraph::mouseDrag(const juce::MouseEvent& e){
     if(draggingCarve_>=0){
-        const int root=selected_/2,slot=draggingCarve_;
-        const auto id=[root,slot](const char* s){
-            return PRISMVSTAudioProcessor::carveId(root,slot,s);
+        const int bandOrdinal=selected_/2,slot=draggingCarve_;
+        const auto id=[bandOrdinal,slot](const char* s){
+            return PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,s);
         };
-        const float a=param(root*2,"hz"),b=param(root*2+1,"hz");
+        const float a=param(bandOrdinal*2,"hz"),b=param(bandOrdinal*2+1,"hz");
         const bool fine=e.mods.isCtrlDown();
         if(fine&&!fineDragging_){
             // Ctrl may be pressed in the middle of a drag: anchor current value.
@@ -1062,35 +1062,35 @@ void RootsGraph::mouseDrag(const juce::MouseEvent& e){
     }
     if(dragging_<0)return;
     auto model=loadBandModel();
-    const int root=dragging_/2;
+    const int bandOrdinal=dragging_/2;
     const auto anchor=dragging_%2?scalpel::bands::Anchor::right:
                                   scalpel::bands::Anchor::left;
     const double pointerHz=xToFreq(freqToX(dragStartHz_)+e.position.x-dragStartX_);
-    const double next=snappedFrequency(pointerHz,e.mods.isCtrlDown(),root,anchor);
-    const bool wasFree=model.touchingNeighbor(root,anchor).band<0;
-    if(model.moveSeam(root,anchor,next)&&wasFree&&!e.mods.isCtrlDown()
-       &&model.link(root,anchor).band<0&&snapTargetHz_>0.0){
+    const double next=snappedFrequency(pointerHz,e.mods.isCtrlDown(),bandOrdinal,anchor);
+    const bool wasFree=model.touchingNeighbor(bandOrdinal,anchor).band<0;
+    if(model.moveSeam(bandOrdinal,anchor,next)&&wasFree&&!e.mods.isCtrlDown()
+       &&model.link(bandOrdinal,anchor).band<0&&snapTargetHz_>0.0){
         bool connected=false;
         for(int other=0;other<7&&!connected;++other){
-            if(other==root||!model.bands[(size_t)other].present
-               ||model.bands[(size_t)other].domain!=model.bands[(size_t)root].domain)
+            if(other==bandOrdinal||!model.bands[(size_t)other].present
+               ||model.bands[(size_t)other].domain!=model.bands[(size_t)bandOrdinal].domain)
                 continue;
             const auto otherAnchor=anchor==scalpel::bands::Anchor::left?
                 scalpel::bands::Anchor::right:scalpel::bands::Anchor::left;
             if(model.frequency(other,otherAnchor)==next)
-                connected=model.connect(root,anchor,other,otherAnchor);
+                connected=model.connect(bandOrdinal,anchor,other,otherAnchor);
         }
         if(connected)snapTargetHz_=0.0;
     }
     storeBandModel(model);
     repaint();
 }
-void RootsGraph::mouseUp(const juce::MouseEvent&){
+void BandsGraph::mouseUp(const juce::MouseEvent&){
     if(draggingCarve_>=0){
-        const int root=selected_/2,slot=draggingCarve_;
+        const int bandOrdinal=selected_/2,slot=draggingCarve_;
         for(const auto* name:{"hz","gain_db"})
             if(auto* p=processor_.apvts.getParameter(
-                PRISMVSTAudioProcessor::carveId(root,slot,name)))
+                PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,name)))
                 p->endChangeGesture();
         draggingCarve_=-1;
         fineDragging_=false;
@@ -1098,16 +1098,16 @@ void RootsGraph::mouseUp(const juce::MouseEvent&){
     endBandGesture();
     if(dragging_>=0||draggingInterior_>=0){
         const auto current=loadBandModel();
-        for(int root=0;root<scalpel::bands::count;++root){
-            const auto& before=dragStartModel_.bands[(size_t)root];
-            const auto& after=current.bands[(size_t)root];
+        for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal){
+            const auto& before=dragStartModel_.bands[(size_t)bandOrdinal];
+            const auto& after=current.bands[(size_t)bandOrdinal];
             if(after.present&&(before.left!=after.left||before.right!=after.right))
-                clampCarvesToRoot(root);
+                clampCarvesToBandTerritory(bandOrdinal);
         }
     }
     dragging_=-1;draggingInterior_=-1;snapTargetHz_=0.0;
 }
-void RootsGraph::mouseMove(const juce::MouseEvent& e){
+void BandsGraph::mouseMove(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
     const bool movable=hitNode(e.position)>=0||hitBandInterior(e.position)>=0;
     setMouseCursor(juce::MouseCursor(movable?
@@ -1115,8 +1115,8 @@ void RootsGraph::mouseMove(const juce::MouseEvent& e){
         juce::MouseCursor::NormalCursor));
     repaint();
 }
-void RootsGraph::mouseExit(const juce::MouseEvent&){hover_=false;repaint();}
-void RootsGraph::mouseDoubleClick(const juce::MouseEvent& e){
+void BandsGraph::mouseExit(const juce::MouseEvent&){hover_=false;repaint();}
+void BandsGraph::mouseDoubleClick(const juce::MouseEvent& e){
     if(e.mods.isPopupMenu())return;
     // Finish any gesture opened by the second mouse-down before resetting.
     const int tab=mode_==1?hitCarveTab(e.position):-1;
@@ -1146,7 +1146,7 @@ void RootsGraph::mouseDoubleClick(const juce::MouseEvent& e){
                                            scalpel::bands::Anchor::left;
             if(model.moveAnchor(boundary/2,anchor,
                 scalpel::bands::Model::factoryBoundaries[(size_t)boundary])){
-                storeBandModel(model);clampCarvesToRoot(boundary/2);
+                storeBandModel(model);clampCarvesToBandTerritory(boundary/2);
             }
         }
         repaint();
@@ -1155,8 +1155,8 @@ void RootsGraph::mouseDoubleClick(const juce::MouseEvent& e){
     if(area().contains(e.position)){
         auto model=loadBandModel();
         int slot=!model.bands[(size_t)(selected_/2)].present?selected_/2:-1;
-        if(slot<0)for(int root=0;root<7;++root)
-            if(!model.bands[(size_t)root].present){slot=root;break;}
+        if(slot<0)for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)
+            if(!model.bands[(size_t)bandOrdinal].present){slot=bandOrdinal;break;}
         if(slot<0)return;
         const auto domain=model.bands[(size_t)slot].domain;
         const double hz=xToFreq(e.position.x);
@@ -1167,17 +1167,17 @@ void RootsGraph::mouseDoubleClick(const juce::MouseEvent& e){
         if(added>=0){storeBandModel(model);selectNode(added*2);repaint();}
     }
 }
-void RootsGraph::mouseWheelMove(const juce::MouseEvent& e,
+void BandsGraph::mouseWheelMove(const juce::MouseEvent& e,
                                 const juce::MouseWheelDetails& wheel){
     const int slot=mode_==1?hitCarveNode(e.position):-1;
-    if(slot<0)return; // wheel over ROOT boundary never changes another parameter
-    const int root=selected_/2;
-    const auto id=[root,slot](const char* suffix){
-        return PRISMVSTAudioProcessor::carveId(root,slot,suffix);
+    if(slot<0)return; // wheel over BAND boundary never changes another parameter
+    const int bandOrdinal=selected_/2;
+    const auto id=[bandOrdinal,slot](const char* suffix){
+        return PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,suffix);
     };
     if(onSelectCarve)onSelectCarve(slot);
     if(e.mods.isCtrlDown()){
-        const float a=param(root*2,"hz"),b=param(root*2+1,"hz");
+        const float a=param(bandOrdinal*2,"hz"),b=param(bandOrdinal*2+1,"hz");
         const auto frequency=surgery::precision::scrubWheelFrequency(
             pval(processor_.apvts,id("hz")),wheel.deltaY*10.0f,a,b);
         change(processor_,id("hz"),frequency);
@@ -1190,37 +1190,37 @@ void RootsGraph::mouseWheelMove(const juce::MouseEvent& e,
     }
     repaint();
 }
-void RootsGraph::clampCarvesToRoot(int root){
-    if(root<0||root>=7)return;
-    const auto a=param(root*2,"hz"),b=param(root*2+1,"hz");
+void BandsGraph::clampCarvesToBandTerritory(int bandOrdinal){
+    if(bandOrdinal<0||bandOrdinal>=7)return;
+    const auto a=param(bandOrdinal*2,"hz"),b=param(bandOrdinal*2+1,"hz");
     for(int slot=0;slot<4;++slot){
-        const auto id=PRISMVSTAudioProcessor::carveId(root,slot,"hz");
+        const auto id=PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"hz");
         const float raw=pval(processor_.apvts,id);
         const auto bound=surgery::precision::boundedFrequency(raw,a,b);
         if(std::abs(raw-bound)>0.005f)change(processor_,id,bound);
     }
 }
-void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint){
-    const int root=selected_/2;
+void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint){
+    const int bandOrdinal=selected_/2;
     auto model=loadBandModel();
     juce::PopupMenu menu;
-    if(model.bands[(size_t)root].present){
+    if(model.bands[(size_t)bandOrdinal].present){
         juce::PopupMenu routing;
         const char* domains[]{"STEREO","MID","SIDE"};
         for(int domain=0;domain<3;++domain){
             auto candidate=model;
-            routing.addItem(10+domain,domains[domain],candidate.setDomain(root,static_cast<scalpel::bands::Domain>(domain)),
-                (int)model.bands[(size_t)root].domain==domain);
+            routing.addItem(10+domain,domains[domain],candidate.setDomain(bandOrdinal,static_cast<scalpel::bands::Domain>(domain)),
+                (int)model.bands[(size_t)bandOrdinal].domain==domain);
         }
-        menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(root))>=.5f);
+        menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))>=.5f);
         menu.addSubMenu("BAND EQ DOMAIN",routing);
         menu.addSeparator();
         menu.addItem(3,"REMOVE BAND");
     }else{
         if(bandButton==nullptr)return;
-        menu.addItem(6,"ADD BAND",model.restore(root));
+        menu.addItem(6,"ADD BAND",model.restore(bandOrdinal));
     }
-    const juce::Component::SafePointer<RootsGraph> safe(this);
+    const juce::Component::SafePointer<BandsGraph> safe(this);
     auto options=juce::PopupMenu::Options().withTargetComponent(
         bandButton!=nullptr?bandButton:this);
     if(bandButton==nullptr){
@@ -1230,21 +1230,21 @@ void RootsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
                 ?juce::PopupMenu::Options::PopupDirection::upwards
                 :juce::PopupMenu::Options::PopupDirection::downwards);
     }
-    menu.showMenuAsync(options,[safe,root](int id){
+    menu.showMenuAsync(options,[safe,bandOrdinal](int id){
             if(safe==nullptr||id<=0)return;
             auto& graph=*safe;
-            if(id==30){graph.toggleBandMuteFromMenu(root);return;}
-            if(id>=10 && id<=12){graph.setBandDomainFromMenu(root,id-10);return;}
+            if(id==30){graph.toggleBandMuteFromMenu(bandOrdinal);return;}
+            if(id>=10 && id<=12){graph.setBandDomainFromMenu(bandOrdinal,id-10);return;}
             auto layout=graph.loadBandModel();
-            if(id==3)layout.remove(root);
-            if(id==6&&!layout.restore(root))return;
+            if(id==3)layout.remove(bandOrdinal);
+            if(id==6&&!layout.restore(bandOrdinal))return;
             graph.storeBandModel(layout);
-            if(id==6)graph.selectNode(root*2);
+            if(id==6)graph.selectNode(bandOrdinal*2);
             graph.repaint();
         });
 }
 
-RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
+BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
 : juce::AudioProcessorEditor(&p),processor_(p),graph_(p) {
     // The editor owns an opaque, edge-to-edge chassis surface. The host's
     // non-client window chrome remains outside the plugin's control.
@@ -1283,11 +1283,11 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
         bindCarve();
         if(mode_!=1)setMode(1); // Foreground slot selection opens its real controls.
     };
-    for(int root=0;root<7;++root){
-        auto& b=rootButtons_[(size_t)root];
-        b.setButtonText("BAND "+juce::String(root+1));
-        b.onClick=[this,root](){graph_.selectNode(root*2);};
-        b.onContext=[this,root](){graph_.showRootMenu(root,rootButtons_[(size_t)root]);};
+    for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
+        auto& b=bandTerritoryButtons_[(size_t)bandOrdinal];
+        b.setButtonText("BAND "+juce::String(bandOrdinal+1));
+        b.onClick=[this,bandOrdinal](){graph_.selectNode(bandOrdinal*2);};
+        b.onContext=[this,bandOrdinal](){graph_.showBandTerritoryMenu(bandOrdinal,bandTerritoryButtons_[(size_t)bandOrdinal]);};
         b.setColour(juce::TextButton::textColourOffId,
                     juce::Colour::fromRGB(192,213,220));
         addAndMakeVisible(b);
@@ -1538,7 +1538,7 @@ RootsEditor::RootsEditor(PRISMVSTAudioProcessor& p)
     setSize(scalpel::omnis::defaultWidth,scalpel::omnis::defaultHeight);
     timerCallback();startTimerHz(60);
 }
-RootsEditor::~RootsEditor(){
+BandsEditor::~BandsEditor(){
     closing_=true;
     stopTimer();
     presetChooser_.reset();
@@ -1547,12 +1547,12 @@ RootsEditor::~RootsEditor(){
     graph_.releaseVisualResources();
     setLookAndFeel(nullptr);
 }
-void RootsEditor::choosePreset(bool saving){
+void BandsEditor::choosePreset(bool saving){
     presetChooser_=std::make_unique<juce::FileChooser>(saving?"Save Scalpel EQ preset":"Load Scalpel EQ preset",
         juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Scalpel EQ.surgerypreset"),"*.surgerypreset");
     const auto chooserFlags=saving?(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles|juce::FileBrowserComponent::warnAboutOverwriting):
         (juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles);
-    presetChooser_->launchAsync(chooserFlags,[safe=juce::Component::SafePointer<RootsEditor>(this),saving](const juce::FileChooser& chooser){
+    presetChooser_->launchAsync(chooserFlags,[safe=juce::Component::SafePointer<BandsEditor>(this),saving](const juce::FileChooser& chooser){
         if(safe==nullptr||safe->closing_)return;
         auto file=chooser.getResult();if(file==juce::File{})return;
         const bool ok=saving?safe->processor_.savePreset(file.withFileExtension("surgerypreset")):safe->processor_.loadPreset(file);
@@ -1561,13 +1561,13 @@ void RootsEditor::choosePreset(bool saving){
         safe->timerCallback();
     });
 }
-void RootsEditor::bindNode(int n){
-    node_=juce::jlimit(0,prism::roots::v2::kNodes-1,n);
+void BandsEditor::bindNode(int n){
+    node_=juce::jlimit(0,prism::bands::v2::kNodes-1,n);
     compressorA_.reset();ratioA_.reset();detectorA_.reset();
     gainA_.reset();thresholdA_.reset();limitAmountA_.reset();monoA_.reset();
     onA_.reset();soloA_.reset();phaseA_.reset();limitA_.reset();
     const auto rid=[this](const char* suffix){
-        return PRISMVSTAudioProcessor::rootsRootControlId(node_/2,suffix);
+        return PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,suffix);
     };
     compressorA_=std::make_unique<juce::ParameterAttachment>(
         *processor_.apvts.getParameter(rid("dynamics_mode")),[this](float mode){
@@ -1581,7 +1581,7 @@ void RootsEditor::bindNode(int n){
     ratioA_=std::make_unique<ComboA>(processor_.apvts,rid("comp_ratio"),ratio_);
     detectorA_=std::make_unique<ComboA>(processor_.apvts,rid("detector"),detector_);
     gainA_=std::make_unique<SliderA>(processor_.apvts,
-       PRISMVSTAudioProcessor::rootsRootGainId(node_/2),gain_);
+       PRISMVSTAudioProcessor::bandTerritoryGainId(node_/2),gain_);
 
     thresholdA_=std::make_unique<SliderA>(processor_.apvts,rid("comp_offset"),threshold_);
     threshold_.textFromValueFunction=[](double db){
@@ -1598,33 +1598,33 @@ void RootsEditor::bindNode(int n){
     // ON/OFF issue explicit parameter commands; a ButtonAttachment would
     // also write its toggle state on click and race that command.
     soloA_=std::make_unique<ButtonA>(processor_.apvts,
-        PRISMVSTAudioProcessor::rootsRootSoloId(node_/2),solo_);
+        PRISMVSTAudioProcessor::bandTerritorySoloId(node_/2),solo_);
     selection_.setText("BAND "+juce::String(node_/2+1)+
         "  /  CARVE "+juce::String(carveSlot_+1),juce::dontSendNotification);
     bindCarve();
-    updateRootButtons();
+    updateBandTerritoryButtons();
 }
-void RootsEditor::updateCarveTightness(){
+void BandsEditor::updateCarveTightness(){
     const float tight=surgery::precision::tightnessPercent((float)carveQ_.getValue());
     juce::ignoreUnused(tight);
     const juce::String text="Q WIDTH";
     if(carveQLabel_.getText()!=text)carveQLabel_.setText(text,juce::dontSendNotification);
 }
-void RootsEditor::bindCarve(){
+void BandsEditor::bindCarve(){
     carveFrequencyA_.reset();carveDepthA_.reset();
     carveQA_.reset();
     carveOnA_.reset();carveDynamicA_.reset();
-    const int root=node_/2,slot=carveSlot_;
-    selection_.setText("BAND "+juce::String(root+1)+"  /  CARVE "+juce::String(slot+1),
+    const int bandOrdinal=node_/2,slot=carveSlot_;
+    selection_.setText("BAND "+juce::String(bandOrdinal+1)+"  /  CARVE "+juce::String(slot+1),
                        juce::dontSendNotification);
-    const float a=pval(processor_.apvts,PRISMVSTAudioProcessor::rootsNodeId(root*2,"hz"));
-    const float b=pval(processor_.apvts,PRISMVSTAudioProcessor::rootsNodeId(root*2+1,"hz"));
+    const float a=pval(processor_.apvts,PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2,"hz"));
+    const float b=pval(processor_.apvts,PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2+1,"hz"));
     const double low=juce::jmax(20.0f,std::min(a,b));
     const double high=juce::jmax((float)low,std::max(a,b));
     carveFrequency_.setDoubleClickReturnValue(true,
         std::exp(std::log(low)+(slot+1.0)/5.0*std::log(high/low)));
-    const auto id=[root,slot](const char* s){
-        return PRISMVSTAudioProcessor::carveId(root,slot,s);
+    const auto id=[bandOrdinal,slot](const char* s){
+        return PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,s);
     };
     carveFrequencyA_=std::make_unique<SurgeryLogSliderAttachment>(
         *processor_.apvts.getParameter(id("hz")),carveFrequency_,low,high,.01);
@@ -1639,7 +1639,7 @@ void RootsEditor::bindCarve(){
     updateCarveButtons();
     graph_.setPresentation(mode_,carveSlot_);
 }
-void RootsEditor::setMode(int next){
+void BandsEditor::setMode(int next){
     next=next==1||next==3?next:0;
     const bool animate=next!=mode_&&getWidth()>0;
     juce::Image before;
@@ -1710,9 +1710,9 @@ void RootsEditor::setMode(int next){
     timerCallback();
     repaint();
 }
-void RootsEditor::setSelectedEnabled(bool carve,bool enabled){
+void BandsEditor::setSelectedEnabled(bool carve,bool enabled){
     const auto id=carve?PRISMVSTAudioProcessor::carveId(node_/2,carveSlot_,"on"):
-                        PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"on");
+                        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"on");
     if(auto* parameter=processor_.apvts.getParameter(id)){
         const float value=enabled?1.f:0.f;
         if(parameter->convertFrom0to1(parameter->getValue())!=value){
@@ -1731,7 +1731,7 @@ void RootsEditor::setSelectedEnabled(bool carve,bool enabled){
     if(carve)updateCarveButtons();
     on.repaint();off.repaint();graph_.repaint();
 }
-void RootsEditor::updateCarveButtons(){
+void BandsEditor::updateCarveButtons(){
     for(int i=0;i<4;++i){
         auto& button=carveSlotButtons_[(size_t)i];
         button.setToggleState(i==carveSlot_,juce::dontSendNotification);
@@ -1740,36 +1740,36 @@ void RootsEditor::updateCarveButtons(){
             button.repaint();
     }
 }
-void RootsEditor::updateRootButtons(){
+void BandsEditor::updateBandTerritoryButtons(){
     const double nowMs=juce::Time::getMillisecondCounterHiRes();
-    const auto revision=processor_.getRootBandPeakRevision();
+    const auto revision=processor_.getBandPeakRevision();
     const bool fresh=revision!=lastPeakRevision_;
     lastPeakRevision_=revision;
     std::array<float,7> warnings{};
-    for(int root=0;root<7;++root){
-        const bool selected=graph_.selectedNode()/2==root;
-        auto& button=rootButtons_[(size_t)root];
+    for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
+        const bool selected=graph_.selectedNode()/2==bandOrdinal;
+        auto& button=bandTerritoryButtons_[(size_t)bandOrdinal];
         button.setToggleState(selected,juce::dontSendNotification);
         button.advanceAura(nowMs);
-        if(fresh&&processor_.getRootBandPeakDb(root)>=-0.01f)
-            peakWarningUntilMs_[(size_t)root]=nowMs+750.0;
-        const bool peak=nowMs<peakWarningUntilMs_[(size_t)root];
+        if(fresh&&processor_.getBandPeakDb(bandOrdinal)>=-0.01f)
+            peakWarningUntilMs_[(size_t)bandOrdinal]=nowMs+750.0;
+        const bool peak=nowMs<peakWarningUntilMs_[(size_t)bandOrdinal];
         const float pulse=.35f+.25f*(float)std::sin(nowMs*.0043);
-        warnings[(size_t)root]=peak?pulse:0.f;
+        warnings[(size_t)bandOrdinal]=peak?pulse:0.f;
         button.setColour(juce::TextButton::buttonOnColourId,
-            peak?juce::Colour(0xffdf1715).withAlpha(pulse):territory(root).withAlpha(.52f));
+            peak?juce::Colour(0xffdf1715).withAlpha(pulse):territory(bandOrdinal).withAlpha(.52f));
         button.setColour(juce::TextButton::buttonColourId,
             peak?juce::Colour(0xffde1714).withAlpha(pulse):juce::Colour(0xffdbc5ac));
     }
     graph_.setPeakWarnings(warnings);
 }
-void RootsEditor::setOpticalHostValue(const char* id,float value){
+void BandsEditor::setOpticalHostValue(const char* id,float value){
     if(auto* p=processor_.apvts.getParameter(id)){
         const float normalized=p->convertTo0to1(value);
         if(p->getValue()!=normalized){p->beginChangeGesture();p->setValueNotifyingHost(normalized);p->endChangeGesture();}
     }
 }
-void RootsEditor::chooseOpticalCompanion(int slot,bool on){
+void BandsEditor::chooseOpticalCompanion(int slot,bool on){
     // Primary selection is independent of dimensional projection.
     // Explicit clicks replace the previous mode in either X-RAY state.
     if(slot==4){
@@ -1791,7 +1791,7 @@ void RootsEditor::chooseOpticalCompanion(int slot,bool on){
     }
     timerCallback();
 }
-void RootsEditor::timerCallback(){
+void BandsEditor::timerCallback(){
     const double auraNow=juce::Time::getMillisecondCounterHiRes();
     // Host automation and preset recall share the same power authority.
     const bool powered=pval(processor_.apvts,"surgery_bypass")<0.5f;
@@ -1818,21 +1818,21 @@ void RootsEditor::timerCallback(){
     // Threshold remains editable while OFF without activating compression.
     threshold_.setEnabled(true);
     phase_.setEnabled(pval(processor_.apvts,
-        PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"domain"))==0.f);
+        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"domain"))==0.f);
 thresholdLabel_.setText("COMP THRESHOLD",
                             juce::dontSendNotification);
-    updateRootButtons();
+    updateBandTerritoryButtons();
     updateCarveTightness();
     updateCarveButtons();
     if(carveFrequencyA_){
-        const auto bounds=surgery::precision::rootBounds(
-            pval(processor_.apvts,PRISMVSTAudioProcessor::rootsNodeId(node_/2*2,"hz")),
-            pval(processor_.apvts,PRISMVSTAudioProcessor::rootsNodeId(node_/2*2+1,"hz")));
+        const auto bounds=surgery::precision::bandTerritoryBounds(
+            pval(processor_.apvts,PRISMVSTAudioProcessor::bandNodeId(node_/2*2,"hz")),
+            pval(processor_.apvts,PRISMVSTAudioProcessor::bandNodeId(node_/2*2+1,"hz")));
         carveFrequencyA_->setBounds(bounds.lo,bounds.hi);
     }
     carveOn_.setButtonText("ON");
     const bool bandOn=pval(processor_.apvts,
-        PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"on"))>=.5f;
+        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"on"))>=.5f;
     on_.setToggleState(bandOn,juce::dontSendNotification);
     off_.setToggleState(!bandOn,juce::dontSendNotification);
     const bool carveOn=pval(processor_.apvts,
@@ -1846,7 +1846,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
     for(int i=0;i<3;++i)
         masterButtons_[(size_t)i].setToggleState(i==masterMode,juce::dontSendNotification);
     processor_.setAnalyzerDomain(juce::roundToInt(pval(processor_.apvts,
-        PRISMVSTAudioProcessor::rootsRootControlId(node_/2,"domain"))));
+        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"domain"))));
     processor_.copyPrismLabBars(bars,peaks);
     graph_.updateAnalyzer(bars,peaks);
     const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
@@ -1871,11 +1871,11 @@ thresholdLabel_.setText("COMP THRESHOLD",
     graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||xray||blood||companion.selected==1||companion.selected==3,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
     // The old Surgery JUKE exterior is intentionally retired. X-RAY alone
     // consumes shared weather measurements and repaints its own graph bounds.
-    const auto state=processor_.getRootsMeter();
+    const auto state=processor_.getBandsMeter();
     const juce::String status=
         "IN "+juce::String(processor_.getInputPeakDb(),1)+" dBFS  /  OUT "+
         juce::String(processor_.getPeakDb(),1)+" dBFS  /  CORR "+
-        juce::String(state.correlation,2)+"  /  ROOT GR "+
+        juce::String(state.correlation,2)+"  /  BAND GR "+
         juce::String(state.largestGrDb,1)+" dB";
     if(mode_==3){
         const auto metrics=graph_.spectralMetrics();
@@ -1887,7 +1887,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
         status_.setText(line,juce::dontSendNotification);
     } else status_.setText(status,juce::dontSendNotification);
 }
-void RootsEditor::paint(juce::Graphics& g){
+void BandsEditor::paint(juce::Graphics& g){
     // Match the chassis perimeter instead of exposing a black halo when
     // hosts deliver a transient or noncanonical editor aspect ratio.
     g.fillAll(scalpel::omnis::edgeColour());
@@ -1906,22 +1906,22 @@ void RootsEditor::paint(juce::Graphics& g){
     // A visual separation from Surgery EQ is intentional: its external
     // cyan/purple JUKE rails are not part of Scalpel's 1980s hardware face.
 }
-void RootsEditor::resized(){
+void BandsEditor::resized(){
     rackBackground_={};backgroundScale_=0;layoutRack();
     refreshTransitionRaster();
     repaint();
 }
 
-bool RootsEditor::reducedMotion() const {
+bool BandsEditor::reducedMotion() const {
     // Existing visual preference remains authoritative; it is already host/preset synchronized.
     return pval(processor_.apvts,"sonar_reduced_motion")>=.5f;
 }
-void RootsEditor::paintRack(juce::Graphics& g){
+void BandsEditor::paintRack(juce::Graphics& g){
     juce::Graphics::ScopedSaveState saved(g);
     g.addTransform(scalpel::omnis::Layout(getWidth(),getHeight()).transform());
     scalpel::omnis::chassis(g);
 }
-void RootsEditor::layoutRack(){
+void BandsEditor::layoutRack(){
     using namespace scalpel::omnis;
     const Layout l(getWidth(),getHeight());
     for(auto* child:getChildren())child->setTransform(l.transform());
@@ -1929,7 +1929,7 @@ void RootsEditor::layoutRack(){
     // and scale; only vertically register the strip to OMNIS. No resampling redesign.
     const float cs=l.scale*1280.f/1120.f;
     const float stripOffset=l.oy+111.f*l.scale-100.5f*cs;
-    for(int i=0;i<7;++i){auto& b=rootButtons_[(size_t)i];b.setBounds(scalpel::reference::band(i));b.setTransform(juce::AffineTransform::scale(cs).translated(l.ox,stripOffset));}
+    for(int i=0;i<7;++i){auto& b=bandTerritoryButtons_[(size_t)i];b.setBounds(scalpel::reference::band(i));b.setTransform(juce::AffineTransform::scale(cs).translated(l.ox,stripOffset));}
     graph_.setBounds(analyzer.toNearestInt());
     for(int i=0;i<3;++i){modeButtons_[(size_t)i].setBounds(scalpel::reference::tab(scalpel::reference::modePages[(size_t)i]));masterButtons_[(size_t)i].setBounds(scalpel::reference::masterButton(i));}
     masterLabel_.setBounds(21,170,89,20);graphPower_.setBounds(33,394,64,34);graphPower_.toFront(false);
@@ -1969,23 +1969,23 @@ void RootsEditor::layoutRack(){
     transitionShield_.setBounds(content.getSmallestIntegerContainer());transitionShield_.toFront(false);
     title_.setVisible(false);
 }
-juce::Point<int> RootsEditor::lowerRasterSize() const {
+juce::Point<int> BandsEditor::lowerRasterSize() const {
     const scalpel::omnis::Layout layout(getWidth(),getHeight());
     const float dpi=juce::jlimit(.5f,4.f,juce::jmax(backgroundScale_,juce::Component::getApproximateScaleFactorForComponent(this)));
     return {(int)std::ceil(scalpel::omnis::content.getWidth()*layout.scale*dpi),
             (int)std::ceil(scalpel::omnis::content.getHeight()*layout.scale*dpi)};
 }
-juce::Image RootsEditor::makeLowerRaster() const {
+juce::Image BandsEditor::makeLowerRaster() const {
     const auto size=lowerRasterSize();return juce::Image(juce::Image::ARGB,size.x,size.y,true);
 }
-void RootsEditor::refreshTransitionRaster(){
+void BandsEditor::refreshTransitionRaster(){
     if(!transition_.running)return;
     const auto size=lowerRasterSize();
     if(incoming_.getWidth()==size.x&&incoming_.getHeight()==size.y)return;
     incoming_=captureLower();
     if(outgoing_.isValid())outgoing_=outgoing_.rescaled(size.x,size.y,juce::Graphics::highResamplingQuality);
 }
-juce::Image RootsEditor::captureLower(){
+juce::Image BandsEditor::captureLower(){
     using namespace scalpel::omnis;
     const Layout layout(getWidth(),getHeight());
     auto image=makeLowerRaster();const float raster=image.getWidth()/content.getWidth();
@@ -1998,7 +1998,7 @@ juce::Image RootsEditor::captureLower(){
     }
     return image;
 }
-void RootsEditor::drawTransition(juce::Graphics& g,double now){
+void BandsEditor::drawTransition(juce::Graphics& g,double now){
     using namespace scalpel::omnis;
     const auto& image=transition_.incoming(now)?incoming_:outgoing_;
     if(!image.isValid())return;
@@ -2016,7 +2016,7 @@ void RootsEditor::drawTransition(juce::Graphics& g,double now){
     }
     if(distortion>0){g.setColour(juce::Colours::white.withAlpha(.39f*distortion));g.fillRect(content.getCentreX()-.5f,content.getY()+14.f,1.f,content.getHeight()-28.f);}
 }
-void RootsEditor::paintOverChildren(juce::Graphics& g){
+void BandsEditor::paintOverChildren(juce::Graphics& g){
     if(!transition_.running)return;
     refreshTransitionRaster();
     juce::Graphics::ScopedSaveState saved(g);g.addTransform(scalpel::omnis::Layout(getWidth(),getHeight()).transform());

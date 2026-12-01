@@ -5,7 +5,7 @@
 #include <iostream>
 #include <vector>
 #include <iomanip>
-using namespace prism::roots::v2;
+using namespace prism::bands::v2;
 struct Measurement { double mid,side,peak; };
 Measurement tone(int sr,double low,double high,double hz,Domain domain,bool enabled) {
     Engine engine(sr);

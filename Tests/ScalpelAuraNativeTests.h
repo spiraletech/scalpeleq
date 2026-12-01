@@ -9,13 +9,13 @@ inline bool verifyScalpelAuraNative(){
     if(!scalpel::aura::Images::get().valid())return fail(__LINE__);
     std::unique_ptr<juce::AudioProcessorEditor> editor(p->createEditor());
     editor->setSize(1344,756);
-    std::array<RootSelectorButton*,7> keys{};RootsGraph* graph=nullptr;
+    std::array<BandSelectorButton*,7> keys{};BandsGraph* graph=nullptr;
     for(auto* c:editor->getChildren()){
-        if(auto* key=dynamic_cast<RootSelectorButton*>(c)){
+        if(auto* key=dynamic_cast<BandSelectorButton*>(c)){
             const int i=scalpel::finish::bandKeyIndex(key->getButtonText());
             if(i>=0)keys[(size_t)i]=key;
         }
-        if(auto* g=dynamic_cast<RootsGraph*>(c))graph=g;
+        if(auto* g=dynamic_cast<BandsGraph*>(c))graph=g;
     }
     if(!graph)return fail(__LINE__);
     for(int i=0;i<7;++i)if(!keys[(size_t)i]||keys[(size_t)i]->getBounds()!=scalpel::reference::band(i))return fail(__LINE__);
@@ -36,7 +36,7 @@ inline bool verifyScalpelAuraNative(){
     juce::Graphics sg(sheet);sg.fillAll(juce::Colour(0xff08090a));
     for(int s=0;s<5;++s){
         for(int band=0;band<7;++band){
-            RootSelectorButton specimen;specimen.setBounds(0,0,143,45);
+            BandSelectorButton specimen;specimen.setBounds(0,0,143,45);
             specimen.setButtonText("BAND "+juce::String(band+1));specimen.setVisible(true);
             specimen.setEnabled(s!=0);specimen.setToggleState(s==2,juce::dontSendNotification);
             specimen.setState(s==1?juce::Button::buttonDown:s==3?juce::Button::buttonOver:juce::Button::buttonNormal);
@@ -80,7 +80,7 @@ inline bool verifyScalpelAuraNative(){
     key.setEnabled(true);key.setState(juce::Button::buttonNormal);
     // Native pointer down/up remains one callback. Release outside is emulated
     // with Button's native exit/drag state, not by calling onClick directly.
-    const auto event=[&](RootSelectorButton& b,juce::ModifierKeys mods,juce::Point<float> position){
+    const auto event=[&](BandSelectorButton& b,juce::ModifierKeys mods,juce::Point<float> position){
         return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),position,mods,1,0,0,0,0,&b,&b,juce::Time::getCurrentTime(),{20,20},juce::Time::getCurrentTime(),1,false);
     };
     auto& clickKey=*keys[3];const auto originalClick=clickKey.onClick;int clicks=0;
@@ -114,13 +114,13 @@ inline bool verifyScalpelAuraNative(){
     {
         auto management=std::make_unique<PRISMVSTAudioProcessor>();management->prepareToPlay(48000,512);
         std::unique_ptr<juce::AudioProcessorEditor> managementEditor(management->createEditor());
-        RootSelectorButton* managementKey=nullptr;RootsGraph* managementGraph=nullptr;
+        BandSelectorButton* managementKey=nullptr;BandsGraph* managementGraph=nullptr;
         for(auto* child:managementEditor->getChildren()){
-            if(auto* k=dynamic_cast<RootSelectorButton*>(child);k&&k->getButtonText()=="BAND 2")managementKey=k;
-            if(auto* g=dynamic_cast<RootsGraph*>(child))managementGraph=g;
+            if(auto* k=dynamic_cast<BandSelectorButton*>(child);k&&k->getButtonText()=="BAND 2")managementKey=k;
+            if(auto* g=dynamic_cast<BandsGraph*>(child))managementGraph=g;
         }
         if(!managementKey||!managementGraph)return fail(__LINE__);
-        const auto present=PRISMVSTAudioProcessor::rootsRootControlId(1,"present");
+        const auto present=PRISMVSTAudioProcessor::bandTerritoryControlId(1,"present");
         for(const int result:{3,6}){
             managementKey->mouseDown(event(*managementKey,juce::ModifierKeys::rightButtonModifier,{20,20}));
             auto* menu=juce::Component::getCurrentlyModalComponent();if(!menu)return fail(__LINE__);
@@ -134,13 +134,13 @@ inline bool verifyScalpelAuraNative(){
     for(int i=0;i<100;++i)keys[(size_t)(i%7)]->onClick();
     if(parameters()!=original)return fail(__LINE__);
     // Native selection must never transfer or clear BAND SOLO membership.
-    auto* solo=p->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootSoloId(0));
+    auto* solo=p->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritorySoloId(0));
     solo->setValueNotifyingHost(1.f);graph->selectNode(0);keys[4]->onClick();
     if(graph->selectedNode()!=8||p->getBandSoloMask()!=1u)return fail(__LINE__);
-    p->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootSoloId(4))->setValueNotifyingHost(1.f);
+    p->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritorySoloId(4))->setValueNotifyingHost(1.f);
     keys[2]->onClick();graph->selectNode(7);
     if(p->getBandSoloMask()!=17u)return fail(__LINE__);
-    for(int i=0;i<7;++i)p->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootSoloId(i))->setValueNotifyingHost(0.f);
+    for(int i=0;i<7;++i)p->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritorySoloId(i))->setValueNotifyingHost(0.f);
     // Identical processor input: UI-only switching/animation vs untouched peer.
     auto peer=std::make_unique<PRISMVSTAudioProcessor>();peer->prepareToPlay(48000,512);
     p->reset();peer->reset();float maxDifference=0.f;

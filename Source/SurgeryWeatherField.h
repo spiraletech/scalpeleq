@@ -30,13 +30,13 @@ public:
         const auto f=advance?interpretation.update(dt,memory,reduced):interpretation.state();
         if(f.level<1.e-5f&&activity_<1.e-5f)return false;
         activity_=0;
-        const auto& input=interpretation.measured();const auto& rootsU=interpretation.rootIntensity();
+        const auto& input=interpretation.measured();const auto& bandTerritoriesU=interpretation.bandTerritoryIntensity();
         const double release=.5+1.5*Interpretation::memoryUnit(memory),decay=std::exp(-dt/release),attack=std::exp(-dt/.035),damping=std::exp(-3*dt);
         std::array<float,width> column{},lateral{},flash{},ripple{};std::array<LinearRGB,width> colours{};std::array<float,height> cloud{};
         const double high=std::max(21.,std::min(20000.,(double)input.bandwidthHz));
         for(int x=0;x<width;++x){
             const double u=x/(double)(width-1),hz=20*std::pow(high/20,u);double local=0;int covering=0;
-            for(int r=0;r<7;++r){const auto a=input.boundaries[(size_t)r*2],b=input.boundaries[(size_t)r*2+1];if(hz>=std::min(a,b)&&hz<=std::max(a,b)){local+=rootsU[(size_t)r];++covering;}}
+            for(int r=0;r<7;++r){const auto a=input.boundaries[(size_t)r*2],b=input.boundaries[(size_t)r*2+1];if(hz>=std::min(a,b)&&hz<=std::max(a,b)){local+=bandTerritoriesU[(size_t)r];++covering;}}
             column[(size_t)x]=f.level*(.25f+.75f*(covering?(float)(local/covering):f.level*.15f));
             const double span=.15+.65*f.width;lateral[(size_t)x]=(float)std::exp(-std::pow((u-.5)/span,2));
             ripple[(size_t)x]=(float)std::exp(-std::pow((u-input.fluxPosition)/.14,2));

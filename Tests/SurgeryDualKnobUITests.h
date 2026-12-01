@@ -6,8 +6,8 @@
 inline bool verifyDualKnobCalibration(){
     const auto fail=[](int line){std::cerr<<"Dual knob UI calibration failed line "<<line<<'\n';return false;};
     auto processor=std::make_unique<PRISMVSTAudioProcessor>();processor->prepareToPlay(48000,256);
-    const auto tid=PRISMVSTAudioProcessor::rootsRootControlId(0,"comp_offset");
-    const auto cid=PRISMVSTAudioProcessor::rootsRootControlId(0,"dynamics_mode");
+    const auto tid=PRISMVSTAudioProcessor::bandTerritoryControlId(0,"comp_offset");
+    const auto cid=PRISMVSTAudioProcessor::bandTerritoryControlId(0,"dynamics_mode");
     const auto qid=PRISMVSTAudioProcessor::carveId(0,0,"q");
     const auto set=[&](const juce::String& id,float value){auto* p=processor->apvts.getParameter(id);p->setValueNotifyingHost(p->convertTo0to1(value));};
     const auto raw=[&](const juce::String& id){return processor->apvts.getRawParameterValue(id)->load();};

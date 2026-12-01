@@ -7,12 +7,12 @@
 #include <cstdint>
 #include <limits>
 namespace surgery::weather {
-constexpr int fftLength=4096,bins=fftLength/2+1,features=256,roots=7;
+constexpr int fftLength=4096,bins=fftLength/2+1,features=256,bandTerritories=7;
 inline float unit(double x) noexcept {return (float)std::clamp(std::isfinite(x)?x:0.,0.,1.);}
 inline float dbPower(double p) noexcept {return (float)(10*std::log10(std::max(1.e-16,std::isfinite(p)?p:0.)));}
 inline float intensity(double p) noexcept {return unit((dbPower(p)+72.)/66.);}
 struct Snapshot {
-    std::array<float,7> power{},rootIntensity{};
+    std::array<float,7> power{},bandTerritoryIntensity{};
     std::array<float,14> boundaries{};
     double seconds=0;
     std::uint64_t sequence=0,event=0;
@@ -62,9 +62,9 @@ public:
         rate_=std::clamp(rate,1000.,768000.);windowSum_=std::max(1.,coherentWindowSum);windowEnergy_=std::max(1.,windowEnergy);
         previous_.fill(0);history_.fill(0);historyCount_=historyIndex_=0;lastEvent_=-100;event_=sequence_=0;weightsValid_=false;
     }
-    // Shared bins are subdivided at every actual ROOT edge. Each frequency
+    // Shared bins are subdivided at every actual BAND edge. Each frequency
     // segment is split equally among covering territories, so sum weights<=1
-    // even for overlapping/reversed ROOT intervals. Gaps stay unassigned.
+    // even for overlapping/reversed BAND intervals. Gaps stay unassigned.
     void boundaries(const std::array<float,14>& hz) noexcept {
         auto clean=hz;for(auto& f:clean)f=(float)std::clamp(std::isfinite(f)?(double)f:20.,20.,std::min(20000.,rate_*.5));
         if(weightsValid_&&clean==lastBounds_)return;
@@ -73,13 +73,13 @@ public:
         for(int i=0;i<14;++i)edges[(size_t)i+2]=std::clamp((double)clean[(size_t)i],20.,high);
         std::sort(edges.begin(),edges.end());
         for(int k=0;k<bins;++k){
-            auto& weights=rootWeights_[(size_t)k];weights.fill(0);
+            auto& weights=bandTerritoryWeights_[(size_t)k];weights.fill(0);
             const double lo=std::max(0.,(k-.5)*df),hi=std::min(rate_*.5,(k+.5)*df),width=hi-lo;
             analysisWeights_[(size_t)k]=(float)(std::max(0.,std::min(hi,high)-std::max(lo,20.))/width);
             for(int e=1;e<16;++e){
                 const double a=std::max(lo,edges[(size_t)e-1]),b=std::min(hi,edges[(size_t)e]);if(b<=a)continue;
                 const double centre=(a+b)*.5;std::array<bool,7> covered{};int count=0;
-                for(int r=0;r<7;++r){double x=edgesForRoot(r,0),y=edgesForRoot(r,1);covered[(size_t)r]=centre>=std::min(x,y)&&centre<=std::max(x,y);count+=covered[(size_t)r]?1:0;}
+                for(int r=0;r<7;++r){double x=edgesForBandTerritory(r,0),y=edgesForBandTerritory(r,1);covered[(size_t)r]=centre>=std::min(x,y)&&centre<=std::max(x,y);count+=covered[(size_t)r]?1:0;}
                 if(count)for(int r=0;r<7;++r)if(covered[(size_t)r])weights[(size_t)r]+=(float)((b-a)/(width*count));
             }
         }
@@ -110,7 +110,7 @@ public:
             const double power=rawPower<1.e-24?0:rawPower; // below reporting floor; avoid subnormal output
             powers[(size_t)k]=power;full+=power;const double energy=power*analysisWeights_[(size_t)k];total+=energy;moment+=energy*(k*df);
             amplitude=std::max(amplitude,sided*magnitude/windowSum_);
-            for(int r=0;r<7;++r)out.power[(size_t)r]+=(float)(power*rootWeights_[(size_t)k][(size_t)r]);
+            for(int r=0;r<7;++r)out.power[(size_t)r]+=(float)(power*bandTerritoryWeights_[(size_t)k][(size_t)r]);
         }
         for(int i=0;i<partCount_;++i){const auto& part=parts_[(size_t)i];bandPower[part.band]+=powers[part.bin]*part.weight;}
         // Read-only synesthesia features from these same completed bins.
@@ -125,13 +125,13 @@ public:
         out.transient=unit((out.crestDb-3)/18.);
         out.fullPower=(float)std::min(full,1.e30);out.analysisPower=(float)std::min(total,1.e30);
         out.amplitudeDb=(float)(20*std::log10(std::max(1.e-8,amplitude)));
-        double assigned=0;for(int r=0;r<7;++r){assigned+=out.power[(size_t)r];out.rootIntensity[(size_t)r]=intensity(out.power[(size_t)r]);}
+        double assigned=0;for(int r=0;r<7;++r){assigned+=out.power[(size_t)r];out.bandTerritoryIntensity[(size_t)r]=intensity(out.power[(size_t)r]);}
         out.unassignedPower=(float)std::max(0.,total-assigned);out.level=intensity(total);
         if(total>1.e-12){out.centroidHz=(float)(moment/total);out.centroid=unit(std::log(std::max(20.,moment/total)/20.)/std::log(high/20.));}
         const double mid=std::sqrt(stereo.mid/std::max(1,stereo.count)),side=std::sqrt(stereo.side/std::max(1,stereo.count));
         out.width=unit(side/(mid+side+1.e-12));
         out.correlation=(float)std::clamp(stereo.lr/(std::sqrt(stereo.ll*stereo.rr)+1.e-18),-1.,1.);
-        out.bass=.45f*out.rootIntensity[0]+.35f*out.rootIntensity[1]+.20f*out.rootIntensity[2];
+        out.bass=.45f*out.bandTerritoryIntensity[0]+.35f*out.bandTerritoryIntensity[1]+.20f*out.bandTerritoryIntensity[2];
         double flux=0,position=0;int occupied=0;
         for(int i=0;i<256;++i){
             const float m=(float)std::sqrt(bandPower[(size_t)i]/std::max(.25,total));
@@ -152,13 +152,13 @@ public:
         return out;
     }
 private:
-    double edgesForRoot(int root,int edge) const noexcept {return std::clamp((double)lastBounds_[(size_t)(root*2+edge)],20.,std::min(20000.,rate_*.5));}
+    double edgesForBandTerritory(int bandOrdinal,int edge) const noexcept {return std::clamp((double)lastBounds_[(size_t)(bandOrdinal*2+edge)],20.,std::min(20000.,rate_*.5));}
     double rate_=48000,windowSum_=4096,windowEnergy_=6144,lastEvent_=-100;
     std::uint64_t event_=0,sequence_=0;float lastStrength_=0,lastPosition_=.5f;
     struct Part{std::uint16_t bin=0,band=0;float weight=0;};
     std::array<Part,bins+features+4> parts_{};int partCount_=0;
     std::array<float,14> lastBounds_{};bool weightsValid_=false;
-    std::array<std::array<float,7>,bins> rootWeights_{};
+    std::array<std::array<float,7>,bins> bandTerritoryWeights_{};
     std::array<float,bins> analysisWeights_{};
     std::array<float,256> previous_{};
     std::array<float,64> history_{};int historyCount_=0,historyIndex_=0;

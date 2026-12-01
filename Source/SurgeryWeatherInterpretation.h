@@ -37,20 +37,20 @@ public:
         smooth(f_.rms,fresh?unit(input_.rms):0);smooth(f_.crest,fresh?input_.transient:0);
         smooth(f_.density,fresh?input_.density:0);smooth(f_.level,fresh?input_.level:0);
         int count=0;for(auto t:eventTimes_)count+=time_-t<4&&t>=0?1:0;smooth(f_.rate,fresh?unit(count/(4./.75)):0);
-        for(int i=0;i<7;++i)smooth(root_[(size_t)i],fresh?input_.rootIntensity[(size_t)i]:0);
+        for(int i=0;i<7;++i)smooth(bandTerritory_[(size_t)i],fresh?input_.bandTerritoryIntensity[(size_t)i]:0);
         if(reduced)pulse_=0;
         pulse_*= (float)std::exp(-dt/.11);if(pulse_<1.e-8f)pulse_=0;f_.flash=reduced?0:std::min(.10f,pulse_*.10f);f_.flashPosition=pulsePosition_;
         f_.storm=unit(.35*f_.bass+.30*f_.flux+.20*f_.rate+.15*f_.density);
         return f_;
     }
-    void quiet() noexcept {input_={};f_={};root_.fill(0);age_=100;pulse_=0;received_=false;}
+    void quiet() noexcept {input_={};f_={};bandTerritory_.fill(0);age_=100;pulse_=0;received_=false;}
     const Meaning& state() const noexcept {return f_;}
     const Snapshot& measured() const noexcept {return input_;}
-    const std::array<float,7>& rootIntensity() const noexcept {return root_;}
+    const std::array<float,7>& bandTerritoryIntensity() const noexcept {return bandTerritory_;}
     static double memoryUnit(double seconds) noexcept {if(!std::isfinite(seconds))seconds=.18;return std::clamp(std::log(std::clamp(seconds,.05,10.)/.05)/std::log(200.),0.,1.);}
 private:
     bool received_=false;
-    Snapshot input_{};Meaning f_{};std::array<float,7> root_{};
+    Snapshot input_{};Meaning f_{};std::array<float,7> bandTerritory_{};
     std::array<double,8> eventTimes_{-100,-100,-100,-100,-100,-100,-100,-100};
     int eventIndex_=0;std::uint64_t event_=0;double age_=100,time_=0,lastPulse_=-100;float pulse_=0,pulsePosition_=.5f;
 };

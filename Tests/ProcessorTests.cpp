@@ -85,8 +85,8 @@ int main(int argc,char** argv)
     // New/reset CARVEs start at 0% tightness without migrating existing Q.
     {
         PRISMVSTAudioProcessor p;
-        for(int root=0;root<7;++root)for(int slot=0;slot<4;++slot){
-            const auto id=PRISMVSTAudioProcessor::carveId(root,slot,"q");
+        for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)for(int slot=0;slot<4;++slot){
+            const auto id=PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"q");
             if(surgery::precision::tightnessPercent(p.apvts.getRawParameterValue(id)->load())!=0.f)return 74;
         }
         const auto id=PRISMVSTAudioProcessor::carveId(0,0,"q");
@@ -98,7 +98,7 @@ int main(int argc,char** argv)
     // Hosts can send fractions to discrete parameters before a state recall.
     {
         PRISMVSTAudioProcessor p;
-        auto* band = p.apvts.getParameter(PRISMVSTAudioProcessor::rootsRootControlId(2,"present"));
+        auto* band = p.apvts.getParameter(PRISMVSTAudioProcessor::bandTerritoryControlId(2,"present"));
         juce::MemoryBlock saved;
         p.getStateInformation(saved);
         band->setValueNotifyingHost(0.67142f);
@@ -109,7 +109,7 @@ int main(int argc,char** argv)
             return 77;
         }
     }
-    // Keep ROOTS distinct in FL Studio's plugin database / VST3 identity.
+    // Keep BANDS distinct in FL Studio's plugin database / VST3 identity.
     {
         PRISMVSTAudioProcessor p;
         if (p.getName() != "Scalpel EQ")
@@ -144,18 +144,18 @@ int main(int argc,char** argv)
         if(view==nullptr||view->load()>=0.5f)return 28;
     }
     // SURGERY CARVE: a new instance owns 28 distinct but initially OFF slots.
-    // Host IDs and parameter defaults must agree; selecting a ROOT is not activation.
+    // Host IDs and parameter defaults must agree; selecting a BAND is not activation.
     {
         PRISMVSTAudioProcessor p;
         int off=0;
-        for(int root=0;root<surgery::kRoots;++root){
+        for(int bandOrdinal=0;bandOrdinal<surgery::kBandTerritories;++bandOrdinal){
             for(int slot=0;slot<surgery::kSlots;++slot){
-                const auto id=PRISMVSTAudioProcessor::carveId(root,slot,"on");
+                const auto id=PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"on");
                 auto* parameter=p.apvts.getParameter(id);
                 const auto* raw=p.apvts.getRawParameterValue(id);
                 if(parameter==nullptr||raw==nullptr||
                    raw->load()>=0.5f||parameter->getDefaultValue()>=0.5f){
-                    std::cerr<<"CARVE must start OFF: ROOT "<<root+1
+                    std::cerr<<"CARVE must start OFF: ROOT "<<bandOrdinal+1
                              <<" C"<<slot+1<<"\n";return 23;
                 }
                 ++off;
@@ -174,7 +174,7 @@ int main(int argc,char** argv)
     // message-thread reconciliation, MUTE/OFF and state recall.
     {
         PRISMVSTAudioProcessor p;
-        const auto soloId=[](int band){return PRISMVSTAudioProcessor::rootsRootSoloId(band);};
+        const auto soloId=[](int band){return PRISMVSTAudioProcessor::bandTerritorySoloId(band);};
         for(unsigned mask=0;mask<128;++mask){
             for(int band=0;band<7;++band)
                 if(!setActual(p,soloId(band),(mask&(1u<<band))?1.f:0.f))return 1;
@@ -184,37 +184,37 @@ int main(int argc,char** argv)
                 if((p.apvts.getRawParameterValue(soloId(band))->load()>=.5f)!=bool(mask&(1u<<band)))return 1;
         }
         if(!setActual(p,PRISMVSTAudioProcessor::bandMuteId(0),1.f)
-           ||!setActual(p,PRISMVSTAudioProcessor::rootsRootControlId(0,"on"),0.f)
+           ||!setActual(p,PRISMVSTAudioProcessor::bandTerritoryControlId(0,"on"),0.f)
            ||p.getBandSoloMask()!=127u)return 1;
         juce::MemoryBlock state;p.getStateInformation(state);
         PRISMVSTAudioProcessor recalled;recalled.setStateInformation(state.getData(),(int)state.getSize());
         if(recalled.getBandSoloMask()!=127u)return 1;
         if(!setActual(recalled,soloId(2),0.f)||recalled.getBandSoloMask()!=123u)return 1;
-        if(!setActual(recalled,PRISMVSTAudioProcessor::rootsRootControlId(0,"present"),0.f)
+        if(!setActual(recalled,PRISMVSTAudioProcessor::bandTerritoryControlId(0,"present"),0.f)
            ||recalled.getBandSoloMask()!=122u)return 1;
         std::cerr<<"WP03 BAND SOLO: 128 combinations, independent MUTE/OFF, presence and state recall passed\n";
     }
-    // ROOTS UI/host contract: every effect belongs to one of seven ROOTS,
+    // BANDS UI/host contract: every effect belongs to one of seven BANDS,
     // never to one of fourteen frequency-boundary handles.
     {
         PRISMVSTAudioProcessor p;
-        for(int root=0;root<PRISMVSTAudioProcessor::numSections;++root){
+        for(int bandOrdinal=0;bandOrdinal<PRISMVSTAudioProcessor::numSections;++bandOrdinal){
             for(const char* suffix:{"on","space","threshold","comp","domain","detector"})
                 if(p.apvts.getParameter(
-                    PRISMVSTAudioProcessor::rootsRootControlId(root,suffix))==nullptr){
+                    PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,suffix))==nullptr){
                     std::cerr<<"ROOT parent parameter missing: "<<suffix<<"\n";
                     return 1;
                 }
-            if(p.apvts.getParameter(PRISMVSTAudioProcessor::rootsRootGainId(root))==nullptr)
+            if(p.apvts.getParameter(PRISMVSTAudioProcessor::bandTerritoryGainId(bandOrdinal))==nullptr)
                 return 1;
         }
-        const auto root0=PRISMVSTAudioProcessor::rootsRootControlId(0,"space");
-        const auto root1=PRISMVSTAudioProcessor::rootsRootControlId(1,"space");
-        if(!setActual(p,root0,5.0f) ||
-           p.apvts.getRawParameterValue(root0)->load()!=5.0f ||
-           p.apvts.getRawParameterValue(root1)->load()!=50.0f)
+        const auto bandTerritory0=PRISMVSTAudioProcessor::bandTerritoryControlId(0,"space");
+        const auto bandTerritory1=PRISMVSTAudioProcessor::bandTerritoryControlId(1,"space");
+        if(!setActual(p,bandTerritory0,5.0f) ||
+           p.apvts.getRawParameterValue(bandTerritory0)->load()!=5.0f ||
+           p.apvts.getRawParameterValue(bandTerritory1)->load()!=50.0f)
             return 1;
-        // The global stereo-space control is independent of selected ROOT.
+        // The global stereo-space control is independent of selected BAND.
         if(!setActual(p,"roots_space",0.0f) ||
            p.apvts.getRawParameterValue("roots_space")->load()!=0.0f)
             return 1;
@@ -467,7 +467,7 @@ int main(int argc,char** argv)
             setActual(*p,PRISMVSTAudioProcessor::sectionId(4,"solo"),1.0f);
             setActual(*p,PRISMVSTAudioProcessor::sectionId(4,"onyx_pct"),onyx);
             for(const auto* color:{"color_dynamic","onyx_sparkle","onyx_shine","onyx_smooth","onyx_tape"})
-                setActual(*p,PRISMVSTAudioProcessor::rootsRootControlId(4,color),onyx);
+                setActual(*p,PRISMVSTAudioProcessor::bandTerritoryControlId(4,color),onyx);
             juce::AudioBuffer<float> b(2, 512);
             juce::MidiBuffer midi;
             for (int block = 0; block < 24; ++block)
@@ -494,7 +494,7 @@ int main(int argc,char** argv)
     {
         auto p=std::make_unique<PRISMVSTAudioProcessor>();
         const auto master="master_output_domain";
-        const auto domain=PRISMVSTAudioProcessor::rootsRootControlId(0,"domain");
+        const auto domain=PRISMVSTAudioProcessor::bandTerritoryControlId(0,"domain");
         setActual(*p,domain,2.f);
         p->prepareToPlay(48000,512);
         juce::AudioBuffer<float> audio(2,512);
@@ -576,26 +576,26 @@ int main(int argc,char** argv)
     }
 
     // Double-click reset actions route through these host-aware processor methods.
-    // Resetting one ROOT frequency cannot reset gain, SOLO or a neighboring boundary.
+    // Resetting one BAND frequency cannot reset gain, SOLO or a neighboring boundary.
     {
         PRISMVSTAudioProcessor p;
         const auto value=[&](const juce::String& id) {
             if(const auto* v=p.apvts.getRawParameterValue(id))return v->load();
             return -999.0f;
         };
-        const auto left=PRISMVSTAudioProcessor::rootsNodeId(3,"hz");
-        const auto sibling=PRISMVSTAudioProcessor::rootsNodeId(2,"hz");
-        const auto rootGain=PRISMVSTAudioProcessor::rootsRootGainId(1);
+        const auto left=PRISMVSTAudioProcessor::bandNodeId(3,"hz");
+        const auto sibling=PRISMVSTAudioProcessor::bandNodeId(2,"hz");
+        const auto bandTerritoryGain=PRISMVSTAudioProcessor::bandTerritoryGainId(1);
         setActual(p,left,92.0f);setActual(p,sibling,65.0f);
-        setActual(p,rootGain,7.0f);
-        if(!p.resetRootBoundary(3)||std::abs(value(left)-120.0f)>0.02f
+        setActual(p,bandTerritoryGain,7.0f);
+        if(!p.resetBandTerritoryBoundary(3)||std::abs(value(left)-120.0f)>0.02f
             ||std::abs(value(sibling)-65.0f)>0.02f
-            ||std::abs(value(rootGain)-7.0f)>0.02f
-            ||p.resetRootBoundary(-1)||p.resetRootBoundary(14)){
+            ||std::abs(value(bandTerritoryGain)-7.0f)>0.02f
+            ||p.resetBandTerritoryBoundary(-1)||p.resetBandTerritoryBoundary(14)){
             std::cerr<<"ROOT boundary double-click reset failed\n";return 21;
         }
-        const auto id=[](int root,int slot,const char* name) {
-            return PRISMVSTAudioProcessor::carveId(root,slot,name);
+        const auto id=[](int bandOrdinal,int slot,const char* name) {
+            return PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,name);
         };
         setActual(p,id(1,2,"on"),1.0f);
         setActual(p,id(1,2,"hz"),1470.0f);
@@ -605,7 +605,7 @@ int main(int argc,char** argv)
         setActual(p,id(1,2,"dynamic"),1.0f);
         setActual(p,id(1,2,"domain"),2.0f);
         setActual(p,id(1,1,"depth"),5.0f);
-        // Third CARVE slot resets to its own log-spaced position, not ROOT centre.
+        // Third CARVE slot resets to its own log-spaced position, not BAND centre.
         const float midpoint=(float)std::exp(std::log(65.0)+
             (3.0/5.0)*std::log(120.0/65.0));
         if(!p.resetCarveNode(1,2)

@@ -9,13 +9,13 @@
 #include "ScalpelBandGain.h"
 
 namespace surgery {
-constexpr int kRoots=7, kSlots=4, kCarves=kRoots*kSlots;
-inline float defaultCarveHz(int root,int slot) noexcept {
+constexpr int kBandTerritories=7, kSlots=4, kCarves=kBandTerritories*kSlots;
+inline float defaultCarveHz(int bandOrdinal,int slot) noexcept {
     static constexpr double low[]{20,60,120,250,500,2000,6000};
     static constexpr double high[]{60,120,250,500,2000,6000,20000};
-    root=std::clamp(root,0,6);slot=std::clamp(slot,0,3);
-    return (float)std::exp(std::log(low[root])+
-        (slot+1.0)/5.0*std::log(high[root]/low[root]));
+    bandOrdinal=std::clamp(bandOrdinal,0,6);slot=std::clamp(slot,0,3);
+    return (float)std::exp(std::log(low[bandOrdinal])+
+        (slot+1.0)/5.0*std::log(high[bandOrdinal]/low[bandOrdinal]));
 }
 enum class Channel : int { stereo=0, mid=1, side=2 };
 struct CarveConfig {
@@ -63,34 +63,34 @@ public:
             update(n);
         }
     }
-    void bounds(int root,double a,double b) noexcept {
-        if(root<0||root>=kRoots)return;
-        low_[(size_t)root]=std::clamp(std::min(a,b),20.0,20000.0);
-        high_[(size_t)root]=std::clamp(std::max(a,b),20.0,20000.0);
+    void bounds(int bandOrdinal,double a,double b) noexcept {
+        if(bandOrdinal<0||bandOrdinal>=kBandTerritories)return;
+        low_[(size_t)bandOrdinal]=std::clamp(std::min(a,b),20.0,20000.0);
+        high_[(size_t)bandOrdinal]=std::clamp(std::max(a,b),20.0,20000.0);
     }
-    void rootEnabled(int root,bool enabled) noexcept {
-        if(root>=0&&root<kRoots)enabled_[(size_t)root]=enabled;
+    void bandTerritoryEnabled(int bandOrdinal,bool enabled) noexcept {
+        if(bandOrdinal>=0&&bandOrdinal<kBandTerritories)enabled_[(size_t)bandOrdinal]=enabled;
     }
-    void rootDomain(int root,Channel domain) noexcept {
-        if(root>=0&&root<kRoots)domain_[(size_t)root]=domain;
+    void bandTerritoryDomain(int bandOrdinal,Channel domain) noexcept {
+        if(bandOrdinal>=0&&bandOrdinal<kBandTerritories)domain_[(size_t)bandOrdinal]=domain;
     }
-    void configure(int root,int slot,CarveConfig c) noexcept {
-        if(root<0||root>=kRoots||slot<0||slot>=kSlots)return;
+    void configure(int bandOrdinal,int slot,CarveConfig c) noexcept {
+        if(bandOrdinal<0||bandOrdinal>=kBandTerritories||slot<0||slot>=kSlots)return;
         c.hz=std::clamp(c.hz,20.0,std::min(20000.0,sr_*0.45));
-        const double lower=std::clamp(low_[(size_t)root],20.0,std::min(20000.0,sr_*0.45));
-        const double upper=std::clamp(high_[(size_t)root],lower,std::min(20000.0,sr_*0.45));
+        const double lower=std::clamp(low_[(size_t)bandOrdinal],20.0,std::min(20000.0,sr_*0.45));
+        const double upper=std::clamp(high_[(size_t)bandOrdinal],lower,std::min(20000.0,sr_*0.45));
         c.hz=std::clamp(c.hz,lower,upper);
         c.depthDb=std::clamp(c.depthDb,0.0,36.0);
         c.gainDb=std::clamp(c.gainDb,-40.0,40.0);
         c.q=std::clamp(c.q,0.3,96.0);
         c.thresholdDb=std::clamp(c.thresholdDb,-60.0,0.0);
-        auto& n=nodes_[(size_t)(root*kSlots+slot)];
+        auto& n=nodes_[(size_t)(bandOrdinal*kSlots+slot)];
         const bool changed=n.config.hz!=c.hz||n.config.q!=c.q||n.config.depthDb!=c.depthDb||n.config.gainDb!=c.gainDb;
         n.config=c;
         if(changed)n.countdown=0;
     }
-    CarveConfig get(int root,int slot) const noexcept {
-        return nodes_[(size_t)(std::clamp(root,0,kRoots-1)*kSlots+std::clamp(slot,0,kSlots-1))].config;
+    CarveConfig get(int bandOrdinal,int slot) const noexcept {
+        return nodes_[(size_t)(std::clamp(bandOrdinal,0,kBandTerritories-1)*kSlots+std::clamp(slot,0,kSlots-1))].config;
     }
     static double boundaryWeight(double hz,double low,double high) noexcept {
         // Full influence within interval; smooth tails extend up to one-third octave.
@@ -100,18 +100,18 @@ public:
         const auto smooth=[](double v){v=std::clamp(v,0.0,1.0);return v*v*(3.0-2.0*v);};
         return smooth((x-l+spread)/spread)*smooth((h+spread-x)/spread);
     }
-    void beginBlock(int soloRoot=-1) noexcept {
-        beginBandSoloBlock(soloRoot>=0&&soloRoot<kRoots?1u<<soloRoot:0u);
+    void beginBlock(int soloBandTerritory=-1) noexcept {
+        beginBandSoloBlock(soloBandTerritory>=0&&soloBandTerritory<kBandTerritories?1u<<soloBandTerritory:0u);
     }
     void beginBandSoloBlock(unsigned mask) noexcept {
-        for(int root=0;root<kRoots;++root){
-            const bool rootActive=enabled_[(size_t)root]&&(mask==0||(mask&(1u<<root)));
+        for(int bandOrdinal=0;bandOrdinal<kBandTerritories;++bandOrdinal){
+            const bool bandTerritoryActive=enabled_[(size_t)bandOrdinal]&&(mask==0||(mask&(1u<<bandOrdinal)));
             for(int slot=0;slot<kSlots;++slot){
-                auto& n=nodes_[(size_t)(root*kSlots+slot)];
+                auto& n=nodes_[(size_t)(bandOrdinal*kSlots+slot)];
                 const auto& c=n.config;
-                const bool active=rootActive&&c.enabled&&std::abs(gain(c))>=0.001;
+                const bool active=bandTerritoryActive&&c.enabled&&std::abs(gain(c))>=0.001;
                 n.running=active||n.mix>=1e-8;
-                n.weight=active?boundaryWeight(c.hz,low_[(size_t)root],high_[(size_t)root]):0.0;
+                n.weight=active?boundaryWeight(c.hz,low_[(size_t)bandOrdinal],high_[(size_t)bandOrdinal]):0.0;
                 if(!n.running&&n.mix>0.0){
                     n.mix=0.0;n.env=0.0;
                     for(auto& f:n.eq)f.reset();
@@ -120,9 +120,9 @@ public:
             }
         }
     }
-    void processRootSample(int root,double& mid,double& side) noexcept {
+    void processBandTerritorySample(int bandOrdinal,double& mid,double& side) noexcept {
         for(int slot=0;slot<kSlots;++slot){
-            auto& n=nodes_[(size_t)(root*kSlots+slot)];
+            auto& n=nodes_[(size_t)(bandOrdinal*kSlots+slot)];
             if(!n.running) continue;
             const auto& c=n.config;
             if(n.countdown--<=0){
@@ -131,7 +131,7 @@ public:
                 n.depth+=coefficientAlpha_*(gain(c)-n.depth);
                 update(n);n.countdown=31;
             }
-            const Channel channel=domain_[(size_t)root]==Channel::stereo?c.channel:domain_[(size_t)root];
+            const Channel channel=domain_[(size_t)bandOrdinal]==Channel::stereo?c.channel:domain_[(size_t)bandOrdinal];
             const double dl=channel==Channel::mid?mid:channel==Channel::side?side:mid+side;
             const double dr=channel==Channel::stereo?mid-side:dl;
             double target=n.weight;
@@ -153,15 +153,15 @@ public:
             }
         }
     }
-    void process(float* left,float* right,std::size_t samples,int soloRoot=-1) noexcept {
-        processBandSoloMask(left,right,samples,soloRoot>=0&&soloRoot<kRoots?1u<<soloRoot:0u);
+    void process(float* left,float* right,std::size_t samples,int soloBandTerritory=-1) noexcept {
+        processBandSoloMask(left,right,samples,soloBandTerritory>=0&&soloBandTerritory<kBandTerritories?1u<<soloBandTerritory:0u);
     }
     void processBandSoloMask(float* left,float* right,std::size_t samples,unsigned mask) noexcept {
         if(!left||!right)return;
         beginBandSoloBlock(mask);
         for(std::size_t i=0;i<samples;++i){
             double mid=((double)left[i]+right[i])*0.5,side=((double)left[i]-right[i])*0.5;
-            for(int root=0;root<kRoots;++root)processRootSample(root,mid,side);
+            for(int bandOrdinal=0;bandOrdinal<kBandTerritories;++bandOrdinal)processBandTerritorySample(bandOrdinal,mid,side);
             left[i]=(float)(mid+side);right[i]=(float)(mid-side);
         }
     }
@@ -181,10 +181,10 @@ private:
         for(auto& f:n.detector)f.bandpass(sr_,n.hz,n.q);
     }
     std::array<Node,kCarves> nodes_{};
-    std::array<double,kRoots> low_{20,60,120,250,500,2000,6000};
-    std::array<double,kRoots> high_{60,120,250,500,2000,6000,20000};
-    std::array<bool,kRoots> enabled_{true,true,true,true,true,true,true};
-    std::array<Channel,kRoots> domain_{};
+    std::array<double,kBandTerritories> low_{20,60,120,250,500,2000,6000};
+    std::array<double,kBandTerritories> high_{60,120,250,500,2000,6000,20000};
+    std::array<bool,kBandTerritories> enabled_{true,true,true,true,true,true,true};
+    std::array<Channel,kBandTerritories> domain_{};
     double sr_=48000,attack_=0.99,release_=0.999,blendAlpha_=0.99,coefficientAlpha_=0.08;
 };
 } // namespace surgery

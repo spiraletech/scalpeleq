@@ -9,7 +9,7 @@ bool runWeatherFieldTests(){
     using namespace surgery::weather;
     auto fail=[](const char* text){std::cerr<<"WEATHER FIELD FAIL: "<<text<<'\n';return false;};
     for(float c:{0.f,.003f,.04f,.2f,.5f,1.f})if(std::abs(srgb(linear(c))-c)>.00001)return fail("linear-light roundtrip");
-    Snapshot input;input.analysisPower=.04f;input.level=.85f;input.bass=.8f;input.centroid=.32f;input.width=.65f;input.flux=.1f;input.density=.45f;input.rootIntensity.fill(.8f);input.boundaries={20,60,60,120,120,250,250,500,500,2000,2000,6000,6000,20000};
+    Snapshot input;input.analysisPower=.04f;input.level=.85f;input.bass=.8f;input.centroid=.32f;input.width=.65f;input.flux=.1f;input.density=.45f;input.bandTerritoryIntensity.fill(.8f);input.boundaries={20,60,60,120,120,250,250,500,500,2000,2000,6000,6000,20000};
     std::array<float,3> density{};int index=0;
     for(int fps:{30,60,120}){
         Interpretation meaning;Field field;

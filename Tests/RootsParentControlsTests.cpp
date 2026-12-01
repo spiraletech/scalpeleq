@@ -3,7 +3,7 @@
 #include <iostream>
 #include <numbers>
 #include <vector>
-using namespace prism::roots::v2;
+using namespace prism::bands::v2;
 constexpr int N=16384;
 constexpr double sr=48000.0;
 void fill(std::vector<float>& l,std::vector<float>& r,
@@ -37,7 +37,7 @@ void bounds(Engine& engine){
     auto b=engine.get(1);b.hz=2300.0;engine.config(1,b);
 }
 int main(){
-    // Proof 1: all root effects bypassed => transparent full-stereo samples.
+    // Proof 1: all band effects bypassed => transparent full-stereo samples.
     {
         Engine engine(sr);std::vector<float> l(N),r(N);
         fill(l,r);const auto L=l,R=r;
@@ -45,7 +45,7 @@ int main(){
         if(l!=L||r!=R){std::cerr<<"P1: neutral bypass failed\n";return 1;}
         std::cout<<"P1 PASS: transparent unprocessed ROOT\n";
     }
-    // Proof 2: ROOT SPACE acts across both boundary handles as one band.
+    // Proof 2: BAND SPACE acts across both boundary handles as one band.
     {
         Engine plain(sr),collapsed(sr);
         bounds(plain);bounds(collapsed);
@@ -60,7 +60,7 @@ int main(){
         }
         std::cout<<"P2 PASS: ROOT SPACE still works with MID-only compressor domain\n";
     }
-    // Proof 3: root compressor responds to its threshold, not per-handle
+    // Proof 3: band compressor responds to its threshold, not per-handle
     // knobs, and has real measured gain reduction.
     {
         Engine off(sr),on(sr);
@@ -76,7 +76,7 @@ int main(){
         }
         std::cout<<"P3 PASS: right-click ROOT compressor and threshold affect audio\n";
     }
-    // Proof 4: global stereo space works independently of per-ROOT space;
+    // Proof 4: global stereo space works independently of per-BAND space;
     // mono equals L/R, and wide actually increases SIDE when safe.
     {
         Engine mono(sr),wide(sr);
