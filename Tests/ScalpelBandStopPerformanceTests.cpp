@@ -17,17 +17,17 @@ void operator delete(void* p)noexcept{std::free(p);}
 void operator delete(void* p,std::size_t)noexcept{std::free(p);}
 
 int main(){
-    using namespace prism::roots::v2;
+    using namespace prism::bands::v2;
     constexpr int block=256;
     double processedSeconds=0.0;
     const auto started=std::chrono::steady_clock::now();
     int failures=0;
     for(int sr:{44100,48000,96000,192000}){
         Engine engine(sr);
-        for(int root=0;root<kTerritories;++root){
-            auto left=engine.get(root*2),right=engine.get(root*2+1);
+        for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
+            auto left=engine.get(bandOrdinal*2),right=engine.get(bandOrdinal*2+1);
             left.enabled=right.enabled=false;
-            engine.config(root*2,left);engine.config(root*2+1,right);
+            engine.config(bandOrdinal*2,left);engine.config(bandOrdinal*2+1,right);
         }
         std::array<float,block> left{},right{};
         for(int i=0;i<block;++i){

@@ -16,7 +16,7 @@ double source(int n,double sr){
 }
 double diffFor(int rate,const std::array<double,5>& amounts){
     surgery::Onyx a,b;a.prepare(rate);b.prepare(rate);
-    a.setBandTerritoryBand(80,14000);b.setBandTerritoryBand(80,14000);
+    a.setBandTerritory(80,14000);b.setBandTerritory(80,14000);
     double e=0;
     for(int i=0;i<16000;++i){
         const double x=source(i,rate);

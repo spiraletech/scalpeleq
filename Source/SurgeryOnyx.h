@@ -5,7 +5,7 @@
 #include <numbers>
 
 namespace surgery {
-// Scalpel COLOR: five independent ROOT-local processors. The historical
+// Scalpel COLOR: five independent BAND-local processors. The historical
 // Onyx class/parameter IDs are retained only for preset/automation migration.
 // Dry audio is not delayed; nonlinear residuals use first-order ADAA.
 class Onyx {
@@ -22,7 +22,7 @@ public:
         transientSlowA=1.0-std::exp(-1.0/(.075*sr));
         *this=resetState(*this);
     }
-    void setRootBand(double low,double high) noexcept {
+    void setBandTerritory(double low,double high) noexcept {
         detailA=alpha(std::clamp(std::sqrt(std::max(1.0,low*high))*.3,30.0,std::min(4200.0,sr*.12)));
         exciteA=alpha(std::clamp(high*1.5,120.0,std::min(6500.0,sr*.12)));
     }
