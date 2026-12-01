@@ -89,9 +89,10 @@ bool verifyPluginRemovalLifecycle() {
             return false;
         }
         processor->prepareToPlay(48000.0,256);
-        // Alternate CPU X-RAY ON/OFF while testing host-style unload.
-        // Regresses the exact editor path that previously owned D3D11 state.
+        // Exercise all independent VITAL/X-RAY combinations on host unload.
+        // VITAL now owns the CPU material previously controlled by X-RAY.
         set(*processor,"scalpel_xray",cycle%2==0?1.0f:0.0f);
+        set(*processor,"black_blood_enabled",(cycle/2)%2==0?1.0f:0.0f);
         if(processor->getLatencySamples()!=0){
             std::cerr<<"UNLOAD: unexpected reported plugin latency\\n";
             return false;
@@ -873,7 +874,7 @@ bool runQualityTests(){
                 int difference=0;
                 for(int y=190;y<460;++y)for(int x=140;x<970;++x)
                     if(mercury.getPixelAt(x,y)!=plain.getPixelAt(x,y))++difference;
-                if(difference<3000){std::cerr<<"X-RAY toggle did not reveal reactive mercury\n";return false;}
+                if(difference<3000){std::cerr<<"X-RAY toggle did not reveal measured inspection\n";return false;}
                 std::cout<<"SCALPEL X-RAY: visual toggle changed "<<difference<<" graph pixels\n";
             }
             if(theme==0&&mode==1){

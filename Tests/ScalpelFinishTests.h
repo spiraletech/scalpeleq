@@ -41,7 +41,17 @@ inline bool verifyScalpelFinish(){
                 }
             }
             if((button("MUTE")!=nullptr)!=(juce::String(page)=="BAND MODE"))return fail(__LINE__);
-            if(selectedTabs!=1||rotaries!=(juce::String(page)=="BAND MODE"?2:juce::String(page)=="CARVE"?3:1))return fail(__LINE__);
+            // Approved ANALYZE convergence: three native dials, identical to CARVE.
+            if(selectedTabs!=1||rotaries!=(juce::String(page)=="BAND MODE"?2:3))return fail(__LINE__);
+            if(juce::String(page)=="ANALYZE"){
+                const std::array<const char*,3> ids{"analyze-visual-decay","analyze-trace-morph","analyze-display-range"};
+                const std::array<int,3> centers{340,568,796};
+                for(size_t i=0;i<ids.size();++i){
+                    juce::Slider* dial=nullptr;
+                    for(auto* child:e->getChildren())if(child->getComponentID()==ids[i])dial=dynamic_cast<juce::Slider*>(child);
+                    if(!dial||!dial->isVisible()||dial->getBounds()!=scalpel::omnis::controls::dial(centers[i]))return fail(__LINE__);
+                }
+            }
             if(e->getWidth()!=size.x||e->getHeight()!=size.y)return fail(__LINE__);
             if(!e->createComponentSnapshot(e->getLocalBounds()).isValid())return fail(__LINE__);
         }
