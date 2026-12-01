@@ -113,6 +113,27 @@ inline bool verifySonarRecovery(){
         }
         processor->setMagneticBandModel(model);
         muteParam->setValueNotifyingHost(0.f);
+        // Native graph union while frozen, independent of focused band.
+        auto solo=[&](int root,bool on){auto* p=processor->apvts.getParameter(PRISMVSTAudioProcessor::rootsRootSoloId(root));p->setValueNotifyingHost(on?1.f:0.f);};
+        auto rail=[&](const juce::Image& image,int root){
+            const auto& b=model.bands[(size_t)root];
+            const int x=juce::roundToInt((xFor(b.left)+xFor(b.right))*.5f);
+            const int y=juce::roundToInt(plot.getY()+21.f);
+            const auto colour=juce::Colour(0xff000000u|(unsigned)juce::roundToInt(processor->apvts.getRawParameterValue("surgery_root"+juce::String(root+1)+"_rgb")->load())).brighter(.35f);
+            const auto c=image.getPixelAt(x,y);
+            return std::max({std::abs(c.getRed()-colour.getRed()),std::abs(c.getGreen()-colour.getGreen()),std::abs(c.getBlue()-colour.getBlue())})<=18;
+        };
+        for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
+            if(!mode(tab))return false;pump(220);
+            solo(1,true);solo(4,true);pump(60);
+            auto image=graph->createComponentSnapshot(graph->getLocalBounds());
+            if(!rail(image,1)||!rail(image,4)||rail(image,2))return false;
+            if(!save(image,"surgery-ui-solo-union-"+juce::String(tab)+".png"))return false;
+            solo(1,false);pump(40);image=graph->createComponentSnapshot(graph->getLocalBounds());
+            if(rail(image,1)||!rail(image,4))return false;
+            solo(4,false);pump(40);
+            if(rail(graph->createComponentSnapshot(graph->getLocalBounds()),4))return false;
+        }
         graph->setFrozen(false);
         if(!mode("BAND MODE"))return false;
     }

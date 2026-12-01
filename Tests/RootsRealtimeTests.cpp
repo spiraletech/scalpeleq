@@ -238,6 +238,39 @@ int main(){
         for(int i=1024;i<frames;++i)if(l[(size_t)i]!=dryL[(size_t)i]||r[(size_t)i]!=dryR[(size_t)i])return 8;
         std::cout<<"WP03: 128 DSP masks, exact full-spectrum path, interrupted ramps passed\\n";
     }
+    // Phase correction on actual solo territory at center and off-center
+    // frequencies. Measure the settled L/R correlation; a domain restriction
+    // must leave the PHASE toggle inert rather than crossing M/S boundaries.
+    {
+        constexpr int frames=48000;
+        for(double hz:{620.,1000.,1700.}){
+            auto run=[&](bool phase,Domain domain){
+                Engine engine(sr);
+                auto c=engine.get(8);c.phase=phase;c.domain=domain;engine.config(8,c);
+                engine.setBandSoloMask(1u<<4);
+                std::vector<float> l(frames),r(frames);
+                for(int i=0;i<frames;++i){
+                    const double p=2.*std::numbers::pi*hz*i/sr;
+                    l[(size_t)i]=(float)(.2*std::cos(p));
+                    r[(size_t)i]=(float)(.2*std::cos(p+1.2));
+                }
+                engine.process(l.data(),r.data(),frames);
+                return std::pair{std::move(l),std::move(r)};
+            };
+            auto [dl,dr]=run(false,Domain::stereo);
+            auto [wl,wr]=run(true,Domain::stereo);
+            double ll=0,rr=0,lr=0,dl2=0,dr2=0,dlr=0;
+            for(int i=frames/2;i<frames;++i){
+                ll+=wl[i]*wl[i];rr+=wr[i]*wr[i];lr+=wl[i]*wr[i];
+                dl2+=dl[i]*dl[i];dr2+=dr[i]*dr[i];dlr+=dl[i]*dr[i];
+            }
+            const double before=dlr/std::sqrt(dl2*dr2),after=lr/std::sqrt(ll*rr);
+            std::cout<<"PHASE "<<hz<<" Hz: "<<before<<" -> "<<after<<"\n";
+            if(!std::isfinite(after)||after<.95||after<before+.2||ll/dl2<.6||ll/dl2>1.5||rr/dr2<.6||rr/dr2>1.5)return 9;
+            for(auto domain:{Domain::mid,Domain::side})
+                if(run(false,domain)!=run(true,domain))return 9;
+        }
+    }
     std::cout<<"ROOTS v2 AUDIO PROOFS PASSED\n";
     return 0;
 }

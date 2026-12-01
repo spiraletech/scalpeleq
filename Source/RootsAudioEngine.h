@@ -150,6 +150,7 @@ public:
             node.phaseLeft.reset();node.phaseRight.reset();
             node.phaseReal=node.phaseImag=node.phaseLeftPower=
                 node.phaseRightPower=node.phaseAngle=0.0;
+            node.phaseDirectPower=node.phaseQuadraturePower=node.phaseSelfCross=0.0;
             node.muteMidActive=node.muteSideActive=false;
             node.presenceMix=node.config.present?1.0:0.0;
             node.enableMix=node.config.enabled?1.0:0.0;
@@ -382,6 +383,7 @@ private:
         double optoEnvelope=0.0,phaseMix=0.0,limitAmount=0.0;
         double phaseReal=0.0,phaseImag=0.0,phaseLeftPower=0.0,
                phaseRightPower=0.0,phaseAngle=0.0;
+        double phaseDirectPower=0.0,phaseQuadraturePower=0.0,phaseSelfCross=0.0;
         double presenceMix=1,enableMix=1,muteMix=0,monoMix=0,compMix=0,threshold=0;
         bool muteMidActive=false,muteSideActive=false;
         Compressor profile=Compressor::optical3;
@@ -424,25 +426,40 @@ private:
         node.phaseImag+=pe*(quadL*bandR-bandL*quadR-node.phaseImag);
         node.phaseLeftPower+=pe*(bandL*bandL+quadL*quadL-node.phaseLeftPower);
         node.phaseRightPower+=pe*(bandR*bandR+quadR*quadR-node.phaseRightPower);
+        // A first-order allpass is exactly quadrature only at its design
+        // center. Estimate its common in-phase component from measured
+        // self-power, then orthogonalize the rotation for coherent signals.
+        // Bounded denominator prevents gain explosions on narrow/quiet data.
+        node.phaseDirectPower+=pe*(bandL*bandL+bandR*bandR-node.phaseDirectPower);
+        node.phaseQuadraturePower+=pe*(quadL*quadL+quadR*quadR-node.phaseQuadraturePower);
+        node.phaseSelfCross+=pe*(bandL*quadL+bandR*quadR-node.phaseSelfCross);
         const double phaseNorm=std::sqrt(std::max(0.0,
             node.phaseLeftPower*node.phaseRightPower));
         if(c.domain==Domain::stereo && (c.phase || node.phaseMix>1.0e-8)){
+            const double power=std::max(1.0e-16,node.phaseDirectPower);
+            const double self=std::clamp(node.phaseSelfCross/power,-.95,.95);
+            const double spread=std::sqrt(std::max(0.0,node.phaseQuadraturePower/power-self*self));
+            const double normalizer=std::max(.40,spread);
+            const double correctedImag=node.phaseImag/normalizer;
             const double coherence=phaseNorm>1.0e-16?
-                std::hypot(node.phaseReal,node.phaseImag)/phaseNorm:0.0;
+                std::hypot(node.phaseReal,correctedImag)/phaseNorm:0.0;
             const double balance=std::min(node.phaseLeftPower,node.phaseRightPower)/
                 std::max(1e-16,std::max(node.phaseLeftPower,node.phaseRightPower));
             const double confidence=std::clamp((coherence-0.65)/0.25,0.0,1.0)
                 *std::clamp((balance-0.01)/0.04,0.0,1.0)
-                *std::clamp(phaseNorm/1e-8,0.0,1.0);
+                *std::clamp(phaseNorm/1e-8,0.0,1.0)
+                *std::clamp((spread-.30)/.20,0.0,1.0);
             if(confidence>0.0){
-                const double angle=std::atan2(node.phaseImag,node.phaseReal);
+                const double angle=std::atan2(correctedImag,node.phaseReal);
                 node.phaseAngle+=pe*std::remainder(angle-node.phaseAngle,2.0*std::numbers::pi);
             }
             node.phaseMix+=a*((c.phase?confidence:0.0)-node.phaseMix);
             const double cosine=std::cos(0.5*node.phaseAngle);
             const double sine=std::sin(0.5*node.phaseAngle);
-            const double left=bandL*cosine+quadL*sine;
-            const double right=bandR*cosine-quadR*sine;
+            const double orthogonalL=(quadL-self*bandL)/normalizer;
+            const double orthogonalR=(quadR-self*bandR)/normalizer;
+            const double left=bandL*cosine+orthogonalL*sine;
+            const double right=bandR*cosine-orthogonalR*sine;
             correctedMid+=node.phaseMix*(0.5*(left+right)-bandMid);
             correctedSide+=node.phaseMix*(0.5*(left-right)-bandSide);
             m+=correctedMid-bandMid;

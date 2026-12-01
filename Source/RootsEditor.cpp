@@ -207,6 +207,8 @@ void RootsGraph::updateAnalyzer(
         temporalAnatomy_.clear();
         repaint();
     }
+    const unsigned soloMask=processor_.getBandSoloMask();
+    if(lastSoloGraphMask_!=soloMask){lastSoloGraphMask_=soloMask;repaint();}
     if(frozen_)return;
     temporalInput_=values;
     bool peakChanged=false;
@@ -716,6 +718,28 @@ void RootsGraph::paintSignal(juce::Graphics& g){
             g.setColour(tint.withAlpha(warning>0.f?.95f:.60f));
             g.drawVerticalLine(juce::roundToInt(freqToX(selected_%2==0?lowHz:highHz)),
                                r.getY(),r.getBottom());
+        }
+    }
+    // SOLO is an audition target, not a gain or mute curve. Preserve the
+    // actual measured output FFT, and mark the complete union of present
+    // selected territories, including when another band has visual focus.
+    const unsigned soloMask=processor_.getBandSoloMask();
+    if(soloMask!=0){
+        juce::Graphics::ScopedSaveState audition(g);
+        g.reduceClipRegion(r.toNearestInt());
+        for(int root=0;root<scalpel::bands::count;++root){
+            const auto& band=bandModel.bands[(size_t)root];
+            if(!band.present||!(soloMask&(1u<<root)))continue;
+            const float lo=freqToX((float)band.left),hi=freqToX((float)band.right);
+            const auto pigment=colour(root);
+            // Full territory wash plus crisp upper rail; no fabricated
+            // floor response. MUTE remains a separate lower marker.
+            g.setColour(pigment.withAlpha(.085f));
+            g.fillRect(lo,r.getY(),hi-lo,r.getHeight());
+            g.setColour(pigment.brighter(.35f));
+            g.fillRect(lo,r.getY()+20.f,hi-lo,3.f);
+            if(hi-lo>=34.f)
+                scalpel::omnis::text(g,"SOLO",{lo,r.getY()+24.f,hi-lo,14.f},10,.93f,true);
         }
     }
     // MUTE is a territory command, not the selected band's gain response.
