@@ -1,5 +1,5 @@
 #pragma once
-// SURGERY EQ precision: one ROOT owns the allowed centre-frequency interval.
+// SURGERY EQ precision: one BAND owns the allowed centre-frequency interval.
 // Spectral skirts of an IIR filter may extend outside its centre interval;
 // no claim of hard band-limited filtering is made by this helper.
 #include <algorithm>
@@ -7,12 +7,12 @@
 namespace surgery::precision {
 inline constexpr float defaultCarveQ=0.3f;
 struct Bounds {float lo,hi;};
-inline Bounds rootBounds(float left,float right) noexcept {
+inline Bounds bandTerritoryBounds(float left,float right) noexcept {
     return {std::clamp(std::min(left,right),20.0f,20000.0f),
             std::clamp(std::max(left,right),20.0f,20000.0f)};
 }
 inline float boundedFrequency(float hz,float left,float right) noexcept {
-    const auto b=rootBounds(left,right);
+    const auto b=bandTerritoryBounds(left,right);
     return std::clamp(hz,b.lo,b.hi);
 }
 inline float scrubFrequency(float startingHz,float dxPixels,

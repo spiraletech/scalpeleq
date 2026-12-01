@@ -1,0 +1,3 @@
+# WP09D.54A — BAND terminology build repair
+
+Complete the ROOT-to-BAND source terminology migration started in d45600c. Windows run 46630639320 failed because the caller was renamed to bandTerritoryBounds but the declaration and precision test retained rootBounds. Rename both declaration and internal caller and the test reference. Change legacy ROOT precision comment and test output to BAND. No numerical or DSP changes. Preserve legacy serialized IDs, file paths, build targets and host compatibility. Mathematical roots and repository-root concepts are unrelated. Full Windows certification pending.

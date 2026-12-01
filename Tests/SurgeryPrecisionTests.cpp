@@ -3,7 +3,7 @@
 #include <iostream>
 int main(){
     using namespace surgery::precision;
-    if(rootBounds(600.0f,250.0f).lo!=250.0f)return 1;
+    if(bandTerritoryBounds(600.0f,250.0f).lo!=250.0f)return 1;
     if(boundedFrequency(100.0f,250.0f,600.0f)!=250.0f)return 2;
     if(boundedFrequency(4000.0f,250.0f,600.0f)!=600.0f)return 3;
     if(scrubFrequency(400.0f,800.0f,10000.0f,true,250,600)>600)return 4;
@@ -16,5 +16,5 @@ int main(){
     if(tightnessPercent(0.3f)!=0.0f||
        tightnessPercent(96.0f)!=100.0f)return 11;
     if(!(tightnessPercent(24.0f)>tightnessPercent(2.0f)))return 12;
-    std::cout<<"ROOT frequency clamp, CTRL scrub and numerical Q proofs passed\n";
+    std::cout<<"BAND frequency clamp, CTRL scrub and numerical Q proofs passed\n";
 }
