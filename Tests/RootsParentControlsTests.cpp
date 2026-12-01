@@ -45,20 +45,30 @@ int main(){
         if(l!=L||r!=R){std::cerr<<"P1: neutral bypass failed\n";return 1;}
         std::cout<<"P1 PASS: transparent unprocessed ROOT\n";
     }
-    // Proof 2: BAND SPACE acts across both boundary handles as one band.
+    // Proof 2: legacy BAND SPACE narrows a stereo band; MID EQ routing
+    // must leave SIDE untouched. EQ domain is not compressor detector domain.
     {
-        Engine plain(sr),collapsed(sr);
-        bounds(plain);bounds(collapsed);
-        auto c=collapsed.get(0);c.space=0.0;c.domain=Domain::mid;collapsed.config(0,c);
-        std::vector<float> l(N),r(N),l2(N),r2(N);
-        fill(l,r);fill(l2,r2);
+        Engine plain(sr),collapsed(sr),midOnly(sr);
+        bounds(plain);bounds(collapsed);bounds(midOnly);
+        auto c=collapsed.get(0);c.space=0.0;c.domain=Domain::stereo;collapsed.config(0,c);
+        auto mid=midOnly.get(0);mid.space=0.0;mid.domain=Domain::mid;midOnly.config(0,mid);
+        auto midRight=midOnly.get(1);midRight.domain=Domain::mid;midOnly.config(1,midRight);
+        std::vector<float> l(N),r(N),l2(N),r2(N),l3(N),r3(N);
+        fill(l,r);fill(l2,r2);fill(l3,r3);
         plain.process(l.data(),r.data(),N);
         collapsed.process(l2.data(),r2.data(),N);
+        midOnly.process(l3.data(),r3.data(),N);
         const auto original=sideRms(l,r),narrow=sideRms(l2,r2);
         if(!(original>1e-3&&narrow<original*0.75)){
-           std::cerr<<"P2 ROOT space didn't narrow band "<<narrow<<"/"<<original<<"\n";return 2;
+           std::cerr<<"P2 stereo BAND SPACE didn't narrow band "<<narrow<<"/"<<original<<"\n";return 2;
         }
-        std::cout<<"P2 PASS: ROOT SPACE still works with MID-only compressor domain\n";
+        double leakage=0.0;
+        for(int i=0;i<N;++i)
+            leakage=std::max(leakage,std::abs(.5*((double)l3[(size_t)i]-r3[(size_t)i]-l[(size_t)i]+r[(size_t)i])));
+        if(leakage>1e-7){
+            std::cerr<<"P2 MID EQ domain modified SIDE: "<<leakage<<"\n";return 2;
+        }
+        std::cout<<"P2 PASS: stereo BAND SPACE narrows; MID EQ domain preserves SIDE\n";
     }
     // Proof 3: band compressor responds to its threshold, not per-handle
     // knobs, and has real measured gain reduction.
