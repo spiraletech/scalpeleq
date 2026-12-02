@@ -110,6 +110,11 @@ inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double va
     }
     const auto a=angle(value);const float x=(float)std::cos(a),y=(float)std::sin(a);
     g.setColour(juce::Colours::white.withAlpha(enabled?.87f+haloPointer*.13f:.30f));g.drawLine(x*RotaryGeometry::pointerInner,y*RotaryGeometry::pointerInner,x*RotaryGeometry::pointerOuter,y*RotaryGeometry::pointerOuter,RotaryGeometry::pointerThickness);
+    // HALO: a recessed inner edge gives the approved pointer finish visible depth.
+    // Both accents remain inside the original pointer silhouette.
+    g.setColour(juce::Colours::black.withAlpha(haloPointer*.4f*(enabled?1.f:.35f)));
+    g.drawLine(x*(RotaryGeometry::pointerInner+.3f)+y*.45f,y*(RotaryGeometry::pointerInner+.3f)-x*.45f,
+               x*(RotaryGeometry::pointerOuter-.3f)+y*.45f,y*(RotaryGeometry::pointerOuter-.3f)-x*.45f,.5f);
     g.setColour(juce::Colours::white.withAlpha(haloPointer*.4f*(enabled?1.f:.35f)));
     g.drawLine(x*(RotaryGeometry::pointerInner+.3f)-y*.45f,y*(RotaryGeometry::pointerInner+.3f)+x*.45f,
                x*(RotaryGeometry::pointerOuter-.3f)-y*.45f,y*(RotaryGeometry::pointerOuter-.3f)+x*.45f,.5f);
@@ -195,7 +200,7 @@ inline void celestialSurface(juce::Graphics& g,juce::Rectangle<float> r,float ra
         // Elliptical diffuse light, contained in the original housing.
         const float aspect=r.getHeight()/r.getWidth();
         g.addTransform(juce::AffineTransform::scale(1.f,aspect,c.x,c.y));
-        juce::ColourGradient glow(juce::Colours::white.withAlpha(signal*(momentary?.25f:.15f)),c.x,c.y,
+        juce::ColourGradient glow(juce::Colours::white.withAlpha(signal*.25f),c.x,c.y,
             juce::Colours::transparentWhite,c.x+r.getWidth()*.5f,c.y,true);
         g.setGradientFill(glow);g.fillRect(r.withSizeKeepingCentre(r.getWidth(),r.getWidth()));
     }
@@ -245,9 +250,11 @@ inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down,double cl
         g.drawRoundedRectangle(r,(power||analyze)?14.67f:(master||graphPower)?8.5f:12.f,1.5f);
     }
     const float alpha=!enabled?.12f:active?(power||nav?1.f:master?.88f:.86f):power?.12f:nav?.43f:master?.23f:.33f;
+    // RECALL follows the existing confirmation envelope, not a new animation.
+    const float labelAlpha=reset&&enabled?alpha+(.86f-alpha)*(float)unit(confirmation):alpha;
     if(t=="GRAPH POWER"){
         const auto c=r.getCentre();juce::Path arc;arc.addCentredArc(c.x,c.y,7,7,0,.65f,juce::MathConstants<float>::twoPi-.65f,true);
-        g.setColour(juce::Colours::white.withAlpha(active?.88f:.23f));g.strokePath(arc,juce::PathStrokeType(1.4f));g.drawLine(c.x,c.y-10,c.x,c.y-1,1.4f);return;
+        g.setColour(juce::Colours::white.withAlpha(!enabled?.12f:active?.88f:.23f));g.strokePath(arc,juce::PathStrokeType(1.4f));g.drawLine(c.x,c.y-10,c.x,c.y-1,1.4f);return;
     }
     if(analyze){
         // Approved IGNIS 04 INFERNO and CRYOS 03 CRYSTAL.
@@ -263,7 +270,7 @@ inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down,double cl
             g.drawImage(glyph,icon,juce::RectanglePlacement::centred);
         }
         text(g,heat?"HEAT MAP":"FREEZE",{51.f,r.getY(),r.getWidth()-57.f,r.getHeight()},12,light,true);
-    }else text(g,t.startsWith("PHASE")?"PHASE":t,r,nav?20.f:master?10.5f:function?13.f:12.f,alpha,power||nav||master,nav?2.33f:0.f);
+    }else text(g,t.startsWith("PHASE")?"PHASE":t,r,nav?20.f:master?10.5f:function?13.f:12.f,labelAlpha,power||nav||master,nav?2.33f:0.f);
     if(b.hasKeyboardFocus(false)){g.setColour(juce::Colours::white.withAlpha(.45f));g.drawRoundedRectangle(r.reduced(2),6,.8f);}
 }
 // Shared opaque perimeter for fitted rack and editor-owned resize margins.
