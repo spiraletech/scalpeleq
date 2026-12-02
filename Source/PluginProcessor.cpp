@@ -965,6 +965,9 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     analyzerContinuity_.reset();
     analyzerRoutingWindow_.reset();
     analyzerLayoutRevision_=1;
+    analyzerLayoutPublished_=false;
+    analyzerLayoutPublication_.reset();
+    analyzerEpoch_.fetch_add(1,std::memory_order_acq_rel);
     analyzerChunkSoloMixed_=false;
     fftFifo.fill(0.0f);fftRightFifo.fill(0.0f);leftSpectralPower.fill(0.0f);
     fftData.fill(0.0f);
@@ -1260,6 +1263,8 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
         publishedAnalyzerFirst_=analyzerContinuity_.first();
         publishedAnalyzerValid_=true;
         publishedAnalyzerContext_={publishedAnalyzerFirst_,routing,analyzerRoutingWindow_.validity(),true};
+        publishedAnalyzerContext_.epoch=analyzerEpoch_.load(std::memory_order_acquire);
+        publishedAnalyzerContext_.layoutKnown=analyzerLayoutPublication_.read(routing.revision(),publishedAnalyzerContext_.layout);
         for (int i = 0; i < labBars; ++i)
         {
             labDb[(size_t)i].store(labFrame[(size_t)i].db);
@@ -1407,13 +1412,17 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
             const auto& b=realtimeModel.bands[(size_t)i];
             changed|=a.present!=b.present||a.left!=b.left||a.right!=b.right||a.domain!=b.domain;
         }
-        if(changed)++analyzerLayoutRevision_;
+        if(changed){++analyzerLayoutRevision_;analyzerLayoutPublished_=false;}
         realtimeBandModel_=realtimeModel;
     }
     // Presence and routing must come from the same accepted layout as the
     // boundaries. Mixing a rejected domain with accepted frequencies can
     // still send two overlapping bands to the same DSP path.
     const auto& layout=realtimeBandModel_;
+    if(!analyzerLayoutPublished_){
+        analyzerLayoutPublication_.publish(analyzerLayoutRevision_,scalpel::analysis::AnalyzerLayout::from(layout));
+        analyzerLayoutPublished_=true;
+    }
     unsigned soloMask=getBandSoloMask();
     for(int band=0;band<numSections;++band)
         if(!layout.bands[(size_t)band].present)soloMask&=~(1u<<band);

@@ -167,5 +167,39 @@ int main() {
         ++displayCases;
     }
     std::cout<<"PGA-P02E display compatibility "<<displayCases<<"/192 PASS\n";
+    using scalpel::analysis::AnalyzerLayout;
+    using scalpel::analysis::AnalyzerLayoutPublication;
+    AnalyzerLayoutPublication layouts;
+    AnalyzerLayout value{},copy{};
+    int layoutCases=0;
+    for(std::uint64_t rev=1;rev<=256;++rev){
+        for(unsigned i=0;i<14;++i)value.bounds[i]=static_cast<float>(rev*16+i);
+        value.topology=static_cast<unsigned>(rev);
+        layouts.publish(rev,value);
+        if(!layouts.read(rev,copy)||copy!=value||layouts.read(rev-1,copy)||layouts.read(rev+1,copy))return 30;
+        ++layoutCases;
+    }
+    layouts.reset();
+    if(layouts.read(256,copy)||layouts.read(0,copy))return 31;
+    std::atomic<bool> layoutDone{false};
+    std::thread layoutProducer([&]{
+        AnalyzerLayout next;
+        for(std::uint64_t rev=1;rev<=10000;++rev){
+            next.topology=static_cast<unsigned>(rev);
+            for(unsigned i=0;i<14;++i)next.bounds[i]=static_cast<float>(rev*16+i);
+            layouts.publish(rev,next);
+        }
+        layoutDone.store(true,std::memory_order_release);
+    });
+    bool layoutValid=true;
+    for(std::uint64_t rev=1;!layoutDone.load(std::memory_order_acquire);rev=rev%10000+1){
+        if(layouts.read(rev,copy)){
+            if(copy.topology!=rev)layoutValid=false;
+            for(unsigned i=0;i<14;++i)if(copy.bounds[i]!=static_cast<float>(rev*16+i))layoutValid=false;
+        }
+    }
+    layoutProducer.join();
+    if(!layoutValid||!layouts.read(10000,copy)||copy.topology!=10000)return 32;
+    std::cout<<"PGA-P02F layout "<<layoutCases<<"/256 PASS; concurrent publication PASS\n";
     std::cout << "Scalpel analyzer transport counters PASS\n";
 }

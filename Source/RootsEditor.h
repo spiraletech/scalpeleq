@@ -300,6 +300,8 @@ private:
     int displayDomain_=0;
     unsigned lastSoloGraphMask_=0;
     unsigned displayTraceSoloMask_=0; // trace association; independent of live control visibility
+    scalpel::analysis::AnalyzerLayout displayTraceLayout_{};
+    bool displayTraceLayoutKnown_=false;
     std::array<float,surgery::kBandTerritories> peakReadouts_ {};
     bool hover_=false,frozen_=false,xrayActive_=false,bloodActive_=false;
     juce::Point<float> mouse_;

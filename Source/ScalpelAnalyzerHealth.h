@@ -78,11 +78,57 @@ private:
     RoutingContext last_{};
     int run_=0;
 };
+// Latest accepted layout only. A delayed frame must match its exact revision
+// or decline layout-dependent interpretation. All words are atomic; the
+// sequentially consistent odd/even sequence prevents torn snapshots.
+struct AnalyzerLayout {
+    std::array<float,14> bounds{};
+    unsigned topology=0;
+    template<class Model> static AnalyzerLayout from(const Model& model) noexcept {
+        AnalyzerLayout out;
+        for(unsigned i=0;i<7;++i){
+            const auto& b=model.bands[i];
+            out.bounds[2*i]=static_cast<float>(b.left);
+            out.bounds[2*i+1]=static_cast<float>(b.right);
+            out.topology|=((b.present?1u:0u)|(static_cast<unsigned>(b.domain)<<1))<<(3*i);
+        }
+        return out;
+    }
+    bool operator==(const AnalyzerLayout&) const noexcept=default;
+};
+class AnalyzerLayoutPublication {
+    static_assert(std::atomic<float>::is_always_lock_free);
+    static_assert(std::atomic<unsigned>::is_always_lock_free);
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+public:
+    void reset() noexcept { sequence_.store(0); }
+    void publish(std::uint64_t revision,const AnalyzerLayout& value) noexcept {
+        sequence_.store(revision*2-1);
+        for(unsigned i=0;i<14;++i)bounds_[i].store(value.bounds[i]);
+        topology_.store(value.topology);
+        sequence_.store(revision*2);
+    }
+    bool read(std::uint64_t revision,AnalyzerLayout& value) const noexcept {
+        if(revision==0||sequence_.load()!=revision*2)return false;
+        AnalyzerLayout next;
+        for(unsigned i=0;i<14;++i)next.bounds[i]=bounds_[i].load();
+        next.topology=topology_.load();
+        if(sequence_.load()!=revision*2)return false;
+        value=next;return true;
+    }
+private:
+    std::atomic<std::uint64_t> sequence_{0};
+    std::array<std::atomic<float>,14> bounds_{};
+    std::atomic<unsigned> topology_{0};
+};
 struct AnalyzerFrameContext {
     std::uint64_t first=0;
     RoutingContext routing{};
     RoutingValidity validity=RoutingValidity::unknown;
     bool current=false;
+    AnalyzerLayout layout{};
+    bool layoutKnown=false;
+    std::uint64_t epoch=0;
 };
 // Presentation compatibility is not a claim of settled routing. Unknown
 // legacy/bypassed frames may be displayed only without a SOLO audition.

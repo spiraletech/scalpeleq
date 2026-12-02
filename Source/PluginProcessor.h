@@ -83,7 +83,11 @@ public:
         return analyzerHealth_.snapshot();
     }
     // UI-thread consumer; producer is the existing analysis worker.
-    bool readWeather(surgery::weather::Snapshot& frame) noexcept {return weatherSnapshots_.latest(frame);}
+    bool readWeather(surgery::weather::Snapshot& frame) noexcept {
+        return weatherSnapshots_.latest(frame)&&
+            frame.analyzerEpoch==analyzerEpoch_.load(std::memory_order_acquire)&&
+            frame.analyzerFirst>=analyzerTransport_.lossEnd();
+    }
     void beginWeatherConsumer() noexcept {if(weatherConsumers_.load()==0){surgery::weather::Snapshot discard;weatherSnapshots_.latest(discard);}weatherConsumers_.fetch_add(1);}
     void endWeatherConsumer() noexcept {weatherConsumers_.fetch_sub(1);}
     float getStereoActivity(int section) const noexcept
@@ -257,6 +261,9 @@ private:
     static_assert(AnalyzerTransport::payloadBytes==768u*1024u);
     AnalyzerTransport analyzerTransport_;
     std::uint64_t analyzerLayoutRevision_=1; // producer only
+    bool analyzerLayoutPublished_=false; // producer only
+    scalpel::analysis::AnalyzerLayoutPublication analyzerLayoutPublication_;
+    std::atomic<std::uint64_t> analyzerEpoch_{0};
     bool analyzerChunkSoloMixed_=false; // producer only
     scalpel::analysis::RoutingWindow<fftSize> analyzerRoutingWindow_; // worker only
     scalpel::analysis::AnalyzerFrameContext publishedAnalyzerContext_{}; // publication mutex

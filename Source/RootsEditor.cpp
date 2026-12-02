@@ -249,11 +249,16 @@ void BandsGraph::updateAnalyzer(
         mercuryPaintCount_=0;repaint();
     }
     if(frozen_)return;
-    if(context&&!scalpel::analysis::analyzerDisplayCompatible(*context,soloMask)){
+    const auto liveLayout=scalpel::analysis::AnalyzerLayout::from(loadBandModel());
+    if(context&&(!scalpel::analysis::analyzerDisplayCompatible(*context,soloMask)||
+        (soloMask!=0&&(!context->layoutKnown||context->layout!=liveLayout)))){
         // Preserve the last trace while recovering within the same audition.
         // Do not relabel old audio as a newly requested SOLO selection.
-        if(displayTraceSoloMask_!=soloMask){
+        if(displayTraceSoloMask_!=soloMask||
+           (soloMask!=0&&(!displayTraceLayoutKnown_||displayTraceLayout_!=liveLayout))){
             displayTraceSoloMask_=soloMask;
+            displayTraceLayout_=liveLayout;
+            displayTraceLayoutKnown_=true;
             spectrumEnvelope_.reset();temporalAnatomy_.clear();blood_.clear();
             bands_.fill(-144.f);peaks_.fill(-144.f);temporalInput_.fill(-144.f);
             mercuryPaintCount_=0;repaint();
@@ -267,6 +272,8 @@ void BandsGraph::updateAnalyzer(
         repaint();
     }
     displayTraceSoloMask_=soloMask;
+    displayTraceLayout_=context&&context->layoutKnown?context->layout:liveLayout;
+    displayTraceLayoutKnown_=true;
     temporalInput_=values;
     bool peakChanged=false;
     for(int bandOrdinal=0;bandOrdinal<surgery::kBandTerritories;++bandOrdinal){
@@ -1946,7 +1953,12 @@ thresholdLabel_.setText("COMP THRESHOLD",
     const double now=juce::Time::getMillisecondCounterHiRes()/1000.;
     const double elapsed=weatherTick_>0?now-weatherTick_:1./60.;weatherTick_=now;
     surgery::weather::Snapshot weatherSnapshot;
-    const bool newWeather=processor_.readWeather(weatherSnapshot);
+    const bool newWeather=processor_.readWeather(weatherSnapshot)&&frameContext.current&&
+        frameContext.layoutKnown&&frameContext.validity!=scalpel::analysis::RoutingValidity::mixed&&
+        weatherSnapshot.analyzerEpoch==frameContext.epoch&&
+        weatherSnapshot.analyzerRoutingToken==frameContext.routing.token&&
+        frameContext.routing.soloMask()==processor_.getBandSoloMask()&&
+        frameContext.layout==scalpel::analysis::AnalyzerLayout::from(processor_.magneticBandModel());
     constexpr int style=7; // Standard+ is the only active SONAR mode.
     const int juke=juce::roundToInt(pval(processor_.apvts,"juke_mode"));
     const bool sonar=pval(processor_.apvts,"aura_color")>=.5f,reduced=pval(processor_.apvts,"sonar_reduced_motion")>=.5f;

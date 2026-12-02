@@ -22,6 +22,7 @@ struct Snapshot {
     float rms=0,crestDb=0,transient=0;
     float eventStrength=0,eventPosition=.5f,fluxPosition=.5f;
     double eventSeconds=-100;
+    std::uint64_t analyzerEpoch=0,analyzerFirst=0,analyzerRoutingToken=0;
 };
 // Single analysis-worker producer / single UI consumer. Ownership transfers
 // through release/acquire indices; neither side can overwrite an owned slot.

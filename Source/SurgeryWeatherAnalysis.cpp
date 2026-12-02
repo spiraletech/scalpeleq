@@ -15,10 +15,16 @@ void PRISMVSTAudioProcessor::publishWeatherAnalysis(){
         &&((weatherFillValue_->load(std::memory_order_relaxed)>=.5f)||jukeModeValue_->load(std::memory_order_relaxed)<4.5f);
     if(!enabled){weatherWasEnabled_=false;return;}
     if(!weatherWasEnabled_){weatherMeasurement_.reset(currentSampleRate,weatherWindowSum_,weatherWindowEnergy_);weatherWasEnabled_=true;}
-    std::array<float,14> boundaries{};
-    for(int i=0;i<14;++i)boundaries[(size_t)i]=nodeParameters[(size_t)i][0]->load(std::memory_order_relaxed);
-    weatherMeasurement_.boundaries(boundaries);
+    // Use the layout paired with the FFT; do not substitute live parameters
+    // for a delayed or mixed measurement. Legacy frames lack this layout.
+    const auto& context=publishedAnalyzerContext_;
+    if(!context.layoutKnown||context.validity==scalpel::analysis::RoutingValidity::mixed||
+       context.first<analyzerTransport_.lossEnd()){weatherWasEnabled_=false;return;}
+    weatherMeasurement_.boundaries(context.layout.bounds);
     const auto stereo=surgery::weather::stereoSums(fftFifo.data(),fftRightFifo.data(),fftSize);
-    const auto snapshot=weatherMeasurement_.process(fftData.data(),stereo,weatherSeconds_,dt);
-    weatherSnapshots_.push(snapshot);
+    auto snapshot=weatherMeasurement_.process(fftData.data(),stereo,weatherSeconds_,dt);
+    snapshot.analyzerEpoch=context.epoch;
+    snapshot.analyzerFirst=context.first;
+    snapshot.analyzerRoutingToken=context.routing.token;
+    if(context.first>=analyzerTransport_.lossEnd())weatherSnapshots_.push(snapshot);
 }
