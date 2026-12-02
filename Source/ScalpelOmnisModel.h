@@ -31,6 +31,37 @@ struct Trajectory {
     }
     void settle() noexcept {from=to;}
 };
+// WP09D.65A: choose the new duration only after sampling the old trajectory.
+struct BlackoutTrajectory : Trajectory {
+    void target(double v,double now,bool reduced=false) noexcept {
+        v=unit(v);
+        if(reduced){from=to=v;started=now;return;}
+        if(v==to)return;
+        const bool rising=v>to;
+        from=sample(now);to=v;started=now;duration=rising?220.:320.;
+    }
+};
+// A short click completes its 45 ms engagement before the 100 ms release.
+// No command, parameter, or selection state is owned by this model.
+struct ClackMotion {
+    static constexpr double engagement=45.,recovery=100.;
+    static constexpr float depth=.83f,edge=.79f,finish=.65f;
+    double from=0.,started=0.,released=-1000.;
+    bool down=false;
+    double sample(double now) const noexcept {
+        if(!down&&now>=released)return 1.-smooth((now-released)/recovery);
+        return from+(1.-from)*smooth((now-started)/engagement);
+    }
+    void reset(bool v,double now) noexcept {
+        down=v;from=v?1.:0.;started=now;released=now-recovery;
+    }
+    void target(bool v,double now,bool reduced=false) noexcept {
+        if(reduced){reset(v,now);return;}
+        if(v==down)return;
+        if(v){from=sample(now);started=now;down=true;}
+        else{down=false;released=std::max(now,started+engagement);}
+    }
+};
 struct CrtExtent {double width,height,phosphor;};
 inline CrtExtent crt(double visible) noexcept {
     visible=unit(visible);

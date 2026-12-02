@@ -162,12 +162,30 @@ inline const juce::Image& analyzeCommandGlyph(bool heat){
     }();
     return heat?flame:snow;
 }
-inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down){
+inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down,double clack=-1.){
     auto r=b.getLocalBounds().toFloat().reduced(.8f);const auto t=b.getButtonText();
     const bool analyze=t=="HEAT MAP"||t=="FREEZE"||t=="RESUME";
     const bool function=t=="MONO"||t=="SOLO"||t.startsWith("PHASE")||t=="LIMIT"||t=="C1"||t=="C2"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="FUSION"||t=="LIQUID"||t=="MATRIX";
     const bool power=t=="ON"||t=="OFF"||t=="MUTE",graphPower=t=="GRAPH POWER",nav=navigation(t),master=b.getComponentID().startsWith("master-output-");
     const bool active=b.getToggleState()||down;const bool enabled=b.isEnabled();
+    if(clack>=0.){
+        juce::Graphics::ScopedSaveState saved(g);
+        juce::Path shape;
+        if(nav){const float cut=6;shape.startNewSubPath(r.getX()+cut,r.getY());shape.lineTo(r.getRight(),r.getY());shape.lineTo(r.getRight(),r.getBottom()-cut);shape.lineTo(r.getRight()-cut,r.getBottom());shape.lineTo(r.getX(),r.getBottom());shape.lineTo(r.getX(),r.getY()+cut);shape.closeSubPath();}
+        else shape.addRoundedRectangle(r,(power||analyze)?14.67f:12.f);
+        g.reduceClipRegion(shape);
+        // WP09D.65B: achromatic stops retain the approved material luminance.
+        // Equal RGB channels also remain equal after low-alpha premultiply/readback.
+        const float f=ClackMotion::finish*(enabled?1.f:.35f),p=(float)unit(clack);
+        juce::ColourGradient finish(juce::Colour(0xff777777).withAlpha(f),r.getX(),r.getY(),juce::Colour(0xff151515).withAlpha(f),r.getX(),r.getBottom(),false);
+        finish.addColour(.08,juce::Colour(0xff474747).withAlpha(f));finish.addColour(.5,juce::Colour(0xff313131).withAlpha(f));finish.addColour(.94,juce::Colour(0xff272727).withAlpha(f));
+        g.setGradientFill(finish);g.fillRect(r);
+        juce::ColourGradient pressure(juce::Colours::black.withAlpha(.933f*ClackMotion::depth*p),r.getX(),r.getY(),juce::Colour(0xffaaaaaa).withAlpha(.30f*ClackMotion::depth*p),r.getX(),r.getBottom(),false);
+        pressure.addColour(.18,juce::Colours::black.withAlpha(.533f*ClackMotion::depth*p));pressure.addColour(.60,juce::Colours::transparentBlack);
+        g.setGradientFill(pressure);g.fillRect(r);
+        g.setColour(juce::Colour(0xff090909).withAlpha(ClackMotion::edge*p));g.fillRect(r.withHeight(3.f));
+        g.setColour(juce::Colour(0xff787878).withAlpha(ClackMotion::edge*p));g.fillRect(r.withTop(r.getBottom()-1.5f));
+    }
     if(nav){
         juce::Path p;const float cut=6;p.startNewSubPath(r.getX()+cut,r.getY());p.lineTo(r.getRight(),r.getY());p.lineTo(r.getRight(),r.getBottom()-cut);p.lineTo(r.getRight()-cut,r.getBottom());p.lineTo(r.getX(),r.getBottom());p.lineTo(r.getX(),r.getY()+cut);p.closeSubPath();
         g.setColour(juce::Colours::white.withAlpha(active?.045f:over?.025f:.008f));g.fillPath(p);

@@ -105,6 +105,31 @@ private:
     double lastFrameMs_=0.0;
 };
 
+// OMNIS PLUSH CLACK: only explicitly approved switch instances use this renderer.
+class OmnisClackButton final : public juce::TextButton {
+public:
+    using juce::TextButton::TextButton;
+    void advanceClack(double now,bool reduced){
+        reduced_=reduced;
+        if(!isVisible()||!isEnabled())motion_.reset(false,now);
+        else motion_.target(isDown(),now,reduced_);
+        const auto value=motion_.sample(now);
+        if(value!=last_){last_=value;repaint();}
+    }
+protected:
+    void buttonStateChanged() override {
+        juce::TextButton::buttonStateChanged();
+        advanceClack(juce::Time::getMillisecondCounterHiRes(),reduced_);
+        repaint();
+    }
+    void paintButton(juce::Graphics& g,bool over,bool down) override {
+        scalpel::omnis::oled(g,*this,over,down,motion_.sample(juce::Time::getMillisecondCounterHiRes()));
+    }
+private:
+    scalpel::omnis::ClackMotion motion_;
+    double last_=0.;bool reduced_=false;
+};
+
 // A touch-first rotary carousel: arrows, wheel, keyboard and horizontal swipe
 // all edit the existing ComboBox selection without opening a dropdown.  The
 // APVTS attachment remains authoritative, so automation and preset recall are
@@ -336,7 +361,7 @@ private:
     using SliderA=juce::AudioProcessorValueTreeState::SliderAttachment;
     bool closing_=false;
     juce::TextButton graphPower_{"GRAPH POWER"};
-    scalpel::omnis::Trajectory ignition_;
+    scalpel::omnis::BlackoutTrajectory ignition_;
     scalpel::omnis::Shear transition_;
     juce::Image outgoing_,incoming_;
     juce::Component transitionShield_;
@@ -370,19 +395,22 @@ private:
     std::unique_ptr<SurgeryVisualChoiceAttachment> weatherModeA_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> jukeModeA_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reducedMotionA_;
-    juce::TextButton heatToggle_{"SONAR ON"},freezeButton_{"FREEZE"};
-    juce::TextButton mono_{"MONO"},on_{"ON"},off_{"OFF"},solo_{"SOLO"},
+    OmnisClackButton heatToggle_{"SONAR ON"},freezeButton_{"FREEZE"};
+    OmnisClackButton mono_{"MONO"},on_{"ON"},off_{"OFF"},solo_{"SOLO"},
         phase_{"PHASE CORRECTION"},limit_{"LIMIT"};
     int mode_=0,carveSlot_=0;
-    std::array<juce::TextButton,3> modeButtons_,masterButtons_;
+    std::array<OmnisClackButton,3> modeButtons_;
+    std::array<juce::TextButton,3> masterButtons_;
     juce::Label masterLabel_;
-    std::array<juce::TextButton,4> carveSlotButtons_;
+    std::array<OmnisClackButton,4> carveSlotButtons_;
     juce::Slider carveFrequency_,carveDepth_;
     SurgeryFineWheelSlider carveQ_;
-    juce::TextButton xrayButton_{"X-RAY"},vitalButton_{"CLOUD"};
-    std::array<juce::TextButton,4> opticalButtons_;
+    juce::TextButton xrayButton_{"X-RAY"};
+    OmnisClackButton vitalButton_{"CLOUD"};
+    std::array<OmnisClackButton,4> opticalButtons_;
     std::unique_ptr<ButtonA> xrayAttachment_;
-    juce::TextButton carveOn_{"ON"},carveOff_{"OFF"},carveDynamic_{"DYNAMIC"};
+    OmnisClackButton carveOn_{"ON"},carveOff_{"OFF"};
+    juce::TextButton carveDynamic_{"DYNAMIC"};
     juce::Label carveFrequencyLabel_,carveDepthLabel_,carveQLabel_;
     std::unique_ptr<SurgeryLogSliderAttachment> carveFrequencyA_,carveQA_;
     std::unique_ptr<ScalpelCarveGainAttachment> carveDepthA_;
