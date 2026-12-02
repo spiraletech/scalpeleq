@@ -69,7 +69,7 @@ struct MaterialContext {
             // stops, PHANTOM pigment, or fixed seven-band rainbow.
             // The continuous position follows spectral balance, local
             // energy and transient features, not a fabricated note or key.
-            const float position=unit(.44f+.44f*(u-.5f)+.24f*(local-meaning.level)
+            const float position=unit(.44f+.44f*(u-.5f)+.36f*(local-meaning.level)
                 +.62f*(unit(meaning.centroid)-.5f)+.12f*unit(meaning.crest)
                 +.10f*unit(meaning.flux));
             const auto perceived=ramp(std::array<unsigned,5>{
@@ -213,7 +213,9 @@ inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,c
     // PHANTOM: deep violet matte body, no fluid ridge or glint layer.
     if(context&&context->phantom&&!heat&&!liquid&&mode==0){
         const float diffuse=.27f+.50f*std::exp(-2.6f*d);
-        return scale(primaryPigment(u,0,context),diffuse*(.55f+.45f*smooth(energy/.12f)));
+        const auto native=scale(primaryPigment(u,0,context),diffuse*(.55f+.45f*smooth(energy/.12f)));
+        const float attenuation=.12f*4.f*d*(1.f-d)*smooth(energy/.12f);
+        return scale(native,1.f-attenuation);
     }
     if(mode==3&&!heat)return glacierSurface(u,d,energy);
     const float local=liquid?blood::Field::sample(field.optics(),u,d):0.f;
