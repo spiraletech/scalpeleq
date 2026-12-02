@@ -878,8 +878,14 @@ bool runQualityTests(){
                 int difference=0;
                 for(int y=190;y<460;++y)for(int x=140;x<970;++x)
                     if(mercury.getPixelAt(x,y)!=plain.getPixelAt(x,y))++difference;
-                if(difference<3000){std::cerr<<"X-RAY toggle did not reveal measured inspection\n";return false;}
-                std::cout<<"SCALPEL X-RAY: visual toggle changed "<<difference<<" graph pixels\n";
+                // TRACE intentionally changes only the contour, not thousands
+                // of interior pixels. The frozen five-material test in
+                // SurgeryWeatherUITests independently requires exact body
+                // bitmap invariance and a nonempty contour-sized difference.
+                if(difference==0||difference>830*270/12){
+                    std::cerr<<"X-RAY TRACE button difference outside expected bound: "<<difference<<" pixels\n";return false;
+                }
+                std::cout<<"SCALPEL X-RAY TRACE: button changed "<<difference<<" graph pixels\n";
             }
             if(theme==0&&mode==1){
                 auto highDpi=editor->createComponentSnapshot(editor->getLocalBounds(),true,2.0f);
