@@ -1,3 +1,4 @@
+#include "../Source/ScalpelCloudPrismaticaR12.h"
 #include "../Source/ScalpelCloudPremiumR07.h"
 #include "../Source/ScalpelBasicR01.h"
 #include "../Source/ScalpelIcePsiR05.h"
@@ -475,6 +476,26 @@ int main(){
         }
         if(render(.5f,0.f).opacity!=0.f||xrayDepthFinish({},pigment,.5f,.8f,.8f,0.f).opacity!=0.f)return 85;
         std::cout<<"X-RAY ANATOMY: opposing near/rear illumination, occlusion, continuous profile and unchanged coverage PASS\n";
+    }
+    // PRISMATICA R12: coverage, silence and bounded shading at independent
+    // raster sizes. Keep the previous R07 fixture as archived research.
+    {
+        scalpel::prismatica::Frame f;
+        for(const auto& size:std::array<std::array<int,2>,3>{{{720,144},{1048,512},{1,1}}}){
+            f.prepare(size[0],size[1],[](double u){return .40+.35*u+.07*std::sin(81*u);});
+            int count=0;
+            for(int x=0;x<f.width;++x)for(int y=0;y<f.height;++y){
+                const auto p=f.render(x,y);
+                const bool covered=(y+.5)/f.height>=f.top[x]&&f.top[x]<1.;
+                if((p.alpha>0)!=covered||!bounded(std::array{p.r,p.g,p.b,p.alpha},0,1))return 120;
+                count+=covered;
+            }
+            if(f.width>1&&count==0)return 121;
+            f.prepare(size[0],size[1],[](double){return 1.;});
+            for(int x=0;x<f.width;++x)for(int y=0;y<f.height;++y)
+                if(f.render(x,y).alpha!=0.f)return 122;
+        }
+        std::cout<<"CLOUD PRISMATICA R12: bounded RGB, exact coverage and silence at three sizes PASS\n";
     }
     // CLOUD PREMIUM R07: verify the exact offline candidate tables and
     // one continuous measured body, independent of TRACE.

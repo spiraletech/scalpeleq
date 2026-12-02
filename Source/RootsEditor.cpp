@@ -1,3 +1,4 @@
+#include "ScalpelCloudPrismaticaR12.h"
 #include "ScalpelTracePolicy.h"
 #include "ScalpelCloudPremiumR07.h"
 #include "ScalpelBasicR01.h"
@@ -549,6 +550,14 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     // X-RAY TRACE is a post-material contour only. It is deliberately
     // absent from the material cache, renderer and weather inputs.
     const std::array<float,6> opticalKey{rangeDb,morph,float(heatOn),float(liquidOn),float(material),float(mode_)};
+    // CLOUD-only display-resolution trial; other approved modes retain
+    // their exact 720x144 raster. Bound UI allocations at large host DPI.
+    const int materialWidth=cloudFamily?juce::jlimit(1,2048,juce::roundToInt(r.getWidth()*frameScale)):720;
+    const int materialHeight=cloudFamily?juce::jlimit(1,1024,juce::roundToInt(r.getHeight()*frameScale)):144;
+    if(mercuryMaterial_.getWidth()!=materialWidth||mercuryMaterial_.getHeight()!=materialHeight){
+        mercuryMaterial_=juce::Image(juce::Image::ARGB,materialWidth,materialHeight,true,juce::SoftwareImageType{});
+        mercuryPaintCount_=0;
+    }
     const bool needsNewFrame=!frozen_||mercuryPaintCount_==0||opticalKey!=opticalCacheKey_;
     // The selected material persists across the three control shelves.
     const bool optical=true;
@@ -557,20 +566,19 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             opticalCacheKey_=opticalKey;mercuryPaintCount_=1;
             mercuryMaterial_.clear(mercuryMaterial_.getBounds());
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::readWrite);
-            // CLOUD PREMIUM R07: exact verified pigment lookup, one
-            // measured body. No wrapped raster, displacement or refraction.
+            // PRISMATICA R12: exact joined-facet candidate, modeled normals
+            // affect shading only. Coverage is the measured contour.
             if(cloudFamily){
+                scalpel::prismatica::Frame opticalFrame;
+                opticalFrame.prepare(pixels.width,pixels.height,[&](double u){
+                    return double(-sampleContour(displayBands,float(u))/rangeDb);
+                });
                 for(int x=0;x<pixels.width;++x){
-                    const float u=(x+.5f)/pixels.width;
-                    const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
-                    if(level<=0.f)continue;
-                    const float top=1.f-level;
-                    for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
-                        const float v=(y+.5f)/pixels.height;
-                        if(v<top)continue;
-                        const float depth=scalpel::blood::unit((v-top)/level);
-                        const auto p=scalpel::cloudpremium::render(u,depth,level);
-                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
+                    const double top=opticalFrame.top[x];
+                    if(top>=1.)continue;
+                    for(int y=juce::jmax(0,int(std::floor(top*pixels.height)));y<pixels.height;++y){
+                        const auto p=opticalFrame.render(x,y);
+                        if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
                     }
                 }
             }else{
