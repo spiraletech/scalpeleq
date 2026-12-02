@@ -51,7 +51,7 @@ struct MaterialContext {
     bool phantom=false,adaptiveFusion=false;
     std::array<RGB,samples> pigment{};
     std::array<float,samples> illumination{};
-    static constexpr float thermalMix=.13f;
+    static constexpr float neutralMix=.13f;
     void prepare(int selected,const surgery::weather::Meaning& meaning) noexcept {
         phantom=selected==0;adaptiveFusion=selected==1;
         for(int i=0;i<samples;++i){
@@ -64,14 +64,16 @@ struct MaterialContext {
             const float accent=unit(.65f*local+.20f*unit(meaning.crest)+.15f*unit(meaning.flux));
             illumination[(size_t)i]=.82f+.18f*accent;
             if(!adaptiveFusion)continue;
-            // Narrow the old frequency address into a coherent song palette.
-            // Local energy and spectral balance choose pigment; no full
-            // seven-color sweep and no invented pitch/chord classification.
-            const float position=unit(.50f+.26f*(u-.5f)+.20f*(local-meaning.level)
-                                      +.24f*(meaning.centroid-.5f));
-            const auto perceived=surgery::synesthesia::read(meaning,position,.12f*local);
-            auto colour=mix(rgb(0x77777d),RGB{perceived.r,perceived.g,perceived.b},.70f);
-            pigment[(size_t)i]=mix(colour,thermal(local),thermalMix);
+            // REACTIVE alone owns this feature-to-hue mapping. No violet
+            // stops, PHANTOM pigment, or fixed seven-band rainbow.
+            // The continuous position follows spectral balance, local
+            // energy and transient features, not a fabricated note or key.
+            const float position=unit(.44f+.44f*(u-.5f)+.24f*(local-meaning.level)
+                +.62f*(unit(meaning.centroid)-.5f)+.12f*unit(meaning.crest)
+                +.10f*unit(meaning.flux));
+            const auto perceived=ramp(std::array<unsigned,5>{
+                0x2859b4,0x219bc5,0x38c4ac,0xf0b54e,0xe97b4f},position);
+            pigment[(size_t)i]=mix(perceived,rgb(0x808080),neutralMix);
         }
     }
     float lightAt(float u)const noexcept{
@@ -311,7 +313,8 @@ inline RGB reactiveHeatPigment(float db,RGB hue) noexcept {
         else if(v<0.f)chroma=std::min(chroma,-y/v);
     }
     const RGB matched{y+chroma*d.r,y+chroma*d.g,y+chroma*d.b};
-    return mix(heat,matched,.85f*smooth(thermalLevel(db)/.12f));
+    // Fade from neutral cold, not the thermal palette's purple shadow.
+    return mix(RGB{y,y,y},matched,.90f*smooth(thermalLevel(db)/.12f));
 }
 inline RGB reactiveThermal(float db,float depth,RGB hue,float lighting=1.f) noexcept {
     return scale(reactiveHeatPigment(db,hue),

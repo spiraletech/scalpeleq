@@ -387,7 +387,7 @@ int main(){
         a.prepare(1,bass);b.prepare(1,bright);phantom.prepare(0,bass);liquid.prepare(2,bass);
         heat.prepare(4,bass);matrix.prepare(3,bass);
         const auto distance=[](RGB x,RGB y){return std::max({std::abs(x.r-y.r),std::abs(x.g-y.g),std::abs(x.b-y.b)});};
-        if(MaterialContext::thermalMix!=.13f||distance(a.fusionAt(.5f),b.fusionAt(.5f))<.06f)return 64;
+        if(MaterialContext::neutralMix!=.13f||distance(a.fusionAt(.5f),b.fusionAt(.5f))<.06f)return 64;
         for(int i=0;i<=96;++i){
             const float u=i/96.f;
             for(auto c:{a.fusionAt(u),b.fusionAt(u),primaryPigment(u,0,&phantom)})
@@ -524,19 +524,34 @@ int main(){
     // from the measured-feature palette. No clipping or signal inflation.
     {
         using namespace scalpel::optics;
-        const RGB violet=rgb(0xb07df4),cyan=rgb(0x27ddff);
+        const RGB amber=rgb(0xf0b54e),cyan=rgb(0x219bc5);
         for(int db=-72;db<=0;++db)for(float d:{0.f,.5f,1.f})for(float light:{.7f,1.f}){
             const auto heat=calibratedThermal((float)db,d,light);
-            for(auto hue:{violet,cyan}){
+            for(auto hue:{amber,cyan}){
                 const auto r=reactiveThermal((float)db,d,hue,light);
                 if(!bounded(std::array{r.r,r.g,r.b},0,1)
                     ||std::abs(thermalLuma(heat)-thermalLuma(r))>2.e-6f)return 94;
             }
         }
-        const auto a=reactiveHeatPigment(-18.f,violet),b=reactiveHeatPigment(-18.f,cyan);
+        const auto a=reactiveHeatPigment(-18.f,amber),b=reactiveHeatPigment(-18.f,cyan);
         if(std::abs(a.r-b.r)+std::abs(a.g-b.g)+std::abs(a.b-b.b)<.10f)return 95;
         const auto silent=reactiveHeatPigment(-90.f,cyan),cold=thermal(0.f);
-        if(silent.r!=cold.r||silent.g!=cold.g||silent.b!=cold.b)return 96;
+        if(silent.r!=silent.g||silent.g!=silent.b
+            ||std::abs(thermalLuma(silent)-thermalLuma(cold))>2.e-6f)return 96;
+        // Protect the distinct hue families over a sweep of actual feature
+        // combinations. PHANTOM alone retains the red+blue violet signature.
+        for(int centroid=0;centroid<=10;++centroid)for(int transient=0;transient<=10;++transient){
+            surgery::weather::Meaning meaning{};
+            meaning.centroid=centroid*.1f;meaning.crest=meaning.flux=transient*.1f;
+            meaning.level=.5f;meaning.musicEnergy={.9f,.6f,.3f,.1f};
+            MaterialContext context;context.prepare(1,meaning);
+            for(int i=0;i<=96;++i){
+                const auto hue=context.fusionAt(i/96.f);
+                const auto colour=reactiveHeatPigment(-20.f,hue);
+                if(hue.g+1.e-6f<std::min(hue.r,hue.b)
+                    ||colour.g+1.e-6f<std::min(colour.r,colour.b))return 97;
+            }
+        }
         std::cout<<"REACTIVE: shared HEAT MAP level/luma, wave-driven chroma, bounded gamut PASS\n";
     }
     // MATRIX: actual projected scaffold stays inside the depth raster.
