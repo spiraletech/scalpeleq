@@ -472,6 +472,27 @@ int main(){
         if(render(.5f,0.f).opacity!=0.f||xrayDepthFinish({},pigment,.5f,.8f,.8f,0.f).opacity!=0.f)return 85;
         std::cout<<"X-RAY ANATOMY: opposing near/rear illumination, occlusion, continuous profile and unchanged coverage PASS\n";
     }
+    // LAB-106 sealed CLOUD+X-RAY: constant coverage, no side perforation,
+    // strong broad silver shoulder, restrained interior color.
+    {
+        using namespace scalpel::optics;
+        const auto luma=[](RGB c){return .2126f*c.r+.7152f*c.g+.0722f*c.b;};
+        const float alpha=cloudXrayR03(.5f,.5f,.8f,0.f,0.f,1.f).opacity;
+        for(int x=0;x<=80;++x)for(int y=0;y<=32;++y)for(float slope:{-2.f,0.f,2.f}){
+            const auto c=cloudXrayR03(x/80.f,y/32.f,.8f,slope,.64f,1.f);
+            if(c.opacity!=alpha||c.opacity<.9f
+               ||!bounded(std::array{c.colour.r,c.colour.g,c.colour.b},0,1))return 105;
+            const auto neutral=cloudXrayR03(x/80.f,y/32.f,.8f,slope,.64f,0.f);
+            if(std::max({std::abs(c.colour.r-neutral.colour.r),std::abs(c.colour.g-neutral.colour.g),std::abs(c.colour.b-neutral.colour.b)})>.06001f)return 106;
+        }
+        const auto shoulder=cloudXrayR03(.55f,.39f,.8f,0.f,0.f,0.f);
+        const auto crest=cloudXrayR03(.55f,.01f,.8f,0.f,0.f,0.f);
+        const auto rear=cloudXrayR03(.55f,.98f,.8f,0.f,0.f,0.f);
+        if(luma(shoulder.colour)-luma(crest.colour)<.20f
+           ||luma(shoulder.colour)-luma(rear.colour)<.30f
+           ||cloudXrayR03(.5f,.5f,0.f,0.f,1.f,1.f).opacity!=0.f)return 107;
+        std::cout<<"CLOUD X-RAY LAB-106: sealed coverage, silver shoulder, bounded embedded energy PASS\n";
+    }
     // CLOUD has a broad LAB-109 bass face and a narrower mid/high
     // reflection, without requiring the independent X-RAY switch.
     {

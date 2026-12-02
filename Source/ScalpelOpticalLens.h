@@ -268,6 +268,50 @@ inline Cell cloudReferenceFinish(Cell source,RGB /*pigment*/,float u,float depth
     source.colour=mix(cloudR05Field(u,depth),source.colour,.10f);
     return source;
 }
+// LAB-106 THERMOGENESIS: CLOUD-specific connected silver anatomical
+// faces. This is a modeled interior, never a new acoustic measurement.
+// The measured contour alone determines coverage. No wrapped-raster holes,
+// exposed side ribs, displacement, separate wireframe or external glow.
+inline Cell cloudXrayR03(float u,float depth,float level,float profileSlope,
+                         float excitation,float energy) noexcept {
+    if(!std::isfinite(level)||level<=0.f)return {};
+    u=unit(u);depth=unit(depth);level=unit(level);
+    const float pi=3.14159265358979323846f;
+    const float slope=std::clamp(profileSlope,-2.f,2.f);
+    const float interior=std::sin(pi*depth);
+    const float warp=(.045f*std::sin(2.f*pi*u*5.5f)+.02f*slope)*interior;
+    const float v=unit(depth+warp);
+    const float U=unit(u+.0018f*slope*interior);
+    const float fi=std::min(79.f,std::floor(U*80.f));
+    const float ji=std::min(15.f,std::floor(v*16.f));
+    const float f=(fi+.5f)/80.f,k=(ji+.5f)/16.f;
+    const float vv=.84f*k+.16f*v;
+    constexpr std::array<float,10> nodes{0.f,.06f,.18f,.32f,.45f,.58f,.70f,.82f,.93f,1.f};
+    constexpr std::array<float,10> values{.28f,.43f,.73f,.91f,.88f,.73f,.56f,.37f,.19f,.10f};
+    const int n=std::clamp((int)(std::upper_bound(nodes.begin(),nodes.end(),vv)-nodes.begin())-1,0,8);
+    float light=std::lerp(values[(size_t)n],values[(size_t)n+1],(vv-nodes[(size_t)n])/(nodes[(size_t)n+1]-nodes[(size_t)n]));
+    const float bass=f/.135f;
+    light=unit(light+.17f*std::exp(-bass*bass)*std::pow(std::max(0.f,std::sin(pi*vv)),.55f));
+    const float face=.93f+.055f*std::cos(2.f*pi*(f*9.2f+.22f*slope))+.04f*std::tanh(-slope);
+    light=unit(light*face);
+    RGB colour{(7.f+184.f*light)/255.f,(8.f+200.f*light)/255.f,(9.f+205.f*light)/255.f};
+    // 6% maximum embedded pigment, with restrained excitation-dependent
+    // circulation phase. No autonomous oscillator; frozen input is stable.
+    const float phase=.64f+.64f*unit(excitation);
+    const float wave=std::sin(2.f*pi*(u*2.3f+depth*.4f+phase));
+    const float embedded=.06f*4.f*depth*(1.f-depth)*(.55f+.45f*wave*wave)*unit(energy);
+    colour=mix(colour,rgb(0x8b54a1),embedded);
+    const float du=std::abs(U*80.f-std::round(U*80.f));
+    const float dv=std::abs(v*16.f-std::round(v*16.f));
+    const float joint=std::max(unit(1.f-du/.055f),unit(1.f-dv/.045f));
+    // Fade face joins away at both sidewalls as well as crest and floor.
+    const float side=smooth(u/.025f)*smooth((1.f-u)/.025f);
+    const float recess=.08f*std::pow(std::max(0.f,interior),1.3f)*joint*side;
+    colour=scale(colour,1.f-recess);
+    // Sealed shell: uniform alpha in each measured active column, no
+    // geometry-dependent opacity or side perforations.
+    return {colour,.94f*smooth(level/.035f)};
+}
 // X-RAY anatomical depth transfer. The original wrapped raster produces
 // real near/far intersections, but averaging both matte surfaces made the
 // image resemble a brighter planar material. Use a continuous elliptic

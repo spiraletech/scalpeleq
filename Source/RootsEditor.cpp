@@ -504,6 +504,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const bool heatOn=companion.heat,liquidOn=companion.liquid;
     const int material=companion.material;
     const bool cloudFamily=liquidOn;
+    const bool cloudXray=cloudFamily&&xrayActive_;
     const bool reactiveOn=material==1;
     const bool thermalFamily=heatOn||reactiveOn;
     scalpel::optics::MaterialContext materialContext;
@@ -556,9 +557,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             // CLOUD owns the LAB-109 dimensional material even when the
             // independent X-RAY inspection switch is OFF.
             if(xrayActive_||cloudFamily){
-                scalpel::optics::WrappedAnatomy mesh;
-                mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
-                wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
+                if(!cloudXray){
+                    scalpel::optics::WrappedAnatomy mesh;
+                    mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
+                    wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
+                }
                 // GLACIER reuses the measured contour and existing X-RAY volume; no grid raster.
                 // The optical lattice is intentionally coarser than the FFT.
                 // Restore narrow measured peaks that fall between mesh columns,
@@ -577,10 +580,26 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const auto reactiveHue=materialContext.fusionAt(u);
                     const auto history=temporalAnatomy_.sample(u);
                     const float illumination=materialContext.lightAt(u);
+                    // Smoothed local contour slope drives internal facet
+                    // normals only, never the measured silhouette.
+                    float profileSlope=0.f;
+                    if(cloudXray){
+                        const float du=4.f/pixels.width;
+                        const float left=scalpel::blood::unit((sampleContour(displayBands,std::max(0.f,u-du))+rangeDb)/rangeDb);
+                        const float right=scalpel::blood::unit((sampleContour(displayBands,std::min(1.f,u+du))+rangeDb)/rangeDb);
+                        profileSlope=(left-right)*pixels.height/8.f;
+                    }
                     for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=scalpel::blood::unit((v-top)/level);
+                        // Exclusive CLOUD+X-RAY branch: preserve the shared
+                        // contour/clip but bypass the former bubbly volume.
+                        if(cloudXray){
+                            const auto sealed=scalpel::optics::cloudXrayR03(u,depth,level,profileSlope,history.focus,strength);
+                            pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(sealed.colour.r,sealed.colour.g,sealed.colour.b,sealed.opacity));
+                            continue;
+                        }
                         auto cell=wrappedRaster_.refractedVolume(x,y,basePigment,r.getHeight(),history.focus);
                         if(cell.opacity<=0.f){
                             // Retain narrow measured peaks between optical rings.
