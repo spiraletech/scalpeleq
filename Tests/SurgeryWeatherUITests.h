@@ -125,10 +125,26 @@ inline bool verifyWeatherUI(){
         if(!save(off,"surgery-ui-trace-"+juce::String(companion)+"-OFF.png")||
            !save(on,"surgery-ui-trace-"+juce::String(companion)+"-ON.png"))return false;
         if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-xray-lab109-companion-"+juce::String(companion)+".png"))return false;
+        const auto nativeOn=graph->materialSnapshotForDiagnostics();
         set(*p,"scalpel_xray",0);pump(40);
-        if(graph->xrayActive()||!identical(bodyOff,graph->materialSnapshotForDiagnostics()))return fail("TRACE OFF did not preserve held material");
+        if(graph->xrayActive())return fail("TRACE OFF ignored while frozen");
+        // CLOUD now tracks render-target pixel scale. Native capture and
+        // desktop repaint can resize its cache, so compare identical target
+        // contexts rather than comparing the most recent arbitrary cache.
+        const auto desktopOff=graph->materialSnapshotForDiagnostics();
+        const auto nativeOffImage=editor->createComponentSnapshot(editor->getLocalBounds());
+        const auto nativeOff=graph->materialSnapshotForDiagnostics();
+        std::cout<<"TRACE companion "<<companion<<" software "
+            <<bodyOff.getWidth()<<'x'<<bodyOff.getHeight()<<" native ON "
+            <<nativeOn.getWidth()<<'x'<<nativeOn.getHeight()<<" desktop OFF "
+            <<desktopOff.getWidth()<<'x'<<desktopOff.getHeight()<<" native OFF "
+            <<nativeOff.getWidth()<<'x'<<nativeOff.getHeight()<<'\n';
+        if(!identical(nativeOn,nativeOff))return fail("TRACE changed native-target held material");
+        if(!save(nativeOffImage,"surgery-ui-trace-native-"+juce::String(companion)+"-OFF.png"))return false;
+        const auto offAgain=traceRender();
+        if(!identical(bodyOff,graph->materialSnapshotForDiagnostics()))
+            return fail("TRACE OFF did not preserve same-target held material");
         if(companion==0||companion==2){
-            const auto offAgain=traceRender();
             int residue=0;
             for(int y=0;y<off.getHeight();++y)for(int x=0;x<lensRight;++x)
                 residue+=off.getPixelAt(x,y)!=offAgain.getPixelAt(x,y);
