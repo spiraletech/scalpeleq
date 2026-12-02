@@ -1499,7 +1499,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     heatToggle_.onClick=[this]{chooseOpticalCompanion(4,heatToggle_.getToggleState());};
     xrayButton_.setClickingTogglesState(true);
     // Optical modes inherit the protected lower 2x2 control block.
-    const std::array<const char*,4> opticalLabels{"PHANTOM","FUSION","HEATMAP","MATRIX"};
+    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","HEATMAP","GRID"};
     for(int i=0;i<4;++i){
         if(i==2)continue; // legacy optical HEATMAP remains host-automatable.
         auto& b=opticalButtons_[(size_t)i];

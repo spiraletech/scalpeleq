@@ -40,11 +40,11 @@ inline bool verifyScalpelFinish(){
                     for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){auto col=im.getPixelAt(x,y);if(col.getRed()>col.getGreen()+18||col.getGreen()>col.getRed()+18)return fail(__LINE__);}
                 }
             }
-            if(button("MUTE")!=nullptr||((button("LIQUID")!=nullptr)!=(juce::String(page)=="ANALYZE")))return fail(__LINE__);
+            if(button("MUTE")!=nullptr||((button("CLOUD")!=nullptr)!=(juce::String(page)=="ANALYZE")))return fail(__LINE__);
             // Approved ANALYZE convergence: three native dials, identical to CARVE.
             if(selectedTabs!=1||rotaries!=(juce::String(page)=="BAND MODE"?2:3))return fail(__LINE__);
             if(juce::String(page)=="ANALYZE"){
-                const auto* liquid=button("LIQUID");const auto* phantom=button("PHANTOM");
+                const auto* liquid=button("CLOUD");const auto* phantom=button("PHANTOM");
                 if(!liquid||!phantom||liquid->getBounds()!=scalpel::omnis::controls::function(0).toNearestInt()
                     ||phantom->getBounds()!=scalpel::omnis::controls::function(2).toNearestInt())return fail(__LINE__);
                 const std::array<const char*,3> ids{"analyze-visual-decay","analyze-trace-morph","analyze-display-range"};
