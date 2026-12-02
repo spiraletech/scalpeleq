@@ -1,3 +1,4 @@
+#include "ScalpelCloudPremiumR07.h"
 #include "ScalpelBasicR01.h"
 #include "ScalpelIcePsiR05.h"
 #include "ScalpelPsionicR04.h"
@@ -555,55 +556,20 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             opticalCacheKey_=opticalKey;mercuryPaintCount_=1;
             mercuryMaterial_.clear(mercuryMaterial_.getBounds());
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::readWrite);
-            // Preserve the existing standalone CLOUD path until its separate quality pass.
+            // CLOUD PREMIUM R07: exact verified pigment lookup, one
+            // measured body. No wrapped raster, displacement or refraction.
             if(cloudFamily){
-                scalpel::optics::WrappedAnatomy mesh;
-                mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
-                wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
-                // Every optical material reuses the measured contour.
-                // The optical lattice is intentionally coarser than the FFT.
-                // Restore narrow measured peaks that fall between mesh columns,
-                // and apply thermal pigment at full raster resolution. Keep the
-                // fixed outer floor; keep irregular anatomy inside the body.
                 for(int x=0;x<pixels.width;++x){
                     const float u=(x+.5f)/pixels.width;
                     const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
                     if(level<=0.f)continue;
                     const float top=1.f-level;
-                    const float rawDb=sampleContour(temporalInput_,u);
-                    const float strength=prism::bands::visual::heatmapStrength(sampleContour(bands_,u));
-                    // Fill to the actual graph floor, not a coarse interpolated
-                    // mesh boundary. Every active spectral column stays attached.
-                    const auto basePigment=scalpel::optics::primaryPigment(u,bodyMaterial,bodyContext);
-                    const auto reactiveHue=materialContext.fusionAt(u);
-                    const auto history=temporalAnatomy_.sample(u);
-                    const float illumination=materialContext.lightAt(u);
                     for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=scalpel::blood::unit((v-top)/level);
-                        auto cell=wrappedRaster_.refractedVolume(x,y,basePigment,r.getHeight(),history.focus);
-                        if(cell.opacity<=0.f){
-                            // Retain narrow measured peaks between optical rings.
-                            cell={scalpel::optics::scale(basePigment,.42f+.27f*std::sin(juce::MathConstants<float>::pi*depth)),.88f*scalpel::blood::smooth(level/.035f)};
-                        }
-                        const auto& depthPixel=wrappedRaster_.pixel(x,y);
-                        const float span=depthPixel.valid
-                            ?std::max(0.f,depthPixel.front.z-depthPixel.rear.z)/std::max(1.f,r.getHeight())
-                            :level*std::sqrt(std::max(0.f,1.f-std::pow(2.f*depth-1.f,2.f)));
-                        cell=scalpel::optics::anchorFloor(cell,basePigment,depth,level);
-                        if(cloudFamily)cell=scalpel::optics::cloudReferenceFinish(cell,basePigment,u,depth,level,span);
-                        if(material==3)cell.colour=scalpel::optics::mix(scalpel::optics::glacierSurface(u,depth,strength),cell.colour,.24f);
-                        auto current=juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity);
-                        if(thermalFamily){
-                            const float light=.70f+.30f*scalpel::blood::unit((current.getFloatRed()+current.getFloatGreen()+current.getFloatBlue())/3.f);
-                            const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
-                            const auto pigment=reactiveOn?scalpel::optics::reactiveThermal(threshold,depth,reactiveHue,light):scalpel::optics::calibratedThermal(threshold,depth,light);
-                            current=juce::Colour::fromFloatRGBA(pigment.r,pigment.g,pigment.b,current.getFloatAlpha());
-                        }
-                        const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
-                        const auto lit=thermalFamily?base:scalpel::optics::interpretedLight(base,depth,illumination,false,false);
-                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
+                        const auto p=scalpel::cloudpremium::render(u,depth,level);
+                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
                     }
                 }
             }else{
@@ -638,7 +604,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         // The material already encodes its own per-pixel alpha: restore unity
         // before the bitmap draw, independently of selected band or page.
         g.setOpacity(1.f);
-        g.setImageResamplingQuality(cloudFamily?juce::Graphics::mediumResamplingQuality:juce::Graphics::highResamplingQuality);
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
         g.drawImage(mercuryMaterial_,r);
     }else{
         juce::ColourGradient graphite(juce::Colour(0xff28292c).withAlpha(.64f),

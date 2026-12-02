@@ -1,3 +1,4 @@
+#include "../Source/ScalpelCloudPremiumR07.h"
 #include "../Source/ScalpelBasicR01.h"
 #include "../Source/ScalpelIcePsiR05.h"
 #include "../Source/ScalpelPsionicR04.h"
@@ -474,6 +475,24 @@ int main(){
         }
         if(render(.5f,0.f).opacity!=0.f||xrayDepthFinish({},pigment,.5f,.8f,.8f,0.f).opacity!=0.f)return 85;
         std::cout<<"X-RAY ANATOMY: opposing near/rear illumination, occlusion, continuous profile and unchanged coverage PASS\n";
+    }
+    // CLOUD PREMIUM R07: verify the exact offline candidate tables and
+    // one continuous measured body, independent of TRACE.
+    {
+        using namespace scalpel::cloudpremium;
+        static_assert(facetWeight==.35f&&continuous.size()==75075&&facets.size()==4947);
+        const auto checksum=[](const auto& data){
+            unsigned h=2166136261u;for(auto v:data)h=(h^v)*16777619u;return h;
+        };
+        if(checksum(continuous)!=0x0a83c438u||checksum(facets)!=0x2d4c86b2u)return 117;
+        for(int y=0;y<=256;++y)for(int x=0;x<=1536;++x){
+            const float u=x/1536.f,d=y/256.f;
+            const auto p=render(u,d,.8f);
+            if(p.alpha!=1.f||!bounded(std::array{p.r,p.g,p.b},0,1)
+                ||render(u,d,0.f).alpha!=0.f)return 118;
+        }
+        if(render(.5f,-.01f,.8f).alpha!=0.f||render(.5f,1.01f,.8f).alpha!=0.f)return 119;
+        std::cout<<"CLOUD PREMIUM R07: exact lookup checksums, 395009 samples, bounded RGB, sealed coverage and silence PASS\n";
     }
     // BASIC R01: active slot 3 color field. Archived GLACIER/ICE PSI
     // research gates remain below for the retained experimental shaders.
