@@ -472,6 +472,27 @@ int main(){
         if(render(.5f,0.f).opacity!=0.f||xrayDepthFinish({},pigment,.5f,.8f,.8f,0.f).opacity!=0.f)return 85;
         std::cout<<"X-RAY ANATOMY: opposing near/rear illumination, occlusion, continuous profile and unchanged coverage PASS\n";
     }
+    // CLOUD has a broad LAB-109 bass face and a narrower mid/high
+    // reflection, without requiring the independent X-RAY switch.
+    {
+        using namespace scalpel::optics;
+        const auto shade=[](float u,float d,float level){
+            const auto p=anatomical(u);
+            return cloudReferenceFinish({scale(p,.5f),.92f},p,u,d,level,.5f);
+        };
+        const auto luma=[](RGB c){return .2126f*c.r+.7152f*c.g+.0722f*c.b;};
+        const auto bassTop=shade(.08f,.15f,.8f),bassBody=shade(.08f,.50f,.8f);
+        const auto midTop=shade(.55f,.05f,.8f),midBody=shade(.55f,.39f,.8f),midRear=shade(.55f,.95f,.8f);
+        if(std::abs(luma(bassTop.colour)-luma(bassBody.colour))>.045f
+           ||luma(midBody.colour)-luma(midTop.colour)<.15f
+           ||luma(midBody.colour)-luma(midRear.colour)<.15f)return 86;
+        for(int i=0;i<=32;++i)for(int j=0;j<=32;++j){
+            const auto cell=shade(i/32.f,j/32.f,.8f);
+            if(cell.opacity!=.92f||!bounded(std::array{cell.colour.r,cell.colour.g,cell.colour.b},0,1))return 87;
+        }
+        if(shade(.5f,.5f,0.f).opacity!=0.f)return 88;
+        std::cout<<"CLOUD LAB-109: broad bass face, silver shoulder, rear contrast and unchanged coverage PASS\n";
+    }
     // MATRIX: actual projected scaffold stays inside the depth raster.
     // Same geometry before/after grid generation, no energy on silence,
     // deterministic replay, energy-reactive emerald line contrast.

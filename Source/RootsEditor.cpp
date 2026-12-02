@@ -545,7 +545,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             opticalCacheKey_=opticalKey;mercuryPaintCount_=1;
             mercuryMaterial_.clear(mercuryMaterial_.getBounds());
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::readWrite);
-            if(xrayActive_){
+            // CLOUD owns the LAB-109 dimensional material even when the
+            // independent X-RAY inspection switch is OFF.
+            if(xrayActive_||liquidOn){
                 scalpel::optics::WrappedAnatomy mesh;
                 mesh.build(displayBands,rangeDb,blood_,liquidOn,&temporalAnatomy_,r.getHeight(),r.getWidth());
                 wrappedRaster_.render(mesh,displayBands,rangeDb,material,&temporalAnatomy_,&materialContext);
@@ -579,7 +581,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             ?std::max(0.f,depthPixel.front.z-depthPixel.rear.z)/std::max(1.f,r.getHeight())
                             :level*std::sqrt(std::max(0.f,1.f-std::pow(2.f*depth-1.f,2.f)));
                         cell=scalpel::optics::anchorFloor(cell,basePigment,depth,level);
-                        cell=scalpel::optics::xrayDepthFinish(cell,basePigment,depth,level,span,history.focus);
+                        if(liquidOn)cell=scalpel::optics::cloudReferenceFinish(cell,basePigment,u,depth,level,span);
+                        if(xrayActive_)cell=scalpel::optics::xrayDepthFinish(cell,basePigment,depth,level,span,history.focus);
                         auto current=juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity);
                         if(heatOn&&strength>0.f){
                             const auto pigment=scalpel::optics::heatPigment({current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()},strength,depth);
@@ -588,7 +591,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
                         const auto lit=material==3
                             ?scalpel::optics::matrixGridColour(base,wrappedRaster_.pixel(x,y).valid?matrixGrid_.at(x,y):scalpel::optics::rectilinearMatrixGrid(x+.5f,y+.5f,pixels.width,pixels.height),strength,illumination)
-                            :scalpel::optics::interpretedLight(base,depth,illumination,true,heatOn);
+                            :scalpel::optics::interpretedLight(base,depth,illumination,xrayActive_,heatOn);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
                     }
                 }
@@ -621,7 +624,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         // The material already encodes its own per-pixel alpha: restore unity
         // before the bitmap draw, independently of selected band or page.
         g.setOpacity(1.f);
-        g.setImageResamplingQuality(xrayActive_?juce::Graphics::mediumResamplingQuality:juce::Graphics::highResamplingQuality);
+        g.setImageResamplingQuality((xrayActive_||liquidOn)?juce::Graphics::mediumResamplingQuality:juce::Graphics::highResamplingQuality);
         g.drawImage(mercuryMaterial_,r);
     }else{
         juce::ColourGradient graphite(juce::Colour(0xff28292c).withAlpha(.64f),

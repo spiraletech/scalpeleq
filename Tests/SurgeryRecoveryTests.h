@@ -307,6 +307,18 @@ inline bool verifySonarRecovery(){
        ||graph->spectralMetrics().loudestDb!=common.loudestDb
        ||!save(planar,"surgery-ui-XRAY-ISOLATED-OFF.png")
        ||!save(dimensional,"surgery-ui-XRAY-ISOLATED-ON.png"))return false;
+    // Same frozen frame, CLOUD as the primary material, with the
+    // independent X-RAY control OFF and ON. Neither changes measurement.
+    set("scalpel_xray",0);set("black_blood_enabled",1);pump(50);
+    const auto cloud=graph->createComponentSnapshot(graph->getLocalBounds());
+    set("scalpel_xray",1);pump(50);
+    const auto cloudXray=graph->createComponentSnapshot(graph->getLocalBounds());
+    if(!cloud.isValid()||!cloudXray.isValid()
+       ||graph->spectralMetrics().loudestHz!=common.loudestHz
+       ||graph->spectralMetrics().loudestDb!=common.loudestDb
+       ||!save(cloud,"surgery-ui-CLOUD-LAB109-OFF.png")
+       ||!save(cloudXray,"surgery-ui-CLOUD-LAB109-XRAY.png"))return false;
+    set("black_blood_enabled",0);pump(50);
     // Evidence only: color-distance statistics are diagnostic, not an
     // acceptance claim. The floor and existing heat visibility gates remain.
     set("aura_color",1);pump(25);

@@ -220,6 +220,32 @@ inline RGB heatPigment(RGB material,float measuredStrength,float depth) noexcept
     const float contrast=.55f+.45f*brightness;
     return mix(material,scale(pigment,contrast),.88f*smooth(measuredStrength/.16f)*(.86f+.14f*(1.f-depth)));
 }
+// CLOUD / LAB-109: the Captain's corrected primary candid form.
+// Reconstruct the reference's wide violet/red bass tissue, silver mid/high
+// shoulder, nested depth faces and dark rear. This is a live material
+// calibration fitted to the reference, not a baked image or FFT replacement.
+// Preserve the original LIQUID field's mesh displacement and refraction.
+inline Cell cloudReferenceFinish(Cell source,RGB pigment,float u,float depth,
+                                 float level,float measuredSpan) noexcept {
+    if(level<=0.f||source.opacity<=0.f)return {};
+    u=unit(u);depth=unit(depth);
+    // Fine, partially blended facets follow the local cross-section.
+    const float layer=(std::min(15.f,std::floor(depth*16.f))+.5f)/16.f;
+    const float d=std::lerp(depth,layer,.52f);
+    const float bass=1.f-smooth((u-.23f)/.19f);
+    const float q=(d-.39f)/.26f;
+    const float ridge=std::exp(-q*q);
+    const float upper=.28f+.78f*ridge;
+    const float rear=1.f-.51f*smooth((d-.62f)/.38f);
+    const float broad=.96f-.38f*smooth((d-.68f)/.32f);
+    const float illumination=std::lerp(upper*rear,broad,bass);
+    const float thickness=.93f+.07f*smooth(unit(measuredSpan)/.35f);
+    const auto calibrated=scale(pigment,illumination*thickness);
+    // Preserve a bounded contribution from measured mesh normals,
+    // fluid history, rear refraction and real optical path length.
+    source.colour=mix(calibrated,source.colour,.14f);
+    return source;
+}
 // X-RAY anatomical depth transfer. The original wrapped raster produces
 // real near/far intersections, but averaging both matte surfaces made the
 // image resemble a brighter planar material. Use a continuous elliptic
