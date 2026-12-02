@@ -1,3 +1,4 @@
+#include "../Source/ScalpelIcePsiR05.h"
 #include "../Source/ScalpelPsionicR04.h"
 #include "../Source/ScalpelBlackBlood.h"
 #include "../Source/ScalpelOpticalLens.h"
@@ -472,6 +473,38 @@ int main(){
         }
         if(render(.5f,0.f).opacity!=0.f||xrayDepthFinish({},pigment,.5f,.8f,.8f,0.f).opacity!=0.f)return 85;
         std::cout<<"X-RAY ANATOMY: opposing near/rear illumination, occlusion, continuous profile and unchanged coverage PASS\n";
+    }
+    // ICE PSI R05: approved calibration, exclusive selector, no holes,
+    // no added signal, subdued RGB and deterministic contour-relative frost.
+    {
+        using namespace scalpel::icepsi;
+        static_assert(softness==.62&&frost==.63&&psi==.66&&shade==.84);
+        static_assert(columns==40&&layers==6&&particles==185);
+        FrostField field;field.prepare([](double){return .8;});
+        int frosted=0;
+        const float alpha=body(0.,0.,.8).alpha;
+        for(int x=0;x<604;++x){
+            const double u=(x+.5)/604.;
+            const auto col=field.column(u);
+            for(int y=0;y<312;++y){
+                const double v=(y+.5)/312.;
+                if(v<.2)continue;
+                const double d=(v-.2)/.8;
+                const auto base=body(u,d,.8);
+                const auto p=col.apply(base,v);
+                if(p.alpha!=alpha||p.alpha<.9f||!bounded(std::array{p.r,p.g,p.b},0,.90f)
+                   ||col.apply(body(u,d,0.),v).alpha!=0.f)return 110;
+                if(p.r!=base.r||p.g!=base.g||p.b!=base.b)++frosted;
+            }
+        }
+        if(frosted<100||body(.5,-.01,.8).alpha!=0.f||body(.5,1.01,.8).alpha!=0.f)return 111;
+        int matches=0;
+        for(bool x:{false,true})for(bool h:{false,true})for(bool c:{false,true})
+            for(int m=0;m<5;++m)matches+=selected(x,h,c,m);
+        if(matches!=1||!selected(true,false,false,3))return 112;
+        const auto upper=body(.5,.25,.8),lower=body(.5,.95,.8);
+        if(upper.b-lower.b<.2f)return 113;
+        std::cout<<"GLACIER ICE PSI R05: approved 62/63/66/84, sealed contour, restrained RGB, deterministic frost, exclusive selection PASS\n";
     }
     // PSIONIC R04: exact lab shader, fine facets and exclusive routing.
     {

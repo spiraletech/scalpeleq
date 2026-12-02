@@ -1,3 +1,4 @@
+#include "ScalpelIcePsiR05.h"
 #include "ScalpelPsionicR04.h"
 #include "RootsEditor.h"
 #include <optional>
@@ -507,6 +508,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const bool cloudFamily=liquidOn;
     const bool cloudXray=cloudFamily&&xrayActive_;
     const bool phantomXray=scalpel::psionic::selected(xrayActive_,heatOn,cloudFamily,material,companion.selected);
+    const bool glacierXray=scalpel::icepsi::selected(xrayActive_,heatOn,cloudFamily,material);
     const bool reactiveOn=material==1;
     const bool thermalFamily=heatOn||reactiveOn;
     scalpel::optics::MaterialContext materialContext;
@@ -559,12 +561,17 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             // CLOUD owns the LAB-109 dimensional material even when the
             // independent X-RAY inspection switch is OFF.
             if(xrayActive_||cloudFamily){
-                if(!cloudXray&&!phantomXray){
+                if(!cloudXray&&!phantomXray&&!glacierXray){
                     scalpel::optics::WrappedAnatomy mesh;
                     mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
                     wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
                 }
-                // GLACIER reuses the measured contour and existing X-RAY volume; no grid raster.
+                // ICE PSI frost stays attached to the live measured body.
+                scalpel::icepsi::FrostField iceFrost;
+                if(glacierXray)iceFrost.prepare([&](double u){
+                    return scalpel::blood::unit((sampleContour(displayBands,(float)u)+rangeDb)/rangeDb);
+                });
+                // Every optical material reuses the measured contour.
                 // The optical lattice is intentionally coarser than the FFT.
                 // Restore narrow measured peaks that fall between mesh columns,
                 // and apply thermal pigment at full raster resolution. Keep the
@@ -582,6 +589,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const auto reactiveHue=materialContext.fusionAt(u);
                     const auto history=temporalAnatomy_.sample(u);
                     const float illumination=materialContext.lightAt(u);
+                    const auto frostColumn=glacierXray?iceFrost.column(u):scalpel::icepsi::FrostColumn{};
                     // Smoothed local contour slope drives internal facet
                     // normals only, never the measured silhouette.
                     float profileSlope=0.f;
@@ -606,6 +614,13 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         // No changes to other optical combinations or FFT.
                         if(phantomXray){
                             const auto p=scalpel::psionic::render(u,depth,level);
+                            pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
+                            continue;
+                        }
+                        // ICE PSI R05: single shaded body, exact approved
+                        // facet palette and clipped reference-space frost.
+                        if(glacierXray){
+                            const auto p=frostColumn.apply(scalpel::icepsi::body(u,depth,level),v);
                             pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
                             continue;
                         }
@@ -693,7 +708,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 freqToX(f1),project(surgery::displayDb(displayBands[(size_t)i],f1,slope,rangeDb)),1.25f);
         }
     }else{
-        g.setColour(juce::Colour(0xffbfc3c6));
+        g.setColour(juce::Colour(glacierXray?0xff96b8cb:0xffbfc3c6));
         g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     }
     g.setColour(juce::Colour(0xffd0d7e0).withAlpha(.24f));
