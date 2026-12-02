@@ -1,5 +1,6 @@
 #include "../Source/RootsAudioEngine.h"
 #include <cassert>
+#include <iomanip>
 #include <cmath>
 #include <iostream>
 #include <numbers>
@@ -237,7 +238,53 @@ double halfReleaseMs(prism::bands::v2::Compressor profile,int burstMs,double& fi
     return 0.0;
 }
 
+
+// PGA-P01: isolated full-engine lifecycle verification, no production changes.
+namespace pga_p01 {
+using namespace prism::bands::v2;
+constexpr std::array<int,4> rates{44100,48000,96000,192000};
+constexpr std::array<double,8> edges{20,60,120,250,500,2000,6000,20000};
+void configure(Engine& e,int b,double lo,double hi,Domain d,bool mono,bool mute){
+ for(int i=0;i<2;++i){auto c=e.get(b*2+i);c.hz=i?hi:lo;c.domain=d;c.muted=mute;c.comp=Compressor::off;c.phase=false;c.limit=0.;e.config(b*2+i,c);}
+ e.setBandTerritoryMono(b,mono);
+}
+struct Render{std::vector<float> l,r;};
+Render render(Engine& e,int sr,double lo,double hi,int n,bool pureSide){
+ Render z{std::vector<float>(n),std::vector<float>(n)};
+ for(int i=0;i<n;++i){const auto t=double(i)/sr;const float s=.15f*std::sin(2*std::numbers::pi*std::sqrt(lo*hi)*t),m=pureSide?0.f:.03f*std::cos(2*std::numbers::pi*lo*t);z.l[i]=m+s;z.r[i]=m-s;}
+ e.process(z.l.data(),z.r.data(),z.l.size());return z;
+}
+double diff(const Render& a,const Render& b){double x=0;for(size_t i=0;i<a.l.size();++i){if(!std::isfinite(a.l[i])||!std::isfinite(a.r[i])||!std::isfinite(b.l[i])||!std::isfinite(b.r[i]))return 1e99;x=std::max({x,std::abs(double(a.l[i])-b.l[i]),std::abs(double(a.r[i])-b.r[i])});}return x;}
+int run(){int failed=0;std::cout<<std::setprecision(17)<<"test,old_rate,new_rate,band,mode,error,pass\n";
+ for(int old:rates)for(int sr:rates)for(int b=0;b<7;++b)for(int mode=0;mode<5;++mode){
+  const double lo=edges[b],hi=edges[b+1],w=hi-lo;bool mono=mode<2,mute=!mono;
+  Domain d=mode==1||mode==4?Domain::side:mode==3?Domain::mid:Domain::stereo;
+  Engine reused(old),fresh(sr);
+  configure(reused,b,lo+.10*w,hi-.10*w,d,mono,mute);reused.prepare(old);render(reused,old,lo,hi,old/30,false);
+  configure(reused,b,lo,hi,d,mono,mute);reused.prepare(sr);
+  configure(fresh,b,lo,hi,d,mono,mute);fresh.prepare(sr);
+  double e=diff(render(reused,sr,lo,hi,4096,false),render(fresh,sr,lo,hi,4096,false));bool pass=e==0.;failed+=!pass;
+  std::cout<<"reprepare,"<<old<<','<<sr<<','<<b+1<<','<<mode<<','<<e<<','<<pass<<'\n';
+ }
+ for(int sr:rates)for(int b=0;b<7;++b)for(int mode=0;mode<2;++mode){
+  const double lo=edges[b],hi=edges[b+1],w=hi-lo,L=lo+.08*w,H=hi-.08*w;bool mono=mode==0,mute=!mono;
+  Engine moved(sr),ref(sr);
+  configure(moved,b,lo,hi,Domain::stereo,mono,mute);moved.prepare(sr);
+  configure(ref,b,L,H,Domain::stereo,mono,mute);ref.prepare(sr);
+  render(moved,sr,lo,hi,sr/30,true);render(ref,sr,lo,hi,sr/30,true);
+  configure(moved,b,L,H,Domain::mid,mono,mute);configure(ref,b,L,H,Domain::mid,mono,mute);
+  render(moved,sr,lo,hi,1,true);render(ref,sr,lo,hi,1,true);
+  configure(moved,b,L,H,Domain::stereo,mono,mute);configure(ref,b,L,H,Domain::stereo,mono,mute);
+  double e=diff(render(moved,sr,lo,hi,4096,true),render(ref,sr,lo,hi,4096,true));bool pass=e==0.;failed+=!pass;
+  std::cout<<"live_reset,"<<sr<<','<<sr<<','<<b+1<<','<<mode<<','<<e<<','<<pass<<'\n';
+ }
+ std::cout<<"PGA-P01 full-engine lifecycle: "<<616-failed<<"/616 PASS\n";
+ return failed?1:0;
+}
+}
+
 int main(){
+    if(pga_p01::run()!=0)return 91;
     using prism::bands::v2::Compressor;
     using prism::bands::v2::Domain;
     using prism::bands::v2::Engine;
