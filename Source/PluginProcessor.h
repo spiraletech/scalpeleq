@@ -252,17 +252,14 @@ private:
         PRISMVSTAudioProcessor& owner;
     };
 
-    juce::AbstractFifo analyzerFifo { analyzerQueueSize };
-    std::array<float, analyzerQueueSize> analyzerQueue {}, analyzerRightQueue {};
-    std::array<std::uint64_t, analyzerQueueSize> analyzerPositions_{};
-    std::array<scalpel::analysis::RoutingContext, analyzerQueueSize> analyzerRouting_{};
+    static constexpr int analyzerDescriptorCount=8192;
+    using AnalyzerTransport=scalpel::analysis::CompactAnalyzerTransport<analyzerQueueSize,analyzerDescriptorCount>;
+    static_assert(AnalyzerTransport::payloadBytes==768u*1024u);
+    AnalyzerTransport analyzerTransport_;
     std::uint64_t analyzerLayoutRevision_=1; // producer only
     bool analyzerChunkSoloMixed_=false; // producer only
     scalpel::analysis::RoutingWindow<fftSize> analyzerRoutingWindow_; // worker only
     scalpel::analysis::AnalyzerFrameContext publishedAnalyzerContext_{}; // publication mutex
-    std::uint64_t analyzerNextPosition_=0; // single audio producer
-    std::atomic<std::uint64_t> analyzerLossEnd_{0};
-    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
     scalpel::analysis::AnalyzerContinuity<fftSize,fftHopSize> analyzerContinuity_; // worker only
     juce::WaitableEvent analyzerEvent;
     AnalyzerWorker analyzerWorker { *this };

@@ -1,6 +1,8 @@
 #include "../Source/ScalpelAnalyzerHealth.h"
 #include <cassert>
 #include <iostream>
+#include <deque>
+#include <thread>
 
 int main() {
     scalpel::analysis::AnalyzerHealth stats;
@@ -76,5 +78,78 @@ int main() {
         ++routingCases;
     }
     std::cout<<"PGA-P02C routing "<<routingCases<<"/144 PASS\n";
+    using Queue=scalpel::analysis::CompactAnalyzerTransport<64,8>;
+    static_assert(Queue::payloadBytes==768);
+    Queue queue;
+    struct Expected{std::uint64_t first,token;int count;};
+    int compactCases=0;
+    for(int seed=0;seed<64;++seed){
+        queue.reset();
+        std::deque<Expected> expected;
+        std::uint64_t position=0,loss=0;
+        unsigned rng=static_cast<unsigned>(seed+1);
+        int used=0;
+        bool valid=true;
+        auto drain=[&](){
+            int n=0;
+            Expected e{};
+            if(!expected.empty())e=expected.front();
+            const bool did=queue.consume([&](float l,float r,std::uint64_t p,RoutingContext c){
+                if(expected.empty()||p!=e.first+static_cast<unsigned>(n)||c.token!=e.token||
+                   l!=static_cast<float>(p)||r!=-l)valid=false;
+                ++n;
+            });
+            if(did!=!expected.empty())valid=false;
+            if(did&&!expected.empty()){
+                if(n!=e.count)valid=false;
+                used-=e.count;expected.pop_front();
+            }
+        };
+        for(int step=0;step<1024;++step){
+            rng=rng*1664525u+1013904223u;
+            if((rng>>24)%5<2){drain();continue;}
+            const int n=1+static_cast<int>((rng>>16)%80);
+            std::array<float,80> l{},r{};
+            for(int i=0;i<n;++i){l[i]=static_cast<float>(position+i);r[i]=-l[i];}
+            const auto c=RoutingContext::make(step%3,0,step%128,true,false,step+1);
+            const int want=expected.size()<8?std::min(n,64-used):0;
+            const int got=queue.push(l.data(),r.data(),n,c);
+            if(got!=want)return 22;
+            if(got){expected.push_back({position,c.token,got});used+=got;}
+            position+=n;if(got<n)loss=position;
+            if(queue.lossEnd()!=loss||!valid)return 23;
+        }
+        while(!expected.empty())drain();
+        drain();if(!valid||used!=0||queue.lossEnd()!=loss)return 24;
+        ++compactCases;
+    }
+    // Force descriptor exhaustion independently of sample capacity.
+    queue.reset();
+    float one=1.f;
+    for(int i=0;i<8;++i)if(queue.push(&one,&one,1,{})!=1)return 25;
+    if(queue.push(&one,&one,1,{})!=0||queue.lossEnd()!=9)return 26;
+    queue.reset();
+    if(queue.lossEnd()!=0||queue.consume([](float,float,std::uint64_t,RoutingContext){}))return 27;
+    // Concurrent producer/consumer, verify payload identity and total accepted
+    // samples. Dropped positions remain observable and never renumbered.
+    std::atomic<bool> done{false};
+    std::uint64_t accepted=0,received=0,previous=0;
+    bool valid=true,seen=false;
+    std::thread producer([&]{
+        for(std::uint64_t i=0;i<100000;++i){
+            const float value=static_cast<float>(i);
+            accepted+=queue.push(&value,&value,1,RoutingContext{i});
+        }
+        done.store(true,std::memory_order_release);
+    });
+    auto read=[&](){return queue.consume([&](float l,float r,std::uint64_t p,RoutingContext c){
+        if((seen&&p<=previous)||l!=static_cast<float>(p)||r!=l||c.token!=p)valid=false;
+        previous=p;seen=true;++received;
+    });};
+    while(!done.load(std::memory_order_acquire)){if(!read())std::this_thread::yield();}
+    while(read()){}
+    producer.join();
+    if(!valid||received!=accepted||received==0)return 28;
+    std::cout<<"PGA-P02D compact "<<compactCases<<"/64 PASS; descriptor exhaustion and concurrency PASS\n";
     std::cout << "Scalpel analyzer transport counters PASS\n";
 }

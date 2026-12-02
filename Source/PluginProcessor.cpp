@@ -959,12 +959,9 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
         loudShelf[(size_t)c].prepare(monoSpec);
     }
 
-    analyzerFifo.reset();
+    analyzerTransport_.reset();
     analyzerHealth_.reset();
-    analyzerQueue.fill(0.0f);analyzerRightQueue.fill(0.0f);
     fftWritePos = 0;
-    analyzerNextPosition_=0;
-    analyzerLossEnd_.store(0,std::memory_order_relaxed);
     analyzerContinuity_.reset();
     analyzerRoutingWindow_.reset();
     analyzerLayoutRevision_=1;
@@ -1147,34 +1144,7 @@ void PRISMVSTAudioProcessor::pushAnalyzerSamples(const juce::AudioBuffer<float>&
 {
     const int requested = buffer.getNumSamples();
     if(requested<=0)return;
-    const auto first=analyzerNextPosition_;
-    analyzerNextPosition_+=static_cast<std::uint64_t>(requested);
-    const float* left = buffer.getReadPointer(0);
-    const float* right = buffer.getReadPointer(1);
-
-    int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
-    analyzerFifo.prepareToWrite(requested, start1, size1, start2, size2);
-
-    for (int i = 0; i < size1; ++i){
-        analyzerQueue[(size_t)(start1 + i)] = left[i];
-        analyzerRightQueue[(size_t)(start1 + i)] = right[i];
-        analyzerPositions_[(size_t)(start1+i)]=first+static_cast<std::uint64_t>(i);
-        analyzerRouting_[(size_t)(start1+i)]=context;
-    }
-
-    for (int i = 0; i < size2; ++i)
-    {
-        const int source = size1 + i;
-        analyzerQueue[(size_t)(start2 + i)] = left[source];
-        analyzerRightQueue[(size_t)(start2 + i)] = right[source];
-        analyzerPositions_[(size_t)(start2+i)]=first+static_cast<std::uint64_t>(source);
-        analyzerRouting_[(size_t)(start2+i)]=context;
-    }
-
-    const int written = size1 + size2;
-    // Publish the terminal loss watermark even if no samples were accepted.
-    if(written<requested)analyzerLossEnd_.store(analyzerNextPosition_,std::memory_order_release);
-    analyzerFifo.finishedWrite(written);
+    const int written=analyzerTransport_.push(buffer.getReadPointer(0),buffer.getReadPointer(1),requested,context);
     analyzerHealth_.recordAudioBlock(requested, written);
     if (written > 0)
         analyzerEvent.signal();
@@ -1189,20 +1159,9 @@ void PRISMVSTAudioProcessor::runAnalyzerThread()
             break;
         for (;;)
         {
-            const int ready = analyzerFifo.getNumReady();
-            if (ready <= 0)
-                break;
-
-            const int amount = juce::jmin(ready, 4096);
-            int start1 = 0, size1 = 0, start2 = 0, size2 = 0;
-            analyzerFifo.prepareToRead(amount, start1, size1, start2, size2);
-
-            for (int i = 0; i < size1; ++i)
-                consumeAnalyzerSample(analyzerQueue[(size_t)(start1 + i)],analyzerRightQueue[(size_t)(start1 + i)],analyzerPositions_[(size_t)(start1+i)],analyzerRouting_[(size_t)(start1+i)]);
-            for (int i = 0; i < size2; ++i)
-                consumeAnalyzerSample(analyzerQueue[(size_t)(start2 + i)],analyzerRightQueue[(size_t)(start2 + i)],analyzerPositions_[(size_t)(start2+i)],analyzerRouting_[(size_t)(start2+i)]);
-
-            analyzerFifo.finishedRead(size1 + size2);
+            if(!analyzerTransport_.consume([this](float left,float right,std::uint64_t position,scalpel::analysis::RoutingContext context){
+                consumeAnalyzerSample(left,right,position,context);
+            }))break;
             if (analyzerWorker.threadShouldExit())
                 break;
         }
@@ -1221,7 +1180,7 @@ void PRISMVSTAudioProcessor::consumeAnalyzerSample(float left, float right, std:
     fftFifo[(size_t)fftWritePos] = left;
     fftRightFifo[(size_t)fftWritePos] = right;
     fftWritePos = (fftWritePos + 1) % fftSize;
-    if(event.ready && analyzerContinuity_.current(analyzerLossEnd_.load(std::memory_order_acquire)))
+    if(event.ready && analyzerContinuity_.current(analyzerTransport_.lossEnd()))
         renderSpectrumFrame();
 }
 
@@ -1297,7 +1256,7 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
         const std::lock_guard<std::mutex> lock(analyzerPublicationMutex_);
         // Loss may have occurred during FFT work. Never publish a window
         // already known to precede the newest discontinuity.
-        if(!analyzerContinuity_.current(analyzerLossEnd_.load(std::memory_order_acquire)))return;
+        if(!analyzerContinuity_.current(analyzerTransport_.lossEnd()))return;
         publishedAnalyzerFirst_=analyzerContinuity_.first();
         publishedAnalyzerValid_=true;
         publishedAnalyzerContext_={publishedAnalyzerFirst_,routing,analyzerRoutingWindow_.validity(),true};
@@ -1318,7 +1277,7 @@ bool PRISMVSTAudioProcessor::isAnalyzerFrameCurrent() const noexcept
 {
     const std::lock_guard<std::mutex> lock(analyzerPublicationMutex_);
     return publishedAnalyzerValid_ &&
-        publishedAnalyzerFirst_>=analyzerLossEnd_.load(std::memory_order_acquire);
+        publishedAnalyzerFirst_>=analyzerTransport_.lossEnd();
 }
 
 void PRISMVSTAudioProcessor::copySpectrum(std::array<float, spectrumBins>& destination) const noexcept
@@ -1345,7 +1304,7 @@ void PRISMVSTAudioProcessor::copyPrismLabBars(
     measuredDomain=measuredAnalyzerDomain_.load();
     if(context){
         *context=publishedAnalyzerContext_;
-        context->current=publishedAnalyzerValid_ && publishedAnalyzerFirst_>=analyzerLossEnd_.load(std::memory_order_acquire);
+        context->current=publishedAnalyzerValid_ && publishedAnalyzerFirst_>=analyzerTransport_.lossEnd();
     }
     for (int i = 0; i < labBars; ++i)
     {

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <atomic>
+#include <array>
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 namespace scalpel::analysis {
@@ -80,6 +83,73 @@ struct AnalyzerFrameContext {
     RoutingContext routing{};
     RoutingValidity validity=RoutingValidity::unknown;
     bool current=false;
+};
+
+// Fixed-memory SPSC transport. Descriptor release publishes both audio and
+// metadata; consumer release returns storage only after reading the payload.
+// reset() is legal only when producer and consumer are quiescent.
+template<std::size_t Samples,std::size_t Descriptors>
+class CompactAnalyzerTransport {
+    static_assert(Samples>0 && (Samples&(Samples-1))==0);
+    static_assert(Descriptors>0 && (Descriptors&(Descriptors-1))==0);
+    static_assert(Samples<=0x7fffffff);
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+    struct Span {
+        std::uint64_t first=0, sampleStart=0;
+        RoutingContext routing{};
+        std::uint32_t count=0;
+    };
+    static_assert(sizeof(Span)==32);
+public:
+    static constexpr std::size_t payloadBytes=2*Samples*sizeof(float)+Descriptors*sizeof(Span);
+    void reset() noexcept {
+        position_=sampleWrite_=descriptorWrite_=descriptorRead_=0;
+        sampleRead_.store(0,std::memory_order_relaxed);
+        descriptorReleased_.store(0,std::memory_order_relaxed);
+        descriptorPublished_.store(0,std::memory_order_relaxed);
+        lossEnd_.store(0,std::memory_order_relaxed);
+    }
+    int push(const float* left,const float* right,int requested,RoutingContext routing) noexcept {
+        if(requested<=0)return 0;
+        const auto first=position_;
+        position_+=static_cast<std::uint64_t>(requested);
+        const auto released=descriptorReleased_.load(std::memory_order_acquire);
+        const auto read=sampleRead_.load(std::memory_order_acquire);
+        const auto space=Samples-(sampleWrite_-read);
+        const auto accepted=descriptorWrite_-released<Descriptors?
+            std::min<std::uint64_t>(static_cast<std::uint64_t>(requested),space):0;
+        // Loss is visible even if no new descriptor can be committed.
+        if(accepted<static_cast<std::uint64_t>(requested))
+            lossEnd_.store(position_,std::memory_order_release);
+        if(accepted==0)return 0;
+        for(std::uint64_t i=0;i<accepted;++i){
+            const auto j=static_cast<std::size_t>((sampleWrite_+i)&(Samples-1));
+            left_[j]=left[i];right_[j]=right[i];
+        }
+        spans_[static_cast<std::size_t>(descriptorWrite_&(Descriptors-1))]=
+            {first,sampleWrite_,routing,static_cast<std::uint32_t>(accepted)};
+        sampleWrite_+=accepted;
+        descriptorPublished_.store(++descriptorWrite_,std::memory_order_release);
+        return static_cast<int>(accepted);
+    }
+    template<class Consumer> bool consume(Consumer&& consumer) noexcept {
+        if(descriptorRead_==descriptorPublished_.load(std::memory_order_acquire))return false;
+        const auto span=spans_[static_cast<std::size_t>(descriptorRead_&(Descriptors-1))];
+        for(std::uint32_t i=0;i<span.count;++i){
+            const auto j=static_cast<std::size_t>((span.sampleStart+i)&(Samples-1));
+            consumer(left_[j],right_[j],span.first+i,span.routing);
+        }
+        sampleRead_.store(span.sampleStart+span.count,std::memory_order_release);
+        descriptorReleased_.store(++descriptorRead_,std::memory_order_release);
+        return true;
+    }
+    std::uint64_t lossEnd() const noexcept {return lossEnd_.load(std::memory_order_acquire);}
+private:
+    std::array<float,Samples> left_{},right_{};
+    std::array<Span,Descriptors> spans_{};
+    std::uint64_t position_=0,sampleWrite_=0,descriptorWrite_=0; // producer
+    std::uint64_t descriptorRead_=0; // consumer
+    std::atomic<std::uint64_t> sampleRead_{0},descriptorReleased_{0},descriptorPublished_{0},lossEnd_{0};
 };
 
 // Diagnostics only. All updates are bounded, lock-free atomic operations;
