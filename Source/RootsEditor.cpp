@@ -234,11 +234,14 @@ juce::Colour BandsGraph::colour(int bandOrdinal) const {
 }
 void BandsGraph::updateAnalyzer(
     const std::array<float,PRISMVSTAudioProcessor::labBars>& values,
-    const std::array<float,PRISMVSTAudioProcessor::labBars>& pk){
+    const std::array<float,PRISMVSTAudioProcessor::labBars>& pk,int measuredDomain){
+    // The production timer supplies the domain paired with these bars.
+    // Legacy standalone graph fixtures may omit it.
+    if(measuredDomain<0)measuredDomain=processor_.getAnalyzerDomain();
     const std::array<float,5> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range")};
     if(options!=paintOptions_){paintOptions_=options;mercuryPaintCount_=0;repaint();}
-    if(!frozen_&&displayDomain_!=processor_.getAnalyzerDomain()){
-        displayDomain_=processor_.getAnalyzerDomain();
+    if(!frozen_&&displayDomain_!=measuredDomain){
+        displayDomain_=measuredDomain;
         spectrumEnvelope_.reset();
         temporalAnatomy_.clear();
         repaint();
@@ -1912,8 +1915,9 @@ thresholdLabel_.setText("COMP THRESHOLD",
     // Follow the validated routing snapshot; rejected automation must not
     // project a different analyzer domain than the accepted band layout.
     processor_.setAnalyzerDomain(static_cast<int>(phaseBand.domain));
-    processor_.copyPrismLabBars(bars,peaks);
-    graph_.updateAnalyzer(bars,peaks);
+    int measuredDomain=0;
+    processor_.copyPrismLabBars(bars,peaks,measuredDomain);
+    graph_.updateAnalyzer(bars,peaks,measuredDomain);
     const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
     graph_.setXray(xray);
     const bool blood=pval(processor_.apvts,"black_blood_enabled")>=.5f;

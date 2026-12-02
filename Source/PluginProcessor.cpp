@@ -966,14 +966,16 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     fftHopCounter = 0;
     fftFifo.fill(0.0f);fftRightFifo.fill(0.0f);leftSpectralPower.fill(0.0f);
     fftData.fill(0.0f);
-    for (auto& v : spectrum)
-        v.store(kFloorDb);
     labAnalyzer.reset();
     lastAnalyzerDomain_=analyzerDomain_.load();
-    measuredAnalyzerDomain_.store(lastAnalyzerDomain_);
+    {
+        const std::lock_guard<std::mutex> lock(analyzerPublicationMutex_);
+        for (auto& v : spectrum) v.store(kFloorDb);
+        for (auto& v : labDb) v.store(prism::analysis::LabBands::floorDb);
+        for (auto& v : labPeakDb) v.store(prism::analysis::LabBands::floorDb);
+        measuredAnalyzerDomain_.store(lastAnalyzerDomain_);
+    }
     prepareWeatherAnalysis();
-    for (auto& v : labDb) v.store(prism::analysis::LabBands::floorDb);
-    for (auto& v : labPeakDb) v.store(prism::analysis::LabBands::floorDb);
 
     integratedEnergy = 0.0;
     integratedSamples = 0;
@@ -1241,13 +1243,7 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
     labAnalyzer.processMagnitudes(fftData.data(), fftSize / 2 + 1,
                                   fftSize, currentSampleRate, (double)fftSize);
     const auto& labFrame = labAnalyzer.frame();
-    for (int i = 0; i < labBars; ++i)
-    {
-        labDb[(size_t)i].store(labFrame[(size_t)i].db);
-        labPeakDb[(size_t)i].store(labFrame[(size_t)i].peakDb);
-    }
-
-    measuredAnalyzerDomain_.store(domain);
+    std::array<float, spectrumBins> nextSpectrum{};
     const int maxBin = fftSize / 2;
     const double sr = juce::jmax(1.0, currentSampleRate);
 
@@ -1275,7 +1271,19 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
             peakMagnitude = (2.0f * fftData[(size_t)nearest]) / (float)fftSize;
         }
 
-        spectrum[(size_t)i].store(toDb(peakMagnitude + 1.0e-12f));
+        nextSpectrum[(size_t)i]=toDb(peakMagnitude + 1.0e-12f);
+    }
+    // Only the short publication copy is serialized, not FFT or analysis work.
+    {
+        const std::lock_guard<std::mutex> lock(analyzerPublicationMutex_);
+        for (int i = 0; i < labBars; ++i)
+        {
+            labDb[(size_t)i].store(labFrame[(size_t)i].db);
+            labPeakDb[(size_t)i].store(labFrame[(size_t)i].peakDb);
+        }
+        for (int i = 0; i < spectrumBins; ++i)
+            spectrum[(size_t)i].store(nextSpectrum[(size_t)i]);
+        measuredAnalyzerDomain_.store(domain);
     }
     publishWeatherAnalysis();
     analyzerHealth_.recordFftFrame();
@@ -1283,6 +1291,7 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
 
 void PRISMVSTAudioProcessor::copySpectrum(std::array<float, spectrumBins>& destination) const noexcept
 {
+    const std::lock_guard<std::mutex> lock(analyzerPublicationMutex_);
     for (int i = 0; i < spectrumBins; ++i)
         destination[(size_t)i] = spectrum[(size_t)i].load();
 }
@@ -1291,6 +1300,16 @@ void PRISMVSTAudioProcessor::copyPrismLabBars(
     std::array<float, labBars>& db,
     std::array<float, labBars>& peakValues) const noexcept
 {
+    int ignoredDomain=0;
+    copyPrismLabBars(db,peakValues,ignoredDomain);
+}
+
+void PRISMVSTAudioProcessor::copyPrismLabBars(
+    std::array<float, labBars>& db,
+    std::array<float, labBars>& peakValues, int& measuredDomain) const noexcept
+{
+    const std::lock_guard<std::mutex> lock(analyzerPublicationMutex_);
+    measuredDomain=measuredAnalyzerDomain_.load();
     for (int i = 0; i < labBars; ++i)
     {
         db[(size_t)i] = labDb[(size_t)i].load();

@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include "PrismLabAnalyzer.h"
 #include "ScalpelAnalyzerHealth.h"
 #include "RootsAudioEngine.h"
@@ -71,6 +72,9 @@ public:
     void copySpectrum(std::array<float, spectrumBins>& destination) const noexcept;
     void copyPrismLabBars(std::array<float, labBars>& db,
                           std::array<float, labBars>& peakDb) const noexcept;
+    // Worker/message-thread snapshot: values and measured projection are paired.
+    void copyPrismLabBars(std::array<float, labBars>& db,
+                          std::array<float, labBars>& peakDb, int& measuredDomain) const noexcept;
     // Read-only diagnostics for a Windows baseline harness; never used for DSP.
     scalpel::analysis::AnalyzerHealthSnapshot getAnalyzerHealth() const noexcept {
         return analyzerHealth_.snapshot();
@@ -257,7 +261,10 @@ private:
     int fftWritePos = 0;
     int fftHopCounter = 0;
     std::array<std::atomic<float>, spectrumBins> spectrum {};
-    // Written only by the existing analyzer worker; read by GUI via atomics.
+    // Publication mutex is used only by analyzer worker, non-realtime lifecycle
+    // and display readers. Never acquire it in processBlock or enqueue.
+    mutable std::mutex analyzerPublicationMutex_;
+    // Retain legacy accessors; complete frames are published under the mutex.
     prism::analysis::LabBands labAnalyzer;
     std::atomic<int> analyzerDomain_ { 0 }, measuredAnalyzerDomain_ { 0 };
     int lastAnalyzerDomain_ = 0; // worker only once prepared

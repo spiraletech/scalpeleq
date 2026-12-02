@@ -216,7 +216,8 @@ public:
     void mouseDoubleClick(const juce::MouseEvent&) override;
     void mouseWheelMove(const juce::MouseEvent&,const juce::MouseWheelDetails&) override;
     void updateAnalyzer(const std::array<float,PRISMVSTAudioProcessor::labBars>&,
-                        const std::array<float,PRISMVSTAudioProcessor::labBars>&);
+                        const std::array<float,PRISMVSTAudioProcessor::labBars>&,
+                        int measuredDomain=-1);
     void updateWeather(const surgery::weather::Snapshot*,double elapsed,bool active,bool reduced,double memory,int style=1);
     const surgery::weather::Meaning& weatherMeaning() const noexcept {return weatherInterpretation_.state();}
     const surgery::weather::Snapshot& weatherMeasured() const noexcept {return weatherInterpretation_.measured();}
