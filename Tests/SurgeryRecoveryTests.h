@@ -45,6 +45,31 @@ inline bool verifySonarRecovery(){
     // mouse selection through ANALYZE. No new public test-only graph API.
     {
         const auto model=processor->magneticBandModel();
+        // Native model + rendered hit target: all six seams stay fused after
+        // lifecycle edits, and either logical end can drag the shared seam.
+        {
+            using namespace scalpel::bands;
+            auto recovered=model;
+            recovered.remove(2);
+            if(!recovered.restore(2)||!recovered.setDomain(2,Domain::mid)
+               ||!recovered.setDomain(2,Domain::stereo))return false;
+            processor->setMagneticBandModel(recovered);pump(60);
+            auto live=processor->magneticBandModel();
+            for(int i=0;i<count-1;++i)
+                if(live.link(i,Anchor::right).band!=i+1
+                   ||live.link(i+1,Anchor::left).band!=i
+                   ||graph->magnetDisplayPoint(2*i+1)!=graph->magnetDisplayPoint(2*i+2))return false;
+            if(!live.moveMagnet(1,Anchor::right,132.))return false;
+            processor->setMagneticBandModel(live);pump(60);
+            live=processor->magneticBandModel();
+            if(live.bands[1].right!=live.bands[2].left||std::abs(live.bands[2].left-132.)>.02
+               ||!live.moveMagnet(2,Anchor::left,108.))return false;
+            processor->setMagneticBandModel(live);pump(60);
+            live=processor->magneticBandModel();
+            if(live.bands[1].right!=live.bands[2].left||std::abs(live.bands[1].right-108.)>.02)return false;
+            processor->setMagneticBandModel(model);pump(60);
+            std::cout<<"MAGNET SEAM RECOVERY: all six native hit targets, BAND 2/3 bidirectional drag PASS\\n";
+        }
         const auto plot=scalpel::reference::plotLocal();
         const int bandOrdinal=2;
         if(!model.bands[(size_t)bandOrdinal].present)return false;

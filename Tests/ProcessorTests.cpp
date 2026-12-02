@@ -577,6 +577,18 @@ int main(int argc,char** argv)
         for(int i=0;i<count-1;++i)if(factory.link(i,Anchor::right).band!=i+1)return 71;
         const auto intentional=recall(Model{},false);
         if(intentional.link(0,Anchor::right).band!=-1)return 71;
+        auto orphan=Model::linkedFactory();orphan.unlink(1,Anchor::right);
+        source->setMagneticBandModel(orphan);
+        juce::MemoryBlock partial;source->getStateInformation(partial);
+        auto partialXml=juce::AudioProcessor::getXmlFromBinary(partial.getData(),(int)partial.getSize());
+        partialXml->setAttribute("magneticFactoryLinks",1);
+        juce::AudioProcessor::copyXmlToBinary(*partialXml,partial);
+        target->setStateInformation(partial.getData(),(int)partial.getSize());
+        const auto fixed=target->magneticBandModel();
+        if(fixed.link(1,Anchor::right).band!=2||fixed.link(2,Anchor::left).band!=1
+           ||fixed.bands[1].right!=120.||fixed.bands[2].left!=120.)return 73;
+        // A schema-2 explicitly unlinked saved layout is not overwritten.
+        if(recall(orphan,false).link(1,Anchor::right).band!=-1)return 74;
         old.bands[0].right=52.0;
         old.remove(2);
         const auto edited=recall(old);

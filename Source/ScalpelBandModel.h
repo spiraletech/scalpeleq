@@ -140,6 +140,23 @@ struct Model {
         return true;
     }
 
+    // Recover only coincident, unclaimed, opposite same-domain anchors.
+    // No snapping distance, no frequency movement, no cross-domain links.
+    bool relinkTouching(int slot=-1) noexcept {
+        if(!valid())return false;
+        bool changed=false;
+        for(int i=0;i<count;++i){
+            if(!bands[(size_t)i].present||(slot>=0&&i!=slot))continue;
+            for(auto anchor:{Anchor::left,Anchor::right}){
+                if(link(i,anchor).band>=0)continue;
+                const auto peer=touchingNeighbor(i,anchor);
+                if(peer.band<0||link(peer.band,peer.anchor).band>=0)continue;
+                if(connect(i,anchor,peer.band,peer.anchor))changed=true;
+            }
+        }
+        return changed;
+    }
+
     // Domain selection is a transactional EQ routing edit, never a
     // geometry edit. Retain existing same-domain overlap constraints.
     // A cross-domain link cannot persist, but coordinates never move.
@@ -152,6 +169,7 @@ struct Model {
         candidate.unlink(band,Anchor::right);
         candidate.bands[(size_t)band].domain=target;
         if(!candidate.valid())return false;
+        candidate.relinkTouching(band);
         *this=candidate;
         return true;
     }
@@ -176,6 +194,7 @@ struct Model {
         }
         if (high < low * minimumRatio) return -1;
         bands[(size_t)slot] = { true, low, high, domain, {} };
+        relinkTouching(slot);
         return slot;
     }
 
@@ -243,6 +262,7 @@ struct Model {
             }
             if (restored<0 || !candidate.valid()) return false;
         }
+        candidate.relinkTouching(slot);
         *this=candidate;
         return true;
     }

@@ -330,7 +330,7 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
     }
     if(const auto initial=readMagneticBandModel();initial.valid())
         lastValidBandModel_=initial;
-    apvts.state.setProperty("magneticFactoryLinks",1,nullptr);
+    apvts.state.setProperty("magneticFactoryLinks",2,nullptr);
 }
 
 PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
@@ -492,9 +492,20 @@ void PRISMVSTAudioProcessor::sanitizeMagneticBandState()
             else if(b==oldB)b=a;
         }
     }
-    if(candidate.valid()&&!readMagneticBandModel().valid()){
-        setMagneticBandModel(candidate);
-        return;
+    // Host routing/presence edits need the same recovery as the UI.
+    // Explicit link-only automation is not relinked here.
+    if(candidate.valid()){
+        bool recovered=false;
+        for(int i=0;i<count;++i){
+            const auto& now=candidate.bands[(size_t)i];
+            const auto& before=lastValidBandModel_.bands[(size_t)i];
+            if(now.present&&(!before.present||now.domain!=before.domain))
+                recovered=candidate.relinkTouching(i)||recovered;
+        }
+        if(recovered||!readMagneticBandModel().valid()){
+            setMagneticBandModel(candidate);
+            return;
+        }
     }
     if(candidate.valid()) {
         lastValidBandModel_=candidate;
@@ -1628,7 +1639,36 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
                         p->setAttribute("value",scalpel::bands::Model::factoryLinkCode(band,anchor));
                     }
             }
-            xml->setAttribute("magneticFactoryLinks",1);
+            // Repair orphaned exact seams in pre-recovery partially linked
+            // saves. Completely unlinked layouts remain explicitly free.
+            // New saves use schema 2, so intentional future link edits survive.
+            if(xml->getIntAttribute("magneticFactoryLinks",0)<2){
+                using namespace scalpel::bands;
+                Model restored;
+                bool anyLink=false;
+                for(int i=0;i<count;++i){
+                    const auto value=[&](const juce::String& id,double fallback){
+                        const auto* p=xml->getChildByAttribute("id",id);
+                        return p?p->getDoubleAttribute("value"):fallback;
+                    };
+                    auto& band=restored.bands[(size_t)i];
+                    band.present=value(bandTerritoryControlId(i,"present"),1.)>=.5;
+                    band.domain=(Domain)juce::jlimit(0,2,(int)value(bandTerritoryControlId(i,"domain"),0.));
+                    band.left=value(bandNodeId(i*2,"hz"),20.);
+                    band.right=value(bandNodeId(i*2+1,"hz"),20000.);
+                    for(auto anchor:{Anchor::left,Anchor::right}){
+                        const int code=(int)value(bandTerritoryControlId(i,anchor==Anchor::left?"left_link":"right_link"),-1.);
+                        if(code>=0&&code<14){restored.link(i,anchor)={code/2,code%2?Anchor::right:Anchor::left};anyLink=true;}
+                    }
+                }
+                if(anyLink&&restored.relinkTouching())
+                    for(int i=0;i<count;++i)for(auto anchor:{Anchor::left,Anchor::right}){
+                        const auto peer=restored.link(i,anchor);
+                        auto* p=xml->getChildByAttribute("id",bandTerritoryControlId(i,anchor==Anchor::left?"left_link":"right_link"));
+                        if(p)p->setAttribute("value",peer.band<0?-1:peer.band*2+(peer.anchor==Anchor::right));
+                    }
+            }
+            xml->setAttribute("magneticFactoryLinks",2);
             const auto addDefault=[&](const juce::String& id,double value=0.0){
                 if(xml->getChildByAttribute("id",id)!=nullptr)return;
                 auto* parameter=xml->createNewChildElement("PARAM");

@@ -166,6 +166,31 @@ int main(){
     if(!magnets.moveMagnet(0,Anchor::right,220)||magnets.bands[1].left!=220)return 32;
     if(!magnets.moveMagnet(2,Anchor::left,120)||!magnets.valid()
         ||magnets.bands[2].left!=400||magnets.link(2,Anchor::left).band!=1)return 33;
+    // Every factory seam survives delete/recreate and domain round trips.
+    const auto allSeams=[](const Model& m){
+        if(!m.valid())return false;
+        for(int i=0;i<count-1;++i)
+            if(m.link(i,Anchor::right).band!=i+1||m.link(i+1,Anchor::left).band!=i
+               ||m.bands[(size_t)i].right!=m.bands[(size_t)i+1].left)return false;
+        return true;
+    };
+    for(int i=0;i<count;++i){
+        auto recovered=Model::linkedFactory();
+        recovered.remove(i);
+        if(!recovered.restore(i)||!allSeams(recovered))return 38;
+        if(!recovered.setDomain(i,Domain::mid)||!recovered.valid()
+           ||recovered.link(i,Anchor::left).band>=0||recovered.link(i,Anchor::right).band>=0
+           ||!recovered.setDomain(i,Domain::stereo)||!allSeams(recovered))return 39;
+    }
+    auto orphan=Model::linkedFactory();
+    orphan.unlink(1,Anchor::right);
+    if(!orphan.relinkTouching()||!allSeams(orphan)
+       ||!orphan.moveMagnet(1,Anchor::right,132.)||orphan.bands[2].left!=132.
+       ||!orphan.moveMagnet(2,Anchor::left,108.)||orphan.bands[1].right!=108.)return 40;
+    auto separated=Model::linkedFactory();
+    separated.unlink(1,Anchor::right);
+    if(!separated.moveAnchor(1,Anchor::right,110.)||separated.relinkTouching()
+       ||separated.bands[1].right!=110.||separated.bands[2].left!=120.)return 41;
     std::cout<<"Scalpel magnetic model: seven-band factory, delete/recreate, "
                 "dual anchors, cross-domain overlap, shared resize, group move, "
                 "explicit unlink and deterministic restore PASS\n";
