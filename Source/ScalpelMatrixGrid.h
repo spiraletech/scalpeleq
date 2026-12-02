@@ -28,6 +28,21 @@ inline RGB matrixGridColour(RGB base,float grid,float energy,float illumination)
     const auto line=mix(rgb(0x397b57),rgb(0xb1f7ca),response);
     return mix(dark,scale(line,std::clamp(illumination,.82f,1.f)),unit(grid)*(.60f+.40f*response));
 }
+// GRID instrument study: major octave and 12 dB divisions, minor 6 dB
+// divisions. Fixed calibrated coordinates, not a stretched decorative mesh.
+// Preserve the established rectilinear lattice as a low-contrast substrate.
+inline RGB gridInstrumentColour(RGB base,float lattice,float u,float v,
+                               float range,int width,int height,float energy) noexcept {
+    const float octavePx=width*std::log(2.f)/std::log(1000.f);
+    const float dbPx=height*6.f/std::max(24.f,range);
+    const float major=std::max(matrixLine(u*width,octavePx,.48f),
+                               matrixLine(v*height,2.f*dbPx,.48f));
+    const float minor=matrixLine(v*height,dbPx,.30f);
+    const float response=.28f+.72f*smooth(unit(energy));
+    const auto body=scale(base,.55f);
+    const auto structure=mix(rgb(0x2f775b),rgb(0xa8e4c0),response);
+    return mix(body,structure,unit(.20f*lattice+.32f*minor+.55f*major));
+}
 class MatrixVolumeGrid final {
 public:
     MatrixVolumeGrid(int width,int height):width_(std::max(1,width)),height_(std::max(1,height)),lines_((size_t)width_*height_){}

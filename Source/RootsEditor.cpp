@@ -282,7 +282,7 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     // Retain local context even when the optical toggle is off; never advance on paint.
     if(temporalAnatomy_.advance(temporalInput_,elapsed,reduced)&&(xrayActive_||bloodActive_))repaint();
     const auto companion=scalpel::optics::resolveCompanion(xrayActive_,pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
-    if(companion.liquid){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
+    if(companion.liquid||companion.selected==1){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
         weatherInterpretation_.update(elapsed,memory,true);
@@ -503,6 +503,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const auto companion=scalpel::optics::resolveCompanion(xrayActive_,rawHeat,bloodActive_,opticalMode_);
     const bool heatOn=companion.heat,liquidOn=companion.liquid;
     const int material=companion.material;
+    const bool cloudFamily=liquidOn||material==1;
     scalpel::optics::MaterialContext materialContext;
     materialContext.prepare(companion.selected,weatherInterpretation_.state());
     juce::Path spectrumPath,filledPath,peakPath;
@@ -547,9 +548,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::readWrite);
             // CLOUD owns the LAB-109 dimensional material even when the
             // independent X-RAY inspection switch is OFF.
-            if(xrayActive_||liquidOn){
+            if(xrayActive_||cloudFamily){
                 scalpel::optics::WrappedAnatomy mesh;
-                mesh.build(displayBands,rangeDb,blood_,liquidOn,&temporalAnatomy_,r.getHeight(),r.getWidth());
+                mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
                 wrappedRaster_.render(mesh,displayBands,rangeDb,material,&temporalAnatomy_,&materialContext);
                 if(material==3)matrixGrid_.build(mesh,wrappedRaster_);
                 // The optical lattice is intentionally coarser than the FFT.
@@ -561,6 +562,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
                     if(level<=0.f)continue;
                     const float top=1.f-level;
+                    const float rawDb=sampleContour(temporalInput_,u);
                     const float strength=prism::bands::visual::heatmapStrength(sampleContour(bands_,u));
                     // Fill to the actual graph floor, not a coarse interpolated
                     // mesh boundary. Every active spectral column stays attached.
@@ -581,17 +583,21 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             ?std::max(0.f,depthPixel.front.z-depthPixel.rear.z)/std::max(1.f,r.getHeight())
                             :level*std::sqrt(std::max(0.f,1.f-std::pow(2.f*depth-1.f,2.f)));
                         cell=scalpel::optics::anchorFloor(cell,basePigment,depth,level);
-                        if(liquidOn)cell=scalpel::optics::cloudReferenceFinish(cell,basePigment,u,depth,level,span);
-                        if(xrayActive_)cell=scalpel::optics::xrayDepthFinish(cell,basePigment,depth,level,span,history.focus);
+                        if(cloudFamily)cell=scalpel::optics::cloudReferenceFinish(cell,basePigment,u,depth,level,span);
+                        if(xrayActive_){
+                            cell=scalpel::optics::xrayDepthFinish(cell,basePigment,depth,level,span,history.focus);
+                            if(depthPixel.valid)cell=scalpel::optics::xrayInspection(cell,basePigment,span,history.focus,depth);
+                        }
                         auto current=juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity);
-                        if(heatOn&&strength>0.f){
-                            const auto pigment=scalpel::optics::heatPigment({current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()},strength,depth);
+                        if(heatOn){
+                            const float light=.70f+.30f*scalpel::blood::unit((current.getFloatRed()+current.getFloatGreen()+current.getFloatBlue())/3.f);
+                            const auto pigment=scalpel::optics::calibratedThermal(rawDb,depth,light);
                             current=juce::Colour::fromFloatRGBA(pigment.r,pigment.g,pigment.b,current.getFloatAlpha());
                         }
                         const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
                         const auto lit=material==3
-                            ?scalpel::optics::matrixGridColour(base,wrappedRaster_.pixel(x,y).valid?matrixGrid_.at(x,y):scalpel::optics::rectilinearMatrixGrid(x+.5f,y+.5f,pixels.width,pixels.height),strength,illumination)
-                            :scalpel::optics::interpretedLight(base,depth,illumination,xrayActive_,heatOn);
+                            ?scalpel::optics::gridInstrumentColour(base,wrappedRaster_.pixel(x,y).valid?matrixGrid_.at(x,y):scalpel::optics::rectilinearMatrixGrid(x+.5f,y+.5f,pixels.width,pixels.height),u,v,rangeDb,pixels.width,pixels.height,strength)
+                            :heatOn?base:scalpel::optics::interpretedLight(base,depth,illumination,xrayActive_,false);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
                     }
                 }
@@ -600,6 +606,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const float u=(x+.5f)/pixels.width;
                     const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
                     const float measured=sampleContour(bands_,u);
+                    const float rawDb=sampleContour(temporalInput_,u);
                     const float energy=prism::bands::visual::heatmapStrength(measured);
                     const float illumination=materialContext.lightAt(u);
                     const float top=1.f-level;
@@ -609,9 +616,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         if(v<top)continue;
                         const float depth=(v-top)/level;
                         const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
-                        const auto lit=material==3
-                            ?scalpel::optics::matrixGridColour(rgb,scalpel::optics::planarMatrixGrid(u,depth,level,pixels.width,pixels.height),energy,illumination)
-                            :scalpel::optics::interpretedLight(rgb,depth,illumination,false,heatOn);
+                        const auto lit=heatOn?scalpel::optics::calibratedThermal(rawDb,depth):
+                            material==3?scalpel::optics::gridInstrumentColour(rgb,scalpel::optics::planarMatrixGrid(u,depth,level,pixels.width,pixels.height),u,v,rangeDb,pixels.width,pixels.height,energy):rgb;
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }
@@ -624,7 +630,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         // The material already encodes its own per-pixel alpha: restore unity
         // before the bitmap draw, independently of selected band or page.
         g.setOpacity(1.f);
-        g.setImageResamplingQuality((xrayActive_||liquidOn)?juce::Graphics::mediumResamplingQuality:juce::Graphics::highResamplingQuality);
+        g.setImageResamplingQuality((xrayActive_||cloudFamily)?juce::Graphics::mediumResamplingQuality:juce::Graphics::highResamplingQuality);
         g.drawImage(mercuryMaterial_,r);
     }else{
         juce::ColourGradient graphite(juce::Colour(0xff28292c).withAlpha(.64f),
@@ -634,11 +640,13 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     }
     // Measured rim is separate from material reflectance. Color follows the
     // chosen optical treatment, not a white glow over the entire silhouette.
-    if(optical&&(heatOn||material==1||material==3)&&!xrayActive_){
+    if(optical&&(heatOn||material==1||material==3||companion.selected==0)&&!xrayActive_){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
-            const auto col=scalpel::optics::rim(u,prism::bands::visual::heatmapStrength(bands_[(size_t)i]),material,heatOn,false,&materialContext);
-            const auto lit=scalpel::optics::interpretedLight(col,0.f,materialContext.lightAt(u),false,heatOn);
+            const auto col=heatOn?scalpel::optics::thermal(scalpel::optics::thermalLevel(temporalInput_[(size_t)i])):
+                companion.selected==0?scalpel::optics::rgb(0xc0a5e5):
+                scalpel::optics::rim(u,prism::bands::visual::heatmapStrength(bands_[(size_t)i]),material,false,false,&materialContext);
+            const auto lit=col;
             g.setColour(juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,1.f));
             const float f0=prism::analysis::LabBands::centreFrequency(i-1),f1=prism::analysis::LabBands::centreFrequency(i);
             g.drawLine(freqToX(f0),project(surgery::displayDb(displayBands[(size_t)i-1],f0,slope,rangeDb)),

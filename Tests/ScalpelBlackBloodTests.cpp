@@ -493,6 +493,33 @@ int main(){
         if(shade(.5f,.5f,0.f).opacity!=0.f)return 88;
         std::cout<<"CLOUD LAB-109: broad bass face, silver shoulder, rear contrast and unchanged coverage PASS\n";
     }
+    // Optical family: violet PHANTOM, reactive pigment on CLOUD anatomy,
+    // absolute thermal calibration, fixed instrument grid, and modeled
+    // X-RAY depth inspection without a fabricated surface or opacity.
+    {
+        using namespace scalpel::optics;
+        MaterialContext phantom;
+        surgery::weather::Meaning neutral{};
+        phantom.prepare(0,neutral);
+        const auto purple=primaryPigment(.5f,0,&phantom);
+        if(!(purple.b>purple.r&&purple.r>purple.g))return 89;
+        if(thermalLevel(-60.f)!=0.f||thermalLevel(-30.f)!=.5f
+            ||thermalLevel(0.f)!=1.f||thermalLevel(-90.f)!=0.f)return 90;
+        for(float db:{-55.f,-30.f,-5.f}){
+            const auto a=calibratedThermal(db,0.f),b=calibratedThermal(db,1.f);
+            if(std::abs(a.r*b.g-a.g*b.r)>1.e-6f
+                ||std::abs(a.r*b.b-a.b*b.r)>1.e-6f)return 91;
+        }
+        const Cell source{rgb(0x778899),.8f};
+        const auto none=xrayInspection(source,purple,0.f,.5f,.5f);
+        const auto body=xrayInspection(source,purple,.5f,.5f,.5f);
+        if(none.colour.r!=source.colour.r||body.opacity!=source.opacity
+            ||std::abs(body.colour.r-source.colour.r)<.01f)return 92;
+        const auto major=gridInstrumentColour(rgb(0x72978a),0.f,0.f,0.f,60.f,720,144,.8f);
+        const auto between=gridInstrumentColour(rgb(0x72978a),0.f,.025f,.05f,60.f,720,144,.8f);
+        if(major.g<=between.g||!bounded(std::array{major.r,major.g,major.b},0,1))return 93;
+        std::cout<<"OPTICAL FAMILY: violet PHANTOM, absolute thermal hue, fixed grid and depth-gated X-RAY PASS\n";
+    }
     // MATRIX: actual projected scaffold stays inside the depth raster.
     // Same geometry before/after grid generation, no energy on silence,
     // deterministic replay, energy-reactive emerald line contrast.

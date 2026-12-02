@@ -70,7 +70,7 @@ struct MaterialContext {
             const float position=unit(.50f+.26f*(u-.5f)+.20f*(local-meaning.level)
                                       +.24f*(meaning.centroid-.5f));
             const auto perceived=surgery::synesthesia::read(meaning,position,.12f*local);
-            auto colour=mix(rgb(0x77777d),RGB{perceived.r,perceived.g,perceived.b},.70f);
+            auto colour=mix(anatomical(u),RGB{perceived.r,perceived.g,perceived.b},.70f);
             pigment[(size_t)i]=mix(colour,thermal(local),thermalMix);
         }
     }
@@ -88,7 +88,7 @@ inline RGB primaryPigment(float u,int material,const MaterialContext* context=nu
     if(context&&context->phantom&&material==0){
         const auto a=anatomical(u);
         const float l=.2126f*a.r+.7152f*a.g+.0722f*a.b;
-        return {l*.76f,l*.79f,l*.84f};
+        return {l*.80f,l*.43f,l*1.12f}; // PHANTOM: muted violet, not neutral graphite
     }
     return xrayPigment(u,material);
 }
@@ -185,7 +185,7 @@ struct Mesh {
 };
 inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,const blood::Field& field,const TemporalAnatomy* temporal=nullptr,const MaterialContext* context=nullptr) noexcept {
     constexpr float pi=3.14159265359f;
-    // PHANTOM: broad matte graphite, no fluid ridge or glint layer.
+    // PHANTOM: deep violet matte body, no fluid ridge or glint layer.
     if(context&&context->phantom&&!heat&&!liquid&&mode==0){
         const float diffuse=.27f+.50f*std::exp(-2.6f*d);
         return scale(primaryPigment(u,0,context),diffuse*(.55f+.45f*smooth(energy/.12f)));
@@ -281,6 +281,35 @@ inline Cell xrayDepthFinish(Cell source,RGB pigment,float depth,float level,
     // No white overlay, no fabricated energy and no horizontal extrusion.
     source.colour=mix(source.colour,anatomy,.79f);
     return source;
+}
+// Calibrated thermal intensity is a fixed dBFS transfer, independent of
+// display range, spectral centroid, surface depth and visual morph.
+// This is spectral level pseudocolour, not a temperature measurement.
+inline float thermalLevel(float db) noexcept {
+    return std::isfinite(db)?unit((db+60.f)/60.f):0.f;
+}
+inline RGB calibratedThermal(float db,float depth,float lighting=1.f) noexcept {
+    const auto pigment=thermal(thermalLevel(db));
+    // Neutral scalar illumination preserves the level-coded hue.
+    return scale(pigment,(.90f-.24f*unit(depth))*std::clamp(lighting,.70f,1.f));
+}
+// X-RAY 4.0 proposal: show isosurfaces of the modeled optical thickness,
+// not fabricated acoustic depth bins. No physical tomography is claimed.
+// Actual front/rear intersections gate the interior structure; a narrow
+// peak fallback remains the original surface and cannot invent a chamber.
+inline Cell xrayInspection(Cell cell,RGB pigment,float span,float excitation,float depth) noexcept {
+    if(cell.opacity<=0.f||span<=0.f)return cell;
+    span=unit(span);depth=unit(depth);
+    const float shell=smooth(span/.07f);
+    const float path=span*7.f;
+    const float phase=path-std::floor(path);
+    const float contour=1.f-smooth(std::abs(phase-.5f)/.19f);
+    const float interior=shell*smooth(depth/.12f)*(1.f-smooth((depth-.80f)/.20f));
+    const float transmission=1.f-.46f*smooth(span/.65f);
+    const auto attenuated=scale(cell.colour,transmission);
+    const auto slice=scale(pigment,.65f+.28f*unit(excitation));
+    cell.colour=mix(attenuated,slice,.60f*contour*interior);
+    return cell;
 }
 // Finish only pixels INSIDE the displayed measured silhouette. Preserve the
 // inner mesh, but give its deepest material a continuous visible foundation.
