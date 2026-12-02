@@ -2,6 +2,8 @@
 #include <iostream>
 #include <cmath>
 #include <numbers>
+#include <limits>
+#include <thread>
 using namespace scalpel::loudness;
 int main(){
     const auto a=shelf(48000),b=rlb(48000);
@@ -53,4 +55,65 @@ int main(){
     Windows unsupported;unsupported.prepare(44101);
     for(int i=0;i<44101;++i)if(unsupported.accept(1.))return 9;
     std::cout<<"PGA-P03A weighting and windows "<<cases<<"/36 PASS\n";
+    int gateCases=0;
+    for(double low:{0.,1e-9,1e-6,1e-4,.001,.01})
+    for(double high:{.01,.1,1.})
+    for(int quiet:{1,9,99,999}){
+        IntegratedHistory history;history.prepare(1000);
+        double absoluteSum=0.;int absoluteCount=0;
+        const double absGate=std::pow(10.,(-70.+.691)/10.);
+        for(int i=0;i<=quiet;++i){
+            const double e=i==quiet?high:low;
+            if(!history.append(e))return 10;
+            if(e>absGate){absoluteSum+=e;++absoluteCount;}
+        }
+        const double threshold=std::max(absGate,.1*absoluteSum/absoluteCount);
+        double gatedSum=0.;int gatedCount=0;
+        for(int i=0;i<=quiet;++i){
+            const double e=i==quiet?high:low;
+            if(e>threshold){gatedSum+=e;++gatedCount;}
+        }
+        const auto r=history.reading();
+        if(!r.valid||std::abs(r.lufs-toLufs(gatedSum/gatedCount))>1e-5||
+           std::abs(r.relativeGateEnergy-threshold)>1e-12)return 11;
+        ++gateCases;
+    }
+    IntegratedHistory h;h.prepare(4);
+    if(h.reading().valid||!h.append(0.)||h.reading().valid)return 12;
+    if(!h.append(.01)||!h.reading().valid||!h.append(0.)||!h.append(0.))return 13;
+    if(h.append(0.)||!h.failed()||h.reading().valid)return 14;
+    h.prepare(4);if(h.failed()||h.count()!=0||h.reading().valid)return 15;
+    if(h.append(std::numeric_limits<double>::quiet_NaN())||h.reading().valid)return 16;
+    EnergyQueue<8> queue;
+    for(int i=0;i<8;++i)if(!queue.push(i))return 17;
+    if(queue.push(8)||!queue.failed())return 18;
+    double e=0.;
+    for(int i=0;i<8;++i)if(!queue.pop(e)||e!=i)return 19;
+    if(queue.pop(e)||queue.push(1))return 20;
+    queue.reset();
+    for(int j=0;j<100;++j){if(!queue.push(j)||!queue.pop(e)||e!=j)return 21;}
+    if(queue.push(-1.)||!queue.failed())return 22;
+    queue.reset();
+    // Concurrent production uses pacing to avoid an intentional overflow;
+    // actual full-queue semantics were verified above.
+    std::atomic<int> consumed{0};
+    std::atomic<bool> bad{false};
+    std::thread reader([&]{
+        for(int i=0;i<100000;++i){
+            double v=0.;
+            while(!queue.pop(v)){
+                if(queue.failed()){bad.store(true);return;}
+                std::this_thread::yield();
+            }
+            if(v!=i)bad.store(true);
+            consumed.store(i+1,std::memory_order_release);
+        }
+    });
+    for(int i=0;i<100000;++i){
+        while(i-consumed.load(std::memory_order_acquire)>=7&&!bad.load())std::this_thread::yield();
+        if(bad.load()||!queue.push(i)){bad.store(true);queue.invalidate();break;}
+    }
+    reader.join();
+    if(bad.load()||queue.failed()||consumed.load()!=100000)return 23;
+    std::cout<<"PGA-P03B integrated gates "<<gateCases<<"/72 PASS; lifecycle and concurrent transfer PASS\n";
 }

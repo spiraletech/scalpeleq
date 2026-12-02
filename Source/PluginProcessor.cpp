@@ -903,6 +903,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     inputPeakDb.store(kFloorDb); peakDb.store(kFloorDb); gainReductionDb.store(0);
     lufsMomentary.store(kFloorDb);lufsMomentaryValid.store(false);lufsShortValid.store(false);
     lufsShort.store(kFloorDb); lufsIntegrated.store(kFloorDb);
+    lufsIntegratedValid.store(false);
     bandTerritoryMeters[0].store(1); bandTerritoryMeters[1].store(0); bandTerritoryMeters[2].store(0); bandTerritoryMeters[3].store(1); bandTerritoryMeters[4].store(0);
     for(auto& peak:bandPeakDb_)peak.store(-144.f);
     for(auto& band:bandDynamics_){
@@ -970,8 +971,9 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     }
     prepareWeatherAnalysis();
 
-    integratedEnergy = 0.0;
-    integratedSamples = 0;
+    loudEnergyQueue_.reset();
+    loudIntegratedHistory_.prepare(864000); // 24 hours at 10 windows/sec
+    loudLastPublished_=0;loudLastPublishMs_=0.;
     analyzerWorker.startThread();
 }
 
@@ -1145,15 +1147,42 @@ void PRISMVSTAudioProcessor::runAnalyzerThread()
         analyzerEvent.wait(10);
         if (analyzerWorker.threadShouldExit())
             break;
+        updateIntegratedOnWorker();
         for (;;)
         {
             if(!analyzerTransport_.consume([this](float left,float right,std::uint64_t position,scalpel::analysis::RoutingContext context){
                 consumeAnalyzerSample(left,right,position,context);
             }))break;
+            updateIntegratedOnWorker();
             if (analyzerWorker.threadShouldExit())
                 break;
         }
     }
+}
+
+void PRISMVSTAudioProcessor::updateIntegratedOnWorker() noexcept
+{
+    if(loudEnergyQueue_.failed()){
+        lufsIntegratedValid.store(false,std::memory_order_release);
+        return;
+    }
+    double energy=0.;
+    for(int i=0;i<1024&&loudEnergyQueue_.pop(energy);++i){
+        if(!loudIntegratedHistory_.append(energy)){
+            loudEnergyQueue_.invalidate();
+            lufsIntegratedValid.store(false,std::memory_order_release);
+            return;
+        }
+    }
+    const auto count=loudIntegratedHistory_.count();
+    const double now=juce::Time::getMillisecondCounterHiRes();
+    // Publish the first result promptly; subsequent full history scans are
+    // rate-limited by wall clock, including the final partial second.
+    if(count==loudLastPublished_||(loudLastPublished_!=0&&now-loudLastPublishMs_<1000.))return;
+    const auto result=loudIntegratedHistory_.reading();
+    loudLastPublished_=count;loudLastPublishMs_=now;
+    lufsIntegrated.store(result.lufs,std::memory_order_relaxed);
+    lufsIntegratedValid.store(result.valid&&!loudEnergyQueue_.failed(),std::memory_order_release);
 }
 
 void PRISMVSTAudioProcessor::consumeAnalyzerSample(float left, float right, std::uint64_t position, scalpel::analysis::RoutingContext context)
@@ -1325,7 +1354,6 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
     const int n = buffer.getNumSamples();
     float peak = 0.0f;
     std::array<float, 2> channelPeak {};
-    double weightedEnergy = 0.0;
 
     for (int c = 0; c < juce::jmin(2, buffer.getNumChannels()); ++c)
     {
@@ -1348,11 +1376,13 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
         const double l=left[i],r=right[i],m=0.5*(l+r),s=0.5*(l-r);
         leftPower+=l*l;rightPower+=r*r;cross+=l*r;midPower+=m*m;sidePower+=s*s;
         const double e=loudWeighting_.energy(left[i],right[i]);
-        weightedEnergy+=e;
+        if(!std::isfinite(e)||e<0.)loudEnergyQueue_.invalidate();
         if(loudWindows_.accept(e)){
             const auto reading=loudWindows_.reading();
             lufsMomentary.store(reading.momentary);lufsShort.store(reading.shortTerm);
             lufsMomentaryValid.store(reading.momentaryValid);lufsShortValid.store(reading.shortValid);
+            if(reading.momentaryValid&&loudEnergyQueue_.push(reading.momentaryEnergy))
+                analyzerEvent.signal();
         }
     }
     bandTerritoryMeters[0].store(leftPower>1e-20&&rightPower>1e-20?
@@ -1363,14 +1393,7 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
         for(auto& band:bandPeakDb_)band.store(-144.f);
     }
 
-    // Stereo channel energies are summed; normalize by time samples only.
-    const auto count = static_cast<uint64_t>(n);
-    integratedEnergy += weightedEnergy;
-    integratedSamples += count;
 
-    const double intMean = integratedSamples > 0 ? integratedEnergy / (double)integratedSamples : 0.0;
-    // Compatibility estimate only; relative/absolute gating follows in P03B.
-    lufsIntegrated.store(scalpel::loudness::toLufs(intMean));
 }
 
 void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch)

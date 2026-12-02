@@ -72,9 +72,12 @@ public:
     float getLufsShort() const noexcept { return lufsShort.load(); }
     bool isLufsMomentaryValid() const noexcept {return lufsMomentaryValid.load();}
     bool isLufsShortValid() const noexcept {return lufsShortValid.load();}
-    // Historical ungated session estimate until P03B. Not certified integrated LUFS.
-    float getLufsIntegrated() const noexcept { return lufsIntegrated.load(); }
-    bool isLufsIntegratedValid() const noexcept {return false;}
+    float getLufsIntegrated() const noexcept {
+        return isLufsIntegratedValid()?lufsIntegrated.load():scalpel::loudness::floorDb;
+    }
+    bool isLufsIntegratedValid() const noexcept {
+        return !loudEnergyQueue_.failed()&&lufsIntegratedValid.load(std::memory_order_acquire);
+    }
     void copySpectrum(std::array<float, spectrumBins>& destination) const noexcept;
     void copyPrismLabBars(std::array<float, labBars>& db,
                           std::array<float, labBars>& peakDb) const noexcept;
@@ -307,8 +310,12 @@ private:
     void prepareWeatherAnalysis();
     void publishWeatherAnalysis();
     double currentSampleRate = 44100.0;
-    double integratedEnergy = 0.0;
-    uint64_t integratedSamples = 0;
+    // Dedicated meter transport, independent of visual FFT loss.
+    scalpel::loudness::EnergyQueue<1024> loudEnergyQueue_;
+    scalpel::loudness::IntegratedHistory loudIntegratedHistory_;
+    std::size_t loudLastPublished_=0; // worker only
+    double loudLastPublishMs_=0.; // worker only
+    void updateIntegratedOnWorker() noexcept;
 
     std::atomic<float> inputPeakDb { -144.0f };
     std::atomic<float> peakDb { -144.0f };
@@ -318,6 +325,7 @@ private:
     std::atomic<bool> lufsMomentaryValid{false},lufsShortValid{false};
     std::atomic<float> lufsShort { -144.0f };
     std::atomic<float> lufsIntegrated { -144.0f };
+    std::atomic<bool> lufsIntegratedValid{false};
 
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     void handleAsyncUpdate() override;
