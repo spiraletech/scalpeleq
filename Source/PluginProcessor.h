@@ -75,6 +75,8 @@ public:
     // Worker/message-thread snapshot: values and measured projection are paired.
     void copyPrismLabBars(std::array<float, labBars>& db,
                           std::array<float, labBars>& peakDb, int& measuredDomain) const noexcept;
+    // Display/diagnostics only: false before a complete frame or after loss.
+    bool isAnalyzerFrameCurrent() const noexcept;
     // Read-only diagnostics for a Windows baseline harness; never used for DSP.
     scalpel::analysis::AnalyzerHealthSnapshot getAnalyzerHealth() const noexcept {
         return analyzerHealth_.snapshot();
@@ -251,6 +253,11 @@ private:
 
     juce::AbstractFifo analyzerFifo { analyzerQueueSize };
     std::array<float, analyzerQueueSize> analyzerQueue {}, analyzerRightQueue {};
+    std::array<std::uint64_t, analyzerQueueSize> analyzerPositions_{};
+    std::uint64_t analyzerNextPosition_=0; // single audio producer
+    std::atomic<std::uint64_t> analyzerLossEnd_{0};
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+    scalpel::analysis::AnalyzerContinuity<fftSize,fftHopSize> analyzerContinuity_; // worker only
     juce::WaitableEvent analyzerEvent;
     AnalyzerWorker analyzerWorker { *this };
     scalpel::analysis::AnalyzerHealth analyzerHealth_;
@@ -259,7 +266,8 @@ private:
     std::array<float, fftSize / 2 + 1> leftSpectralPower {};
     std::array<float, fftSize * 2> fftData {};
     int fftWritePos = 0;
-    int fftHopCounter = 0;
+    std::uint64_t publishedAnalyzerFirst_=0; // publication mutex
+    bool publishedAnalyzerValid_=false; // publication mutex
     std::array<std::atomic<float>, spectrumBins> spectrum {};
     // Publication mutex is used only by analyzer worker, non-realtime lifecycle
     // and display readers. Never acquire it in processBlock or enqueue.
@@ -305,7 +313,7 @@ private:
     void updateMeters(const juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch);
     void pushAnalyzerSamples(const juce::AudioBuffer<float>& buffer);
     void runAnalyzerThread();
-    void consumeAnalyzerSample(float left, float right);
+    void consumeAnalyzerSample(float left, float right, std::uint64_t position);
     void renderSpectrumFrame();
 
     static float read(const juce::AudioProcessorValueTreeState& state, const juce::String& id);

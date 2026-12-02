@@ -24,5 +24,32 @@ int main() {
     result = stats.snapshot();
     assert(result.acceptedSamples == 0 && result.droppedSamples == 0);
     assert(result.completedFftFrames == 0);
+    // Actual production window tracker: first full window, hop, gaps,
+    // terminal loss watermark, repeated discontinuities and session reset.
+    using Tracker=scalpel::analysis::AnalyzerContinuity<4096,384>;
+    Tracker tracker;
+    int cases=0;
+    for(int gap : {1,127,384,4096,65536})for(int prefix : {0,1,383,4095,4096,4480,8192}){
+        tracker.reset();
+        for(int i=0;i<prefix;++i){
+            const auto e=tracker.accept(i);
+            const bool expected=i>=4095&&(i-4095)%384==0;
+            if(e.gap||e.ready!=expected)return 10;
+        }
+        const std::uint64_t start=static_cast<std::uint64_t>(prefix+gap);
+        if(tracker.current(start))return 11;
+        for(int i=0;i<4096+384;++i){
+            const auto e=tracker.accept(start+i);
+            const bool expected=i>=4095&&(i-4095)%384==0;
+            if(e.gap!=(i==0)||e.ready!=expected||
+                tracker.current(start)!=(i>=4095))return 12;
+            if(e.ready&&tracker.first()!=start+static_cast<std::uint64_t>(i-4095))return 13;
+        }
+        if(tracker.current(start+4096+384))return 14;
+        tracker.reset();
+        if(tracker.current(0)||tracker.accept(0).ready)return 15;
+        ++cases;
+    }
+    std::cout<<"PGA-P02B continuity "<<cases<<"/35 PASS\n";
     std::cout << "Scalpel analyzer transport counters PASS\n";
 }
