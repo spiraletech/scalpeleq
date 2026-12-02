@@ -447,6 +447,31 @@ int main(){
         }
         std::cout<<"SYNESTHESIA: shared thermal and X-RAY illumination, fixed hue, no added black energy PASS\n";
     }
+    // X-RAY is not a uniform exposure adjustment. Identical measured
+    // silhouettes must have a bright near shoulder, occluded core and
+    // secondary rear shell, with bounded channels and unchanged coverage.
+    {
+        using namespace scalpel::optics;
+        const auto pigment=rgb(0x9096a0);
+        const Cell source{scale(pigment,.55f),.83f};
+        const auto render=[&](float d,float level){
+            const float n=2.f*d-1.f;
+            return xrayDepthFinish(source,pigment,d,level,
+                level*std::sqrt(std::max(0.f,1.f-n*n)),.2f);
+        };
+        const auto shoulder=render(.23f,.8f),core=render(.65f,.8f),rear=render(.89f,.8f);
+        const auto luminance=[](RGB c){return .2126f*c.r+.7152f*c.g+.0722f*c.b;};
+        if(luminance(shoulder.colour)-luminance(core.colour)<.12f
+           ||luminance(rear.colour)-luminance(core.colour)<.015f
+           ||luminance(core.colour)>=luminance(source.colour)
+           ||luminance(shoulder.colour)<=luminance(source.colour))return 83;
+        for(int i=0;i<=100;++i){
+            const auto p=render(i*.01f,.8f);
+            if(p.opacity!=source.opacity||!bounded(std::array{p.colour.r,p.colour.g,p.colour.b},0,1))return 84;
+        }
+        if(render(.5f,0.f).opacity!=0.f||xrayDepthFinish({},pigment,.5f,.8f,.8f,0.f).opacity!=0.f)return 85;
+        std::cout<<"X-RAY ANATOMY: opposing near/rear illumination, occlusion, continuous profile and unchanged coverage PASS\n";
+    }
     // MATRIX: actual projected scaffold stays inside the depth raster.
     // Same geometry before/after grid generation, no energy on silence,
     // deterministic replay, energy-reactive emerald line contrast.

@@ -574,7 +574,12 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             // Retain narrow measured peaks between optical rings.
                             cell={scalpel::optics::scale(basePigment,.42f+.27f*std::sin(juce::MathConstants<float>::pi*depth)),.88f*scalpel::blood::smooth(level/.035f)};
                         }
+                        const auto& depthPixel=wrappedRaster_.pixel(x,y);
+                        const float span=depthPixel.valid
+                            ?std::max(0.f,depthPixel.front.z-depthPixel.rear.z)/std::max(1.f,r.getHeight())
+                            :level*std::sqrt(std::max(0.f,1.f-std::pow(2.f*depth-1.f,2.f)));
                         cell=scalpel::optics::anchorFloor(cell,basePigment,depth,level);
+                        cell=scalpel::optics::xrayDepthFinish(cell,basePigment,depth,level,span,history.focus);
                         auto current=juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity);
                         if(heatOn&&strength>0.f){
                             const auto pigment=scalpel::optics::heatPigment({current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()},strength,depth);

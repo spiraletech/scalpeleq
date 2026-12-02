@@ -220,6 +220,42 @@ inline RGB heatPigment(RGB material,float measuredStrength,float depth) noexcept
     const float contrast=.55f+.45f*brightness;
     return mix(material,scale(pigment,contrast),.88f*smooth(measuredStrength/.16f)*(.86f+.14f*(1.f-depth)));
 }
+// X-RAY anatomical depth transfer. The original wrapped raster produces
+// real near/far intersections, but averaging both matte surfaces made the
+// image resemble a brighter planar material. Use a continuous elliptic
+// cross-section normal, optical path length and rear shell separately.
+// This also avoids per-face lighting steps on broad bass columns.
+// Neither measured contour, floor, nor coverage is changed.
+inline Cell xrayDepthFinish(Cell source,RGB pigment,float depth,float level,
+                            float measuredSpan,float excitation) noexcept {
+    if(level<=0.f||source.opacity<=0.f)return {};
+    depth=unit(depth);level=unit(level);
+    const float normalY=2.f*depth-1.f;
+    const float normalZ=std::sqrt(std::max(0.f,1.f-normalY*normalY));
+    // Analytic cross-section is the subpixel limit of the wrapped body;
+    // actual mesh intersections supply a bounded thickness correction.
+    const float analyticPath=normalZ*level;
+    const float path=std::lerp(analyticPath,unit(measuredSpan),.16f);
+    const float key=unit(-.73f*normalY+.68f*normalZ);
+    const float grazing=1.f-normalZ;
+    const float spec=unit(-.48f*normalY+.88f*normalZ);
+    const float spec2=spec*spec;
+    const float specular=spec2*spec2*spec2;
+    const float shoulder=smooth(depth/.095f)*(1.f-smooth((depth-.28f)/.26f));
+    // A darker internal core, visible rear shell and broad upper reflection
+    // produce actual spatial contrast rather than a uniform gain multiplier.
+    const float occlusion=smooth(path/.52f)*smooth((depth-.32f)/.34f);
+    const float rearRim=smooth((depth-.72f)/.15f)*(1.f-smooth((depth-.94f)/.06f));
+    const auto front=scale(pigment,.23f+.69f*key+.20f*specular+.20f*shoulder);
+    const auto core=scale(pigment,.13f+.10f*unit(excitation));
+    const auto rear=scale(pigment,.26f+.38f*rearRim+.10f*grazing);
+    auto anatomy=mix(front,core,.70f*occlusion);
+    anatomy=mix(anatomy,rear,.62f*rearRim);
+    // Keep the source material's dynamic refraction and local identity.
+    // No white overlay, no fabricated energy and no horizontal extrusion.
+    source.colour=mix(source.colour,anatomy,.79f);
+    return source;
+}
 // Finish only pixels INSIDE the displayed measured silhouette. Preserve the
 // inner mesh, but give its deepest material a continuous visible foundation.
 // No baseline line, fabricated silent energy, or movement of the FFT contour.

@@ -295,6 +295,18 @@ inline bool verifySonarRecovery(){
         }
         opticalComparison<<specimens[i].name<<','<<common.loudestHz<<','<<common.loudestDb<<','<<sum/std::max(1,count)<<','<<changed<<'\n';
     }
+    // Isolate the dimensional switch with identical frozen measurements
+    // and the same neutral companion; capture 2D versus 3D without a
+    // new FFT frame, gain change, or companion switch.
+    set("scalpel_xray",0);pump(50);
+    const auto planar=graph->createComponentSnapshot(graph->getLocalBounds());
+    set("scalpel_xray",1);pump(50);
+    const auto dimensional=graph->createComponentSnapshot(graph->getLocalBounds());
+    if(!planar.isValid()||!dimensional.isValid()
+       ||graph->spectralMetrics().loudestHz!=common.loudestHz
+       ||graph->spectralMetrics().loudestDb!=common.loudestDb
+       ||!save(planar,"surgery-ui-XRAY-ISOLATED-OFF.png")
+       ||!save(dimensional,"surgery-ui-XRAY-ISOLATED-ON.png"))return false;
     // Evidence only: color-distance statistics are diagnostic, not an
     // acceptance claim. The floor and existing heat visibility gates remain.
     set("aura_color",1);pump(25);
