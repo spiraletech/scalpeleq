@@ -901,9 +901,8 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     bypassMix.reset(sampleRate, 0.005);
     bypassMix.setCurrentAndTargetValue(bypassValue->load() >= 0.5f ? 1.0f : 0.0f);
     inputPeakDb.store(kFloorDb); peakDb.store(kFloorDb); gainReductionDb.store(0);
-    lufsMomentary.store(kFloorDb);lufsMomentaryValid.store(false);lufsShortValid.store(false);
-    lufsShort.store(kFloorDb); lufsIntegrated.store(kFloorDb);
-    lufsIntegratedValid.store(false);
+    loudLivePublication_.reset();
+    loudIntegratedPublication_.reset();
     bandTerritoryMeters[0].store(1); bandTerritoryMeters[1].store(0); bandTerritoryMeters[2].store(0); bandTerritoryMeters[3].store(1); bandTerritoryMeters[4].store(0);
     for(auto& peak:bandPeakDb_)peak.store(-144.f);
     for(auto& band:bandDynamics_){
@@ -1158,19 +1157,24 @@ void PRISMVSTAudioProcessor::runAnalyzerThread()
                 break;
         }
     }
+    // Lifecycle joins the worker with the audio producer quiescent. Include
+    // all remaining complete energy windows, not a partial trailing window.
+    updateIntegratedOnWorker(true);
 }
 
-void PRISMVSTAudioProcessor::updateIntegratedOnWorker() noexcept
+void PRISMVSTAudioProcessor::updateIntegratedOnWorker(bool final) noexcept
 {
     if(loudEnergyQueue_.failed()){
-        lufsIntegratedValid.store(false,std::memory_order_release);
+        loudIntegratedPublication_.publish(scalpel::loudness::floorDb,false,
+            static_cast<std::uint32_t>(loudIntegratedHistory_.count()));
         return;
     }
     double energy=0.;
     for(int i=0;i<1024&&loudEnergyQueue_.pop(energy);++i){
         if(!loudIntegratedHistory_.append(energy)){
             loudEnergyQueue_.invalidate();
-            lufsIntegratedValid.store(false,std::memory_order_release);
+            loudIntegratedPublication_.publish(scalpel::loudness::floorDb,false,
+                static_cast<std::uint32_t>(loudIntegratedHistory_.count()));
             return;
         }
     }
@@ -1178,11 +1182,11 @@ void PRISMVSTAudioProcessor::updateIntegratedOnWorker() noexcept
     const double now=juce::Time::getMillisecondCounterHiRes();
     // Publish the first result promptly; subsequent full history scans are
     // rate-limited by wall clock, including the final partial second.
-    if(count==loudLastPublished_||(loudLastPublished_!=0&&now-loudLastPublishMs_<1000.))return;
+    if(count==loudLastPublished_||(!final&&loudLastPublished_!=0&&now-loudLastPublishMs_<1000.))return;
     const auto result=loudIntegratedHistory_.reading();
     loudLastPublished_=count;loudLastPublishMs_=now;
-    lufsIntegrated.store(result.lufs,std::memory_order_relaxed);
-    lufsIntegratedValid.store(result.valid&&!loudEnergyQueue_.failed(),std::memory_order_release);
+    loudIntegratedPublication_.publish(result.lufs,result.valid&&!loudEnergyQueue_.failed(),
+        static_cast<std::uint32_t>(count));
 }
 
 void PRISMVSTAudioProcessor::consumeAnalyzerSample(float left, float right, std::uint64_t position, scalpel::analysis::RoutingContext context)
@@ -1379,8 +1383,7 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
         if(!std::isfinite(e)||e<0.)loudEnergyQueue_.invalidate();
         if(loudWindows_.accept(e)){
             const auto reading=loudWindows_.reading();
-            lufsMomentary.store(reading.momentary);lufsShort.store(reading.shortTerm);
-            lufsMomentaryValid.store(reading.momentaryValid);lufsShortValid.store(reading.shortValid);
+            loudLivePublication_.publish(reading);
             if(reading.momentaryValid&&loudEnergyQueue_.push(reading.momentaryEnergy))
                 analyzerEvent.signal();
         }

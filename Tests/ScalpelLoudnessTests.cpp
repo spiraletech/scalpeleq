@@ -116,4 +116,54 @@ int main(){
     reader.join();
     if(bad.load()||queue.failed()||consumed.load()!=100000)return 23;
     std::cout<<"PGA-P03B integrated gates "<<gateCases<<"/72 PASS; lifecycle and concurrent transfer PASS\n";
+    int recoveryCases=0;
+    for(int rate:{44100,48000,96000,192000})
+    for(float invalid:{std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity(),-std::numeric_limits<float>::infinity()})
+    for(int channel=0;channel<2;++channel){
+        StereoWeighting meter,fresh;meter.prepare(rate);fresh.prepare(rate);
+        Windows w;w.prepare(rate);
+        for(int i=0;i<rate*3;++i)w.accept(meter.energy(.1f,-.1f));
+        const auto error=meter.energy(channel==0?invalid:.1f,channel==1?invalid:.1f);
+        if(std::isfinite(error)||!w.accept(error)||w.reading().momentaryValid||w.reading().shortValid)return 24;
+        for(int i=0;i<rate*3;++i){
+            const float x=static_cast<float>(.1*std::sin(2*std::numbers::pi*997.*i/rate));
+            const auto observed=meter.energy(x,x),expected=fresh.energy(x,x);
+            if(observed!=expected)return 25;
+            w.accept(observed);
+        }
+        if(!w.reading().shortValid||!w.reading().momentaryValid)return 26;
+        ++recoveryCases;
+    }
+    LiveMeterPublication live;
+    IntegratedMeterPublication integrated;
+    if(live.read().momentaryValid||live.read().shortValid||integrated.read().valid)return 27;
+    for(bool m:{false,true})for(bool st:{false,true}){
+        live.publish({-144.f,-23.f,m,st,0.});
+        const auto v=live.read();
+        if(v.momentaryValid!=m||v.shortValid!=st||v.momentary!=-144.f||v.shortTerm!=(st?-23.f:-144.f))return 28;
+    }
+    integrated.publish(-144.f,true,40);
+    if(!integrated.read().valid||integrated.read().windows!=40||integrated.read().lufs!=-144.f)return 29;
+    live.reset();integrated.reset();
+    std::atomic<bool> publishingDone{false};
+    std::thread publisher([&]{
+        for(std::uint32_t i=1;i<=100000;++i){
+            const float x=static_cast<float>(i);
+            live.publish({x,-x,true,true,0.});
+            integrated.publish(x,true,i);
+        }
+        publishingDone.store(true,std::memory_order_release);
+    });
+    bool coherent=true;
+    do{
+        const auto a=live.read();
+        const auto b=integrated.read();
+        if(a.momentaryValid!=a.shortValid||(a.momentaryValid&&a.momentary!=-a.shortTerm))coherent=false;
+        if(b.valid&&b.lufs!=static_cast<float>(b.windows))coherent=false;
+    }while(!publishingDone.load(std::memory_order_acquire));
+    publisher.join();
+    if(!coherent||live.read().momentary!=100000.f||integrated.read().windows!=100000)return 30;
+    live.reset();integrated.reset();
+    if(live.read().momentaryValid||integrated.read().valid||integrated.read().windows!=0)return 31;
+    std::cout<<"PGA-P03C recovery "<<recoveryCases<<"/24 PASS; coherent publication PASS\n";
 }

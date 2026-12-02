@@ -68,16 +68,18 @@ public:
         bandPeakEpoch_.fetch_add(1, std::memory_order_acq_rel);
     }
     float getGainReductionDb() const noexcept { return gainReductionDb.load(); }
-    float getLufsMomentary() const noexcept { return lufsMomentary.load(); }
-    float getLufsShort() const noexcept { return lufsShort.load(); }
-    bool isLufsMomentaryValid() const noexcept {return lufsMomentaryValid.load();}
-    bool isLufsShortValid() const noexcept {return lufsShortValid.load();}
-    float getLufsIntegrated() const noexcept {
-        return isLufsIntegratedValid()?lufsIntegrated.load():scalpel::loudness::floorDb;
+    scalpel::loudness::LiveMeterReading getLoudnessWindows() const noexcept {return loudLivePublication_.read();}
+    scalpel::loudness::IntegratedMeterReading getIntegratedLoudnessReading() const noexcept {
+        auto r=loudIntegratedPublication_.read();
+        if(loudEnergyQueue_.failed()){r.valid=false;r.lufs=scalpel::loudness::floorDb;}
+        return r;
     }
-    bool isLufsIntegratedValid() const noexcept {
-        return !loudEnergyQueue_.failed()&&lufsIntegratedValid.load(std::memory_order_acquire);
-    }
+    float getLufsMomentary() const noexcept {return getLoudnessWindows().momentary;}
+    float getLufsShort() const noexcept {return getLoudnessWindows().shortTerm;}
+    bool isLufsMomentaryValid() const noexcept {return getLoudnessWindows().momentaryValid;}
+    bool isLufsShortValid() const noexcept {return getLoudnessWindows().shortValid;}
+    float getLufsIntegrated() const noexcept {return getIntegratedLoudnessReading().lufs;}
+    bool isLufsIntegratedValid() const noexcept {return getIntegratedLoudnessReading().valid;}
     void copySpectrum(std::array<float, spectrumBins>& destination) const noexcept;
     void copyPrismLabBars(std::array<float, labBars>& db,
                           std::array<float, labBars>& peakDb) const noexcept;
@@ -315,17 +317,14 @@ private:
     scalpel::loudness::IntegratedHistory loudIntegratedHistory_;
     std::size_t loudLastPublished_=0; // worker only
     double loudLastPublishMs_=0.; // worker only
-    void updateIntegratedOnWorker() noexcept;
+    void updateIntegratedOnWorker(bool final=false) noexcept;
 
     std::atomic<float> inputPeakDb { -144.0f };
     std::atomic<float> peakDb { -144.0f };
     std::array<std::atomic<float>, 2> channelPeakDb {{ -144.0f, -144.0f }};
     std::atomic<float> gainReductionDb { 0.0f };
-    std::atomic<float> lufsMomentary { -144.0f };
-    std::atomic<bool> lufsMomentaryValid{false},lufsShortValid{false};
-    std::atomic<float> lufsShort { -144.0f };
-    std::atomic<float> lufsIntegrated { -144.0f };
-    std::atomic<bool> lufsIntegratedValid{false};
+    scalpel::loudness::LiveMeterPublication loudLivePublication_;
+    scalpel::loudness::IntegratedMeterPublication loudIntegratedPublication_;
 
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     void handleAsyncUpdate() override;
