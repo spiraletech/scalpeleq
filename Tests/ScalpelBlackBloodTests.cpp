@@ -1,3 +1,4 @@
+#include "../Source/ScalpelPsionicR04.h"
 #include "../Source/ScalpelBlackBlood.h"
 #include "../Source/ScalpelOpticalLens.h"
 #include "../Source/ScalpelWrappedAnatomy.h"
@@ -471,6 +472,22 @@ int main(){
         }
         if(render(.5f,0.f).opacity!=0.f||xrayDepthFinish({},pigment,.5f,.8f,.8f,0.f).opacity!=0.f)return 85;
         std::cout<<"X-RAY ANATOMY: opposing near/rear illumination, occlusion, continuous profile and unchanged coverage PASS\n";
+    }
+    // PSIONIC R04: exact lab shader, fine facets and exclusive routing.
+    {
+        using namespace scalpel::psionic;
+        const auto alpha=render(0.,0.,.8).alpha;
+        for(int x=0;x<=224;++x)for(int y=0;y<=92;++y){
+            const auto p=render(x/224.,y/92.,.8);
+            if(p.alpha!=alpha||p.alpha<.9f||!bounded(std::array{p.r,p.g,p.b},0,1)
+               ||!(p.b>p.r&&p.r>p.g)||render(x/224.,y/92.,0.).alpha!=0.f)return 108;
+        }
+        int matches=0;
+        for(bool x:{false,true})for(bool h:{false,true})for(bool c:{false,true})
+            for(int m=0;m<5;++m)for(int s=0;s<6;++s)
+                matches+=selected(x,h,c,m,s);
+        if(matches!=1||!selected(true,false,false,0,0))return 109;
+        std::cout<<"PHANTOM PSIONIC R04: 20925 bounded pixels, sealed coverage, exclusive selection PASS\n";
     }
     // LAB-106 sealed CLOUD+X-RAY: constant coverage, no side perforation,
     // strong broad silver shoulder, restrained interior color.

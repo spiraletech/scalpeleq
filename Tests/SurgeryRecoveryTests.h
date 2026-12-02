@@ -355,6 +355,17 @@ inline bool verifySonarRecovery(){
            ||graph->spectralMetrics().loudestHz!=common.loudestHz
            ||graph->spectralMetrics().loudestDb!=common.loudestDb)return false;
     }
+    // Explicit PHANTOM R04 native A/B captures on the same frozen input.
+    set("aura_color",0);set("black_blood_enabled",0);set("black_blood_optics",0);pump(50);
+    const auto phantomPlanar=graph->createComponentSnapshot(graph->getLocalBounds());
+    set("scalpel_xray",1);pump(50);
+    const auto phantomDepth=graph->createComponentSnapshot(graph->getLocalBounds());
+    if(!phantomPlanar.isValid()||!phantomDepth.isValid()
+       ||!save(phantomPlanar,"surgery-ui-PHANTOM-R04-OFF.png")
+       ||!save(phantomDepth,"surgery-ui-PHANTOM-R04-XRAY.png")
+       ||graph->spectralMetrics().loudestHz!=common.loudestHz
+       ||graph->spectralMetrics().loudestDb!=common.loudestDb)return false;
+    set("scalpel_xray",0);pump(50);
     // Compare GLACIER's two projections on the identical frozen input.
     set("aura_color",0);set("black_blood_enabled",0);set("black_blood_optics",3);pump(50);
     const auto icePlanar=graph->createComponentSnapshot(graph->getLocalBounds());

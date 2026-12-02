@@ -1,3 +1,4 @@
+#include "ScalpelPsionicR04.h"
 #include "RootsEditor.h"
 #include <optional>
 #include "RootsSpectrumColours.h"
@@ -505,6 +506,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const int material=companion.material;
     const bool cloudFamily=liquidOn;
     const bool cloudXray=cloudFamily&&xrayActive_;
+    const bool phantomXray=scalpel::psionic::selected(xrayActive_,heatOn,cloudFamily,material,companion.selected);
     const bool reactiveOn=material==1;
     const bool thermalFamily=heatOn||reactiveOn;
     scalpel::optics::MaterialContext materialContext;
@@ -557,7 +559,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             // CLOUD owns the LAB-109 dimensional material even when the
             // independent X-RAY inspection switch is OFF.
             if(xrayActive_||cloudFamily){
-                if(!cloudXray){
+                if(!cloudXray&&!phantomXray){
                     scalpel::optics::WrappedAnatomy mesh;
                     mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
                     wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
@@ -598,6 +600,13 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         if(cloudXray){
                             const auto sealed=scalpel::optics::cloudXrayR03(u,depth,level,profileSlope,history.focus,strength);
                             pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(sealed.colour.r,sealed.colour.g,sealed.colour.b,sealed.opacity));
+                            continue;
+                        }
+                        // PSIONIC R04 is a separate, sealed PHANTOM interior.
+                        // No changes to other optical combinations or FFT.
+                        if(phantomXray){
+                            const auto p=scalpel::psionic::render(u,depth,level);
+                            pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
                             continue;
                         }
                         auto cell=wrappedRaster_.refractedVolume(x,y,basePigment,r.getHeight(),history.focus);
