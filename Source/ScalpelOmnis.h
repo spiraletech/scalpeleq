@@ -206,7 +206,7 @@ inline void chassis(juce::Graphics& g){
     material(g,header,chassisMaterial,8);material(g,strip,controlMaterial,12);
     material(g,analyzer,analyzerMaterial,12);material(g,touchscreen,touchMaterial,12);
     material(g,touchInner,touchMaterial,8);
-    text(g,"SCALPEL EQ",{32,8,850,64},45,.75f,true,4,-1,true,1.0148f);
+    text(g,"SCALPEL +",{32,8,850,64},45,.75f,true,4,-1,true,1.0148f);
     text(g,"SURGICAL EQUALIZER",{850,8,398,64},18,.88f,true,3,1);
 }
 }

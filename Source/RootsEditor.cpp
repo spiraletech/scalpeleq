@@ -1349,7 +1349,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         label->setFont(juce::Font(juce::FontOptions("Segoe UI",12.0f,juce::Font::plain)));
         label->setJustificationType(juce::Justification::centredLeft);
     }
-    title_.setText("SCALPEL EQ",juce::dontSendNotification);
+    title_.setText("SCALPEL +",juce::dontSendNotification);
     analyzerLegend_.setFont(juce::Font(juce::FontOptions("Segoe UI",12.0f,juce::Font::bold)));
     analyzerLegend_.setText("SPECTRAL COLOR   /   LEVEL",
                             juce::dontSendNotification);
@@ -1596,8 +1596,8 @@ BandsEditor::~BandsEditor(){
     setLookAndFeel(nullptr);
 }
 void BandsEditor::choosePreset(bool saving){
-    presetChooser_=std::make_unique<juce::FileChooser>(saving?"Save Scalpel EQ preset":"Load Scalpel EQ preset",
-        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Scalpel EQ.surgerypreset"),"*.surgerypreset");
+    presetChooser_=std::make_unique<juce::FileChooser>(saving?"Save SCALPEL + preset":"Load SCALPEL + preset",
+        juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("SCALPEL +.surgerypreset"),"*.surgerypreset");
     const auto chooserFlags=saving?(juce::FileBrowserComponent::saveMode|juce::FileBrowserComponent::canSelectFiles|juce::FileBrowserComponent::warnAboutOverwriting):
         (juce::FileBrowserComponent::openMode|juce::FileBrowserComponent::canSelectFiles);
     presetChooser_->launchAsync(chooserFlags,[safe=juce::Component::SafePointer<BandsEditor>(this),saving](const juce::FileChooser& chooser){
@@ -1605,7 +1605,7 @@ void BandsEditor::choosePreset(bool saving){
         auto file=chooser.getResult();if(file==juce::File{})return;
         const bool ok=saving?safe->processor_.savePreset(file.withFileExtension("surgerypreset")):safe->processor_.loadPreset(file);
         if(!ok)juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Preset could not be opened",
-            saving?"Could not write this preset. Choose a writable folder.":"Choose a valid Scalpel EQ preset file.");
+            saving?"Could not write this preset. Choose a writable folder.":"Choose a valid SCALPEL + preset file.");
         safe->timerCallback();
     });
 }

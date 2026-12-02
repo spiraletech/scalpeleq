@@ -1,4 +1,4 @@
-name: Scalpel EQ Windows VST3
+name: SCALPEL + Windows VST3
 
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SCALPEL-EQ-quality-evidence
+          name: SCALPEL-PLUS-quality-evidence
           path: |
             build/Testing/Temporary/LastTest.log
             build/surgery-ui-*.png
@@ -42,18 +42,18 @@ jobs:
       - name: Stage VST3
         shell: pwsh
         run: |
-          $plugin = Get-ChildItem -Path build -Directory -Filter "Scalpel EQ.vst3" -Recurse | Select-Object -First 1
-          if (-not $plugin) { throw "Scalpel EQ VST3 was not produced" }
+          $plugin = Get-ChildItem -Path build -Directory -Filter "SCALPEL +.vst3" -Recurse | Select-Object -First 1
+          if (-not $plugin) { throw "SCALPEL + VST3 was not produced" }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item -Recurse -Force $plugin.FullName "dist\Scalpel EQ.vst3"
+          Copy-Item -Recurse -Force $plugin.FullName "dist\SCALPEL +.vst3"
           Copy-Item INSTALL.txt dist/INSTALL.txt
-          if (-not (Test-Path "dist\Scalpel EQ.vst3\Contents\x86_64-win\Scalpel EQ.vst3")) { throw "Incomplete VST3 bundle" }
+          if (-not (Test-Path "dist\SCALPEL +.vst3\Contents\x86_64-win\SCALPEL +.vst3")) { throw "Incomplete VST3 bundle" }
       - name: Validate VST3
         shell: pwsh
         run: |
           Invoke-WebRequest "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip" -OutFile pluginval.zip -MaximumRetryCount 4 -RetryIntervalSec 5
           Expand-Archive pluginval.zip -DestinationPath pluginval
-          $process = Start-Process -FilePath "$PWD\pluginval\pluginval.exe" -ArgumentList @('--strictness-level', '8', '--random-seed', '12345', '--skip-gui-tests', '--output-dir', "$PWD\validation", '--validate', "`"$PWD\dist\Scalpel EQ.vst3`"") -Wait -PassThru -WindowStyle Hidden
+          $process = Start-Process -FilePath "$PWD\pluginval\pluginval.exe" -ArgumentList @('--strictness-level', '8', '--random-seed', '12345', '--skip-gui-tests', '--output-dir', "$PWD\validation", '--validate', "`"$PWD\dist\SCALPEL +.vst3`"") -Wait -PassThru -WindowStyle Hidden
           $logs = Get-ChildItem validation -Filter '*.txt'
           if ($logs) { $logs | ForEach-Object { Get-Content $_.FullName } }
           if ($process.ExitCode -ne 0) { throw "pluginval failed with exit code $($process.ExitCode)" }
@@ -62,13 +62,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SCALPEL-EQ-pluginval
+          name: SCALPEL-PLUS-pluginval
           path: validation
           if-no-files-found: warn
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
-          name: SCALPEL-EQ-1.0.8.7-ANALYZE-B-COMMAND-Windows-x64-VST3
+          name: SCALPEL-PLUS-1.0.8.7-ANALYZE-B-COMMAND-Windows-x64-VST3
           path: dist
           if-no-files-found: error
 

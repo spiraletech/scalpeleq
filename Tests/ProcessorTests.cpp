@@ -112,7 +112,7 @@ int main(int argc,char** argv)
     // Keep BANDS distinct in FL Studio's plugin database / VST3 identity.
     {
         PRISMVSTAudioProcessor p;
-        if (p.getName() != "Scalpel EQ")
+        if (p.getName() != "SCALPEL +")
         {
             std::cerr << "ROOTS plugin host-visible name mismatch\n";
             return 1;
