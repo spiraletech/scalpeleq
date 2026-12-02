@@ -43,6 +43,47 @@ inline RGB gridInstrumentColour(RGB base,float lattice,float u,float v,
     const auto structure=mix(rgb(0x2f775b),rgb(0xa8e4c0),response);
     return mix(body,structure,unit(.20f*lattice+.32f*minor+.55f*major));
 }
+// GRID R02: calibrated spectral occupancy. Columns are third-octave
+// intervals from 20 Hz, rows are 6 dBFS intervals from 0 dBFS.
+// A cell's live/held fraction uses the analyzer's actual current and
+// peak values at this frequency; the outer contour remains authoritative.
+// This is a display of sampled level thresholds, not band-integrated power.
+struct GridOccupancy {
+    float live=0.f,held=0.f,edge=0.f,major=0.f;
+};
+inline GridOccupancy gridOccupancy(float u,float v,float range,int width,int height,
+                                   float currentDb,float peakDb) noexcept {
+    if(!std::isfinite(currentDb)||!std::isfinite(peakDb)||width<=0||height<=0)return {};
+    range=std::clamp(range,24.f,144.f);
+    u=unit(u);v=unit(v);
+    const float column=u*(3.f*std::log(1000.f)/std::log(2.f));
+    const float row=v*range/6.f;
+    const float upper=-6.f*std::floor(row);
+    const auto fraction=[upper](float db){return unit((db-upper+6.f)/6.f);};
+    const float live=fraction(currentDb);
+    const float held=std::max(live,fraction(peakDb));
+    const float columnPx=width/(3.f*std::log(1000.f)/std::log(2.f));
+    const float rowPx=height*6.f/range;
+    const float x=u*width,y=v*height;
+    const float edge=std::max(matrixLine(x,columnPx,.32f),matrixLine(y,rowPx,.32f));
+    const float major=std::max(matrixLine(x,3.f*columnPx,.48f),matrixLine(y,2.f*rowPx,.48f));
+    return {live,held,edge,major};
+}
+inline RGB gridOccupancyColour(RGB body,const GridOccupancy& cell,float depth,
+                              bool xray) noexcept {
+    const auto idle=rgb(0x121f1d);
+    const auto memory=rgb(0x25463d);
+    const auto occupied=rgb(0x4d9b82);
+    const auto peak=rgb(0xb3d8c8);
+    auto colour=mix(idle,memory,smooth(cell.held));
+    colour=mix(colour,occupied,smooth(cell.live));
+    // Strong top-row activity is visible without changing cell geometry.
+    colour=mix(colour,peak,.48f*smooth(cell.live)*smooth((1.f-unit(depth))/.24f));
+    colour=mix(colour,rgb(0x0c1513),.74f*cell.edge);
+    colour=mix(colour,rgb(0x547c6e),.32f*cell.major);
+    // X-RAY retains the actual optical interior, visible through the cells.
+    return xray?mix(colour,body,.32f):colour;
+}
 class MatrixVolumeGrid final {
 public:
     MatrixVolumeGrid(int width,int height):width_(std::max(1,width)),height_(std::max(1,height)),lines_((size_t)width_*height_){}

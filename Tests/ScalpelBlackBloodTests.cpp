@@ -554,6 +554,29 @@ int main(){
         }
         std::cout<<"REACTIVE: shared HEAT MAP level/luma, wave-driven chroma, bounded gamut PASS\n";
     }
+    // GRID R02: threshold occupancy is fixed to dBFS, not normalized
+    // spectrum height. A held peak cannot become current signal.
+    {
+        using namespace scalpel::optics;
+        const auto a=gridOccupancy(.21f,15.f/60.f,60.f,720,144,-15.f,-9.f);
+        const auto b=gridOccupancy(.21f,15.f/120.f,120.f,720,144,-15.f,-9.f);
+        const auto quiet=gridOccupancy(.21f,15.f/60.f,60.f,720,144,-40.f,-9.f);
+        const auto silent=gridOccupancy(.21f,15.f/60.f,60.f,720,144,-144.f,-144.f);
+        if(a.live!=.5f||a.held!=1.f||b.live!=a.live||b.held!=a.held
+           ||quiet.live!=0.f||quiet.held!=1.f||silent.live!=0.f||silent.held!=0.f)return 98;
+        const auto liveColour=gridOccupancyColour(rgb(0x72978a),a,.35f,false);
+        const auto heldColour=gridOccupancyColour(rgb(0x72978a),quiet,.35f,false);
+        if(liveColour.g<=heldColour.g)return 99;
+        for(int i=0;i<=20;++i)for(int j=0;j<=20;++j){
+            const auto c=gridOccupancy(i/20.f,j/20.f,60.f,720,144,-24.f,-12.f);
+            if(!bounded(std::array{c.live,c.held,c.edge,c.major},0,1)||c.held<c.live)return 100;
+            for(bool xray:{false,true}){
+                const auto colour=gridOccupancyColour(rgb(0x72978a),c,.5f,xray);
+                if(!bounded(std::array{colour.r,colour.g,colour.b},0,1))return 101;
+            }
+        }
+        std::cout<<"GRID R02: fixed third-octave/6dB occupancy, live/held separation, range invariance PASS\n";
+    }
     // MATRIX: actual projected scaffold stays inside the depth raster.
     // Same geometry before/after grid generation, no energy on silence,
     // deterministic replay, energy-reactive emerald line contrast.

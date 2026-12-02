@@ -559,7 +559,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 scalpel::optics::WrappedAnatomy mesh;
                 mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
                 wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
-                if(material==3)matrixGrid_.build(mesh,wrappedRaster_);
+                // GRID R02 uses calibrated occupancy rather than the legacy decorative raster lattice.
                 // The optical lattice is intentionally coarser than the FFT.
                 // Restore narrow measured peaks that fall between mesh columns,
                 // and apply thermal pigment at full raster resolution. Keep the
@@ -570,6 +570,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     if(level<=0.f)continue;
                     const float top=1.f-level;
                     const float rawDb=sampleContour(temporalInput_,u);
+                    const float heldDb=sampleContour(peaks_,u);
                     const float strength=prism::bands::visual::heatmapStrength(sampleContour(bands_,u));
                     // Fill to the actual graph floor, not a coarse interpolated
                     // mesh boundary. Every active spectral column stays attached.
@@ -604,7 +605,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         }
                         const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
                         const auto lit=material==3
-                            ?scalpel::optics::gridInstrumentColour(base,wrappedRaster_.pixel(x,y).valid?matrixGrid_.at(x,y):scalpel::optics::rectilinearMatrixGrid(x+.5f,y+.5f,pixels.width,pixels.height),u,v,rangeDb,pixels.width,pixels.height,strength)
+                            ?scalpel::optics::gridOccupancyColour(base,scalpel::optics::gridOccupancy(u,v,rangeDb,pixels.width,pixels.height,rawDb,heldDb),depth,true)
                             :thermalFamily?base:scalpel::optics::interpretedLight(base,depth,illumination,xrayActive_,false);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
                     }
@@ -615,6 +616,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
                     const float measured=sampleContour(bands_,u);
                     const float rawDb=sampleContour(temporalInput_,u);
+                    const float heldDb=sampleContour(peaks_,u);
                     const float energy=prism::bands::visual::heatmapStrength(measured);
                     const float illumination=materialContext.lightAt(u);
                     const float top=1.f-level;
@@ -626,7 +628,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
                         const auto lit=reactiveOn?scalpel::optics::reactiveThermal(rawDb,depth,materialContext.fusionAt(u)):
                             heatOn?scalpel::optics::calibratedThermal(rawDb,depth):
-                            material==3?scalpel::optics::gridInstrumentColour(rgb,scalpel::optics::planarMatrixGrid(u,depth,level,pixels.width,pixels.height),u,v,rangeDb,pixels.width,pixels.height,energy):rgb;
+                            material==3?scalpel::optics::gridOccupancyColour(rgb,scalpel::optics::gridOccupancy(u,v,rangeDb,pixels.width,pixels.height,rawDb,heldDb),depth,false):rgb;
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }

@@ -330,7 +330,18 @@ inline bool verifySonarRecovery(){
            ||graph->spectralMetrics().loudestHz!=common.loudestHz
            ||graph->spectralMetrics().loudestDb!=common.loudestDb)return false;
     }
-    set("scalpel_xray",1);set("aura_color",0);set("black_blood_optics",0);pump(50);
+    // Dedicated GRID inspection on the same frozen measurement. Capture
+    // both projections without moving the frequency or level coordinates.
+    set("aura_color",0);set("black_blood_enabled",0);set("black_blood_optics",3);pump(50);
+    const auto gridPlanar=graph->createComponentSnapshot(graph->getLocalBounds());
+    set("scalpel_xray",1);pump(50);
+    const auto gridDepth=graph->createComponentSnapshot(graph->getLocalBounds());
+    if(!gridPlanar.isValid()||!gridDepth.isValid()
+       ||!save(gridPlanar,"surgery-ui-GRID-R02-OFF.png")
+       ||!save(gridDepth,"surgery-ui-GRID-R02-XRAY.png")
+       ||graph->spectralMetrics().loudestHz!=common.loudestHz
+       ||graph->spectralMetrics().loudestDb!=common.loudestDb)return false;
+    set("black_blood_optics",0);pump(50);
     // Evidence only: color-distance statistics are diagnostic, not an
     // acceptance claim. The floor and existing heat visibility gates remain.
     set("aura_color",1);pump(25);
