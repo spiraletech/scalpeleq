@@ -410,7 +410,7 @@ void BandsGraph::paintStaticFrame(juce::Graphics& g) const {
     for(const float f:freqs){
         const float x=freqToX(f);
         g.setFont(scalpel::finish::font(13.5f,false));
-        g.setColour(juce::Colour(0xff707b86).withAlpha(.20f));
+        g.setColour(juce::Colour(0xff707b86).withAlpha(.24f));
         g.drawVerticalLine(juce::roundToInt(x),r.getY(),r.getBottom());
         g.setColour(scalpel::finish::text);
         scalpel::omnis::text(g,hzText(f),{x-25,r.getBottom()+3,50,14},11,.82f);
