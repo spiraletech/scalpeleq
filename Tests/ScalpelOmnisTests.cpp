@@ -26,6 +26,8 @@ int main(){
     blackout.target(1,720);check(blackout.sample(720)==mid&&blackout.duration==220);
     blackout.target(1,750);check(blackout.started==720&&blackout.sample(940)==1);
     blackout.target(0,950,true);check(blackout.sample(950)==0&&!blackout.active(950));
+    BlackoutTrajectory immediate;immediate.target(0,0);immediate.target(1,0);
+    check(immediate.duration==220&&immediate.sample(0)==1&&!immediate.active(0));
     ClackMotion clack;
     check(clack.sample(0)==0);clack.target(true,100);
     check(clack.sample(100)==0&&clack.sample(145)==1);

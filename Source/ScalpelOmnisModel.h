@@ -37,7 +37,8 @@ struct BlackoutTrajectory : Trajectory {
         v=unit(v);
         if(reduced){from=to=v;started=now;return;}
         if(v==to)return;
-        from=sample(now);to=v;started=now;duration=v>from?220.:320.;
+        const bool rising=v>to;
+        from=sample(now);to=v;started=now;duration=rising?220.:320.;
     }
 };
 // A short click completes its 45 ms engagement before the 100 ms release.
