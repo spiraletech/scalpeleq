@@ -8,6 +8,7 @@
 #include <mutex>
 #include "PrismLabAnalyzer.h"
 #include "ScalpelAnalyzerHealth.h"
+#include "ScalpelLoudness.h"
 #include "RootsAudioEngine.h"
 #include "ScalpelBandModel.h"
 #include "SurgeryCarveEngine.h"
@@ -67,8 +68,13 @@ public:
         bandPeakEpoch_.fetch_add(1, std::memory_order_acq_rel);
     }
     float getGainReductionDb() const noexcept { return gainReductionDb.load(); }
+    float getLufsMomentary() const noexcept { return lufsMomentary.load(); }
     float getLufsShort() const noexcept { return lufsShort.load(); }
+    bool isLufsMomentaryValid() const noexcept {return lufsMomentaryValid.load();}
+    bool isLufsShortValid() const noexcept {return lufsShortValid.load();}
+    // Historical ungated session estimate until P03B. Not certified integrated LUFS.
     float getLufsIntegrated() const noexcept { return lufsIntegrated.load(); }
+    bool isLufsIntegratedValid() const noexcept {return false;}
     void copySpectrum(std::array<float, spectrumBins>& destination) const noexcept;
     void copyPrismLabBars(std::array<float, labBars>& db,
                           std::array<float, labBars>& peakDb) const noexcept;
@@ -234,8 +240,8 @@ private:
     bool sanitizingMagneticState_ = false; // message thread only
     std::atomic<int> latestSoloSection { -1 };
 
-    std::array<juce::dsp::IIR::Filter<float>, 2> loudHp;
-    std::array<juce::dsp::IIR::Filter<float>, 2> loudShelf;
+    scalpel::loudness::StereoWeighting loudWeighting_;
+    scalpel::loudness::Windows loudWindows_;
 
     static constexpr int fftOrder = 12;
     static constexpr int fftSize = 1 << fftOrder;
@@ -308,6 +314,8 @@ private:
     std::atomic<float> peakDb { -144.0f };
     std::array<std::atomic<float>, 2> channelPeakDb {{ -144.0f, -144.0f }};
     std::atomic<float> gainReductionDb { 0.0f };
+    std::atomic<float> lufsMomentary { -144.0f };
+    std::atomic<bool> lufsMomentaryValid{false},lufsShortValid{false};
     std::atomic<float> lufsShort { -144.0f };
     std::atomic<float> lufsIntegrated { -144.0f };
 

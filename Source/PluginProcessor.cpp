@@ -901,6 +901,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     bypassMix.reset(sampleRate, 0.005);
     bypassMix.setCurrentAndTargetValue(bypassValue->load() >= 0.5f ? 1.0f : 0.0f);
     inputPeakDb.store(kFloorDb); peakDb.store(kFloorDb); gainReductionDb.store(0);
+    lufsMomentary.store(kFloorDb);lufsMomentaryValid.store(false);lufsShortValid.store(false);
     lufsShort.store(kFloorDb); lufsIntegrated.store(kFloorDb);
     bandTerritoryMeters[0].store(1); bandTerritoryMeters[1].store(0); bandTerritoryMeters[2].store(0); bandTerritoryMeters[3].store(1); bandTerritoryMeters[4].store(0);
     for(auto& peak:bandPeakDb_)peak.store(-144.f);
@@ -940,24 +941,8 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
             }
     }
 
-    juce::dsp::ProcessSpec monoSpec {
-        sampleRate,
-        static_cast<juce::uint32>(samplesPerBlock),
-        1
-    };
-
-    auto hpC = juce::dsp::IIR::Coefficients<float>::makeHighPass(sampleRate, 38.0);
-    auto shC = juce::dsp::IIR::Coefficients<float>::makeHighShelf(sampleRate, 1681.0, 0.7071f, toGain(4.0f));
-
-    for (int c = 0; c < 2; ++c)
-    {
-        loudHp[(size_t)c].reset();
-        loudShelf[(size_t)c].reset();
-        *loudHp[(size_t)c].coefficients = *hpC;
-        *loudShelf[(size_t)c].coefficients = *shC;
-        loudHp[(size_t)c].prepare(monoSpec);
-        loudShelf[(size_t)c].prepare(monoSpec);
-    }
+    loudWeighting_.prepare(sampleRate);
+    loudWindows_.prepare(sampleRate);
 
     analyzerTransport_.reset();
     analyzerHealth_.reset();
@@ -1350,9 +1335,6 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
             const float magnitude = std::abs(x[i]);
             peak = juce::jmax(peak, magnitude);
             channelPeak[(size_t)c] = juce::jmax(channelPeak[(size_t)c], magnitude);
-            float y = loudHp[(size_t)c].processSample(x[i]);
-            y = loudShelf[(size_t)c].processSample(y);
-            weightedEnergy += (double)y * (double)y;
         }
     }
 
@@ -1365,6 +1347,13 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
     for(int i=0;i<n;++i){
         const double l=left[i],r=right[i],m=0.5*(l+r),s=0.5*(l-r);
         leftPower+=l*l;rightPower+=r*r;cross+=l*r;midPower+=m*m;sidePower+=s*s;
+        const double e=loudWeighting_.energy(left[i],right[i]);
+        weightedEnergy+=e;
+        if(loudWindows_.accept(e)){
+            const auto reading=loudWindows_.reading();
+            lufsMomentary.store(reading.momentary);lufsShort.store(reading.shortTerm);
+            lufsMomentaryValid.store(reading.momentaryValid);lufsShortValid.store(reading.shortValid);
+        }
     }
     bandTerritoryMeters[0].store(leftPower>1e-20&&rightPower>1e-20?
         std::clamp(cross/std::sqrt(leftPower*rightPower),-1.0,1.0):1.0);
@@ -1374,17 +1363,14 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
         for(auto& band:bandPeakDb_)band.store(-144.f);
     }
 
-    const auto count = (uint64_t)n * 2u;
+    // Stereo channel energies are summed; normalize by time samples only.
+    const auto count = static_cast<uint64_t>(n);
     integratedEnergy += weightedEnergy;
     integratedSamples += count;
 
-    const double blockMean = count > 0 ? weightedEnergy / (double)count : 0.0;
     const double intMean = integratedSamples > 0 ? integratedEnergy / (double)integratedSamples : 0.0;
-
-    lufsShort.store(blockMean > 1.0e-12
-        ? (float)(-0.691 + 10.0 * std::log10(blockMean)) : kFloorDb);
-    lufsIntegrated.store(intMean > 1.0e-12
-        ? (float)(-0.691 + 10.0 * std::log10(intMean)) : kFloorDb);
+    // Compatibility estimate only; relative/absolute gating follows in P03B.
+    lufsIntegrated.store(scalpel::loudness::toLufs(intMean));
 }
 
 void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch)
