@@ -36,8 +36,33 @@ inline bool verifyScalpelFinish(){
                     if(b->getButtonText()=="MUTE"){
                         if(juce::String(page)!="BAND MODE"||b->getWidth()!=143||b->getHeight()!=32||b->getY()!=542||std::abs(b->getBounds().toFloat().getCentreX()-135.f)>.51f)return fail(__LINE__);
                     }else if(b->getWidth()!=(power?143:154)||b->getHeight()!=(power?46:47))return fail(__LINE__);
-                    auto im=b->createComponentSnapshot(b->getLocalBounds());
-                    for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){auto col=im.getPixelAt(x,y);if(col.getRed()>col.getGreen()+18||col.getGreen()>col.getRed()+18)return fail(__LINE__);}
+                    const auto neutral=[&](const juce::Image& im,const char* phase){
+                        if(!im.isValid())return false;
+                        for(int y=0;y<im.getHeight();++y)for(int x=0;x<im.getWidth();++x){
+                            auto col=im.getPixelAt(x,y);
+                            if(col.getRed()>col.getGreen()+18||col.getGreen()>col.getRed()+18){
+                                std::cerr<<"OMNIS chromatic pixel: "<<b->getButtonText().toStdString()
+                                    <<" page="<<page<<" size="<<size.x<<"x"<<size.y<<" phase="<<phase
+                                    <<" x="<<x<<" y="<<y<<" RGBA="<<(int)col.getRed()<<','
+                                    <<(int)col.getGreen()<<','<<(int)col.getBlue()<<','<<(int)col.getAlpha()<<'\n';
+                                return false;
+                            }
+                        }
+                        return true;
+                    };
+                    if(!neutral(b->createComponentSnapshot(b->getLocalBounds()),"snapshot"))return fail(__LINE__);
+                    // Retain the original tolerance; additionally exercise the actual
+                    // renderer at five pressure levels in both press/release states.
+                    if(dynamic_cast<OmnisClackButton*>(b)){
+                        for(double pressure:{0.,.25,.5,.75,1.})for(bool down:{false,true}){
+                            juce::Image frame(juce::Image::ARGB,b->getWidth(),b->getHeight(),true,juce::SoftwareImageType{});
+                            juce::Graphics g(frame);
+                            scalpel::omnis::oled(g,*b,false,down,pressure);
+                            if(!neutral(frame,down?"press":"release")){
+                                std::cerr<<"pressure="<<pressure<<'\n';return fail(__LINE__);
+                            }
+                        }
+                    }
                 }
             }
             if(button("MUTE")!=nullptr||((button("CLOUD")!=nullptr)!=(juce::String(page)=="ANALYZE")))return fail(__LINE__);
