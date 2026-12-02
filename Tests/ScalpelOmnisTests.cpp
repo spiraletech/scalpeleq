@@ -19,6 +19,21 @@ int main(){
     power.target(1,20000,true);check(!power.active(20000)&&power.sample(20000)==1);
     check(crt(0).width==0&&crt(1).width==1&&crt(1).height==1);
     check(crt(smooth(.35)).width==1&&crt(smooth(.35)).height==0);
+    BlackoutTrajectory blackout;
+    blackout.target(0,100);check(blackout.duration==320&&blackout.sample(100)==1&&blackout.sample(420)==0);
+    blackout.target(1,420);check(blackout.duration==220&&blackout.sample(640)==1);
+    blackout.target(0,640);const double mid=blackout.sample(720);
+    blackout.target(1,720);check(blackout.sample(720)==mid&&blackout.duration==220);
+    blackout.target(1,750);check(blackout.started==720&&blackout.sample(940)==1);
+    blackout.target(0,950,true);check(blackout.sample(950)==0&&!blackout.active(950));
+    ClackMotion clack;
+    check(clack.sample(0)==0);clack.target(true,100);
+    check(clack.sample(100)==0&&clack.sample(145)==1);
+    clack.target(false,110);check(clack.sample(145)==1&&clack.sample(195)==.5&&clack.sample(245)==0);
+    clack.target(true,195);check(clack.sample(195)==.5&&clack.sample(240)==1);
+    clack.target(false,250);check(clack.sample(250)==1&&clack.sample(350)==0);
+    clack.target(true,360,true);check(clack.sample(360)==1);
+    clack.target(false,361,true);check(clack.sample(361)==0);
     Shear s;s.request(1,0,false);
     check(s.extent(0)==1&&s.extent(260)==0&&s.extent(365)==0&&s.extent(625)==1);
     for(int i=0;i<5000;++i){s.request(i%3,i*2.,false);s.tick(i*2.+1,false);check(s.targetMode==i%3);}

@@ -1456,7 +1456,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     carveFrequencyLabel_.setText("FREQUENCY",juce::dontSendNotification);
     carveDepthLabel_.setText("CARVE GAIN",juce::dontSendNotification);
     carveQLabel_.setText("Q WIDTH",juce::dontSendNotification);
-    for(auto* b:{&carveOn_,&carveDynamic_}){
+    for(auto* b:std::array<juce::TextButton*,2>{&carveOn_,&carveDynamic_}){
         b->setClickingTogglesState(true);
         addAndMakeVisible(*b);
     }
@@ -1841,6 +1841,11 @@ void BandsEditor::chooseOpticalCompanion(int slot,bool on){
 }
 void BandsEditor::timerCallback(){
     const double auraNow=juce::Time::getMillisecondCounterHiRes();
+    const bool clackReduced=reducedMotion();
+    for(auto* b:{&mono_,&solo_,&phase_,&limit_,&on_,&off_,&carveOn_,&carveOff_,&heatToggle_,&freezeButton_,&vitalButton_})b->advanceClack(auraNow,clackReduced);
+    for(auto& b:modeButtons_)b.advanceClack(auraNow,clackReduced);
+    for(auto& b:carveSlotButtons_)b.advanceClack(auraNow,clackReduced);
+    for(int i:{0,1,3})opticalButtons_[(size_t)i].advanceClack(auraNow,clackReduced);
     // Host automation and preset recall share the same power authority.
     const bool powered=pval(processor_.apvts,"surgery_bypass")<0.5f;
     graphPower_.setToggleState(powered,juce::dontSendNotification);
