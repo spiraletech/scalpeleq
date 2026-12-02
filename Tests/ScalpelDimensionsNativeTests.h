@@ -75,8 +75,8 @@ inline bool verifyScalpelDimensions(){
                     const bool bottom=t=="OFF"||t=="FREEZE"||t=="RESUME";
                     if(std::abs(r.getCentreX()-135.f)>.002f||std::abs(r.getCentreY()-(bottom?676.142857f:610.142857f))>.002f)return fail(__LINE__);
                 }else{
-                    const bool right=t=="SOLO"||t=="LIMIT"||t=="C2"||t=="C4"||t=="REACTIVE"||t=="GLACIER";
-                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="GLACIER";
+                    const bool right=t=="SOLO"||t=="LIMIT"||t=="C2"||t=="C4"||t=="REACTIVE"||t=="BASIC";
+                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="BASIC";
                     if(std::abs(r.getCentreX()-(right?1166.f:991.f))>.002f||std::abs(r.getCentreY()-(bottom?665.142857f:598.142857f))>.002f)return fail(__LINE__);
                 }
                 const auto actual=b->getBounds().toFloat().transformedBy(b->getTransform()).getCentre();
@@ -101,7 +101,7 @@ inline bool verifyScalpelDimensions(){
     // Optical selection shares the native CARVE 2x2 rectangles.
     auto setHost=[&](const char* id,float v){auto* a=p.apvts.getParameter(id);a->setValueNotifyingHost(a->convertTo0to1(v));pump(25);};
     setHost("scalpel_xray",0.f);
-    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","CLOUD","GLACIER"};
+    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","CLOUD","BASIC"};
     auto lowerExclusive=[&](int selected){
         for(int j=0;j<4;++j){auto* key=button(opticalLabels[(size_t)j]);if(!key||key->getToggleState()!=(j==selected))return false;}
         return true;
@@ -142,7 +142,7 @@ inline bool verifyScalpelDimensions(){
     // Captain correction: exact one companion on native controls while X-RAY
     // is active. An explicit UI choice wins over the previously chosen one.
     setHost("scalpel_xray",1.f);
-    const std::array<const char*,5> companions{"PHANTOM","REACTIVE","CLOUD","GLACIER","HEAT MAP"};
+    const std::array<const char*,5> companions{"PHANTOM","REACTIVE","CLOUD","BASIC","HEAT MAP"};
     auto exclusive=[&](int selected){
         for(int i=0;i<5;++i){auto* key=button(companions[(size_t)i]);if(!key||key->getToggleState()!=(i==selected))return false;}
         return true;
