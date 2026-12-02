@@ -36,10 +36,10 @@ inline RGB anatomical(float u) noexcept {
     return mix(rgb(stops[i]),rgb(stops[i+1]),smooth((u-positions[i])/(positions[i+1]-positions[i])));
 }
 // One companion pigment for both the wrapped faces and narrow-peak/floor
-// fallback. MATRIX replaces the anatomical red/violet pigment instead of
-// mixing complementary hues into a grey or red-biased body.
+// fallback. GLACIER has its own cold blue pigment, independent of the
+// anatomical, thermal and synesthetic palettes.
 inline RGB xrayPigment(float u,int material) noexcept {
-    if(material==3)return rgb(0x72978a); // existing R98 MATRIX surface pigment
+    if(material==3)return rgb(0x83b4c8); // GLACIER, legacy slot 3
     const auto base=anatomical(u);
     return material==1?mix(base,fusion(u),.40f):base;
 }
@@ -108,6 +108,28 @@ inline float liquidRadialScale(float displacement) noexcept {
     return 1.f+.18f*std::tanh(1.75f*displacement);
 }
 inline RGB scale(RGB c,float n) noexcept {return {unit(c.r*n),unit(c.g*n),unit(c.b*n)};}
+// GLACIER R01 — approved ice material study. Depth is normalized within
+// the existing measured silhouette; no new geometry or autonomous motion.
+// Soft ice layers and two restrained internal crystalline reflections.
+inline RGB glacierSurface(float u,float depth,float energy) noexcept {
+    depth=unit(depth);u=unit(u);energy=unit(energy);
+    constexpr std::array<unsigned,4> ice{0xd8f4ff,0x83b4c8,0x3c647c,0x142730};
+    // Broad tonal transition, blended fine facets rather than grid lines.
+    const float layer=(std::min(19.f,std::floor(depth*20.f))+.5f)/20.f;
+    const float d=std::lerp(depth,layer,.35f);
+    auto colour=ramp(ice,unit(.10f+.90f*d));
+    const float tilt=.035f*std::sin(9.f*u);
+    const float q=(depth-.31f-tilt)/.095f;
+    const float glint=std::exp(-q*q);
+    const float q2=(depth-.63f+.5f*tilt)/.046f;
+    const float inner=std::exp(-q2*q2);
+    const float strength=.55f+.45f*smooth(energy/.35f);
+    colour=mix(colour,rgb(ice[0]),.22f*glint*strength);
+    colour=mix(colour,rgb(ice[1]),.12f*inner*strength);
+    // Silence remains handled by the measured coverage; no white fill.
+    return scale(colour,.76f+.24f*strength);
+}
+
 // Apply measured-feature illumination once to a finished pigment, after
 // depth/refraction and thermal hue mapping. Preserve alpha and silhouette.
 // Restrict the effect to HEAT MAP or X-RAY; planar nonthermal materials
@@ -178,7 +200,7 @@ struct Mesh {
             const float radiance=presence*(broad*rear*(.88f+.19f*light)*history.gain+.09f*local+.12f*history.focus*reflection);
             auto base=anatomical(u);
             if(mode==1)base=mix(base,fusion(u),.27f);
-            if(mode==3)base=mix(base,rgb(0x7eaca0),.24f);
+            if(mode==3)base=glacierSurface(u,d,energy);
             if(heat||mode==2)base=mix(base,thermal(unit(.19f+.94f*energy-.29f*d)),(mode==2?.82f:.62f)*smooth(energy/.12f));
             auto colour=scale(base,radiance);
             cells[(size_t)y*columns+x]={colour,presence*(.96f-.10f*d)};
@@ -192,17 +214,18 @@ inline RGB surface(float u,float d,float energy,int mode,bool heat,bool liquid,c
         const float diffuse=.27f+.50f*std::exp(-2.6f*d);
         return scale(primaryPigment(u,0,context),diffuse*(.55f+.45f*smooth(energy/.12f)));
     }
+    if(mode==3&&!heat)return glacierSurface(u,d,energy);
     const float local=liquid?blood::Field::sample(field.optics(),u,d):0.f;
     const float displacement=liquid?blood::Field::sample(field.displacement(),u,d):0.f;
     const auto history=temporal?temporal->sample(u):TemporalAnatomy::Local{};
     const float curve=std::sin(pi*d);
     const float glint=std::pow(unit(.5f+.5f*std::cos(pi*(d-.22f)+.30f*displacement)),8.f);
     const float ridges=std::pow(.5f+.5f*std::cos(2.f*pi*(24.f*d+.07f*displacement)),12.f);
-    const float layer=(mode==3?.22f:.065f)*ridges*std::exp(-2.3f*d);
+    const float layer=.065f*ridges*std::exp(-2.3f*d);
     const float light=(.16f+.35f*std::exp(-2.8f*d)+.19f*glint +liquidReflectance(local)+layer)*history.gain+.08f*history.focus*glint;
     RGB pigment=rgb(0x53555a);
     if(mode==1)pigment=context&&context->adaptiveFusion?context->fusionAt(u):mix(rgb(0x77777d),fusion(u),.45f);
-    if(mode==3)pigment=rgb(0x72978a);
+    if(mode==3)pigment=rgb(0x83b4c8);
     if(heat||mode==2){
         const auto warm=thermal(unit(.20f+.93f*energy-.48f*d));
         // Thermal color is a material pigment, not an opaque layer on top.
@@ -355,7 +378,7 @@ inline RGB rim(float u,float energy,int mode,bool heat,bool xray,const MaterialC
     if(xray)return rgb(0xb8bcc0);
     if(heat||mode==2)return mix(rgb(0xa5829a),rgb(0xe9c891),smooth(energy/.2f));
     if(mode==1)return context&&context->adaptiveFusion?context->fusionAt(u):fusion(u);
-    if(mode==3)return rgb(0xa0c3b5);
+    if(mode==3)return rgb(0xd8f4ff);
     return rgb(0xc0c2c5);
 }
 // Bounded projected triangle rasterizer. Shared edges, no allocations, no GPU.

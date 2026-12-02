@@ -559,7 +559,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 scalpel::optics::WrappedAnatomy mesh;
                 mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
                 wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
-                if(material==3)matrixGrid_.build(mesh,wrappedRaster_);
+                // GLACIER reuses the measured contour and existing X-RAY volume; no grid raster.
                 // The optical lattice is intentionally coarser than the FFT.
                 // Restore narrow measured peaks that fall between mesh columns,
                 // and apply thermal pigment at full raster resolution. Keep the
@@ -592,6 +592,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             :level*std::sqrt(std::max(0.f,1.f-std::pow(2.f*depth-1.f,2.f)));
                         cell=scalpel::optics::anchorFloor(cell,basePigment,depth,level);
                         if(cloudFamily)cell=scalpel::optics::cloudReferenceFinish(cell,basePigment,u,depth,level,span);
+                        if(material==3)cell.colour=scalpel::optics::mix(scalpel::optics::glacierSurface(u,depth,strength),cell.colour,.24f);
                         if(xrayActive_){
                             cell=scalpel::optics::xrayDepthFinish(cell,basePigment,depth,level,span,history.focus);
                             if(depthPixel.valid)cell=scalpel::optics::xrayInspection(cell,basePigment,span,history.focus,depth);
@@ -603,9 +604,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             current=juce::Colour::fromFloatRGBA(pigment.r,pigment.g,pigment.b,current.getFloatAlpha());
                         }
                         const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
-                        const auto lit=material==3
-                            ?scalpel::optics::gridInstrumentColour(base,wrappedRaster_.pixel(x,y).valid?matrixGrid_.at(x,y):scalpel::optics::rectilinearMatrixGrid(x+.5f,y+.5f,pixels.width,pixels.height),u,v,rangeDb,pixels.width,pixels.height,strength)
-                            :thermalFamily?base:scalpel::optics::interpretedLight(base,depth,illumination,xrayActive_,false);
+                        const auto lit=thermalFamily?base:scalpel::optics::interpretedLight(base,depth,illumination,xrayActive_,false);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
                     }
                 }
@@ -626,7 +625,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
                         const auto lit=reactiveOn?scalpel::optics::reactiveThermal(rawDb,depth,materialContext.fusionAt(u)):
                             heatOn?scalpel::optics::calibratedThermal(rawDb,depth):
-                            material==3?scalpel::optics::gridInstrumentColour(rgb,scalpel::optics::planarMatrixGrid(u,depth,level,pixels.width,pixels.height),u,v,rangeDb,pixels.width,pixels.height,energy):rgb;
+                            rgb;
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }
@@ -1525,7 +1524,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     heatToggle_.onClick=[this]{chooseOpticalCompanion(4,heatToggle_.getToggleState());};
     xrayButton_.setClickingTogglesState(true);
     // Optical modes inherit the protected lower 2x2 control block.
-    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","HEATMAP","GRID"};
+    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","HEATMAP","GLACIER"};
     for(int i=0;i<4;++i){
         if(i==2)continue; // legacy optical HEATMAP remains host-automatable.
         auto& b=opticalButtons_[(size_t)i];

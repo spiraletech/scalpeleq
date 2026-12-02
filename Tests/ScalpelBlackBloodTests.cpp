@@ -216,10 +216,10 @@ int main(){
         }
         if(filled<500||dual<filled/2)return 40;
         if(refracted==0)return 49;
-        // R98 MATRIX identity: green remains dominant through the entire
+        // GLACIER identity: cold blue remains dominant through the entire
         // wrapped raster, volume, refraction and anchored lower material.
         raster.render(mesh,frame,60.f,3,nullptr);
-        int matrixVisible=0,matrixGreen=0;
+        int glacierVisible=0,glacierBlue=0;
         for(int y=0;y<72;++y)for(int x=0;x<180;++x){
             const auto& p=raster.pixel(x,y);
             if(!p.valid)continue;
@@ -227,15 +227,15 @@ int main(){
             const auto pigment=xrayPigment(u,3);
             const auto result=raster.refractedVolume(x,y,pigment,255.f,.3f);
             if(result.opacity<.25f)continue;
-            ++matrixVisible;
-            if(result.colour.g>result.colour.r&&result.colour.g>result.colour.b)++matrixGreen;
+            ++glacierVisible;
+            if(result.colour.b>result.colour.g&&result.colour.g>result.colour.r)++glacierBlue;
             const auto foot=anchorFloor(result,pigment,1.f,.8f);
-            if(foot.colour.g<=foot.colour.r)return 51;
+            if(foot.colour.b<=foot.colour.g||foot.colour.g<=foot.colour.r)return 51;
         }
-        if(matrixVisible<500||matrixGreen*100<matrixVisible*98)return 52;
+        if(glacierVisible<500||glacierBlue*100<glacierVisible*98)return 52;
         const auto base=xrayPigment(.18f,0),originalPigment=anatomical(.18f);
         if(base.r!=originalPigment.r||base.g!=originalPigment.g||base.b!=originalPigment.b)return 53;
-        std::cout<<"MATRIX: "<<matrixGreen<<"/"<<matrixVisible<<" green-dominant volume pixels PASS\n";
+        std::cout<<"GLACIER: "<<glacierBlue<<"/"<<glacierVisible<<" cold-blue volume pixels PASS\n";
         raster.render(mesh,frame,60.f,0,nullptr);
         std::cout<<"VITRUM: bounded interior rear sampling, unchanged alpha, no disconnected sampling PASS\n";
         // BLACK BLOOD reactivation: compare the same measured broadband
@@ -515,10 +515,17 @@ int main(){
         const auto body=xrayInspection(source,purple,.5f,.5f,.5f);
         if(none.colour.r!=source.colour.r||body.opacity!=source.opacity
             ||std::abs(body.colour.r-source.colour.r)<.01f)return 92;
-        const auto major=gridInstrumentColour(rgb(0x72978a),0.f,0.f,0.f,60.f,720,144,.8f);
-        const auto between=gridInstrumentColour(rgb(0x72978a),0.f,.025f,.05f,60.f,720,144,.8f);
-        if(major.g<=between.g||!bounded(std::array{major.r,major.g,major.b},0,1))return 93;
-        std::cout<<"OPTICAL FAMILY: violet PHANTOM, absolute thermal hue, fixed grid and depth-gated X-RAY PASS\n";
+        // Replaces the active GRID appearance gate with approved ice.
+        const auto iceFront=glacierSurface(.45f,.05f,.8f);
+        const auto iceRear=glacierSurface(.45f,.95f,.8f);
+        if(iceFront.b<=iceRear.b+.35f||iceFront.g<=iceFront.r
+           ||iceRear.b<=iceRear.g||iceRear.g<=iceRear.r)return 93;
+        for(int x=0;x<=96;++x)for(int y=0;y<=40;++y){
+            const auto ice=glacierSurface(x/96.f,y/40.f,.65f);
+            if(!bounded(std::array{ice.r,ice.g,ice.b},0,1)
+               ||ice.b<ice.g||ice.g<ice.r)return 102;
+        }
+        std::cout<<"OPTICAL FAMILY: violet PHANTOM, absolute thermal hue, GLACIER and depth-gated X-RAY PASS\n";
     }
     // REACTIVE: same thermal luma and level transfer, different chroma
     // from the measured-feature palette. No clipping or signal inflation.
