@@ -151,5 +151,21 @@ int main() {
     producer.join();
     if(!valid||received!=accepted||received==0)return 28;
     std::cout<<"PGA-P02D compact "<<compactCases<<"/64 PASS; descriptor exhaustion and concurrency PASS\n";
+    using scalpel::analysis::AnalyzerFrameContext;
+    using scalpel::analysis::analyzerDisplayCompatible;
+    int displayCases=0;
+    for(bool current:{false,true})
+    for(auto validity:{RoutingValidity::unknown,RoutingValidity::mixed,RoutingValidity::settled})
+    for(bool transition:{false,true})
+    for(unsigned captured:{0u,1u,3u,127u})
+    for(unsigned requested:{0u,1u,3u,127u}){
+        AnalyzerFrameContext f{0,RoutingContext::make(0,0,captured,
+            validity!=RoutingValidity::unknown,transition,1),validity,current};
+        const bool expected=current&&!transition&&captured==requested&&
+            (validity==RoutingValidity::settled||(validity==RoutingValidity::unknown&&requested==0));
+        if(analyzerDisplayCompatible(f,requested)!=expected)return 29;
+        ++displayCases;
+    }
+    std::cout<<"PGA-P02E display compatibility "<<displayCases<<"/192 PASS\n";
     std::cout << "Scalpel analyzer transport counters PASS\n";
 }

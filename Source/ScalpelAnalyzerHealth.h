@@ -84,6 +84,14 @@ struct AnalyzerFrameContext {
     RoutingValidity validity=RoutingValidity::unknown;
     bool current=false;
 };
+// Presentation compatibility is not a claim of settled routing. Unknown
+// legacy/bypassed frames may be displayed only without a SOLO audition.
+inline bool analyzerDisplayCompatible(const AnalyzerFrameContext& frame,unsigned requestedSolo) noexcept {
+    if(!frame.current||frame.validity==RoutingValidity::mixed||
+       frame.routing.transitioning()||frame.routing.soloMask()!=requestedSolo)return false;
+    return frame.validity==RoutingValidity::settled ||
+        (frame.validity==RoutingValidity::unknown&&requestedSolo==0);
+}
 
 // Fixed-memory SPSC transport. Descriptor release publishes both audio and
 // metadata; consumer release returns storage only after reading the payload.

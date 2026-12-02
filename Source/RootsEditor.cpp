@@ -234,18 +234,13 @@ juce::Colour BandsGraph::colour(int bandOrdinal) const {
 }
 void BandsGraph::updateAnalyzer(
     const std::array<float,PRISMVSTAudioProcessor::labBars>& values,
-    const std::array<float,PRISMVSTAudioProcessor::labBars>& pk,int measuredDomain){
+    const std::array<float,PRISMVSTAudioProcessor::labBars>& pk,int measuredDomain,
+    const scalpel::analysis::AnalyzerFrameContext* context){
     // The production timer supplies the domain paired with these bars.
     // Legacy standalone graph fixtures may omit it.
     if(measuredDomain<0)measuredDomain=processor_.getAnalyzerDomain();
     const std::array<float,5> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range")};
     if(options!=paintOptions_){paintOptions_=options;mercuryPaintCount_=0;repaint();}
-    if(!frozen_&&displayDomain_!=measuredDomain){
-        displayDomain_=measuredDomain;
-        spectrumEnvelope_.reset();
-        temporalAnatomy_.clear();
-        repaint();
-    }
     const unsigned soloMask=processor_.getBandSoloMask();
     if(lastSoloGraphMask_!=soloMask){
         lastSoloGraphMask_=soloMask;
@@ -254,6 +249,24 @@ void BandsGraph::updateAnalyzer(
         mercuryPaintCount_=0;repaint();
     }
     if(frozen_)return;
+    if(context&&!scalpel::analysis::analyzerDisplayCompatible(*context,soloMask)){
+        // Preserve the last trace while recovering within the same audition.
+        // Do not relabel old audio as a newly requested SOLO selection.
+        if(displayTraceSoloMask_!=soloMask){
+            displayTraceSoloMask_=soloMask;
+            spectrumEnvelope_.reset();temporalAnatomy_.clear();blood_.clear();
+            bands_.fill(-144.f);peaks_.fill(-144.f);temporalInput_.fill(-144.f);
+            mercuryPaintCount_=0;repaint();
+        }
+        return;
+    }
+    if(displayDomain_!=measuredDomain){
+        displayDomain_=measuredDomain;
+        spectrumEnvelope_.reset();
+        temporalAnatomy_.clear();
+        repaint();
+    }
+    displayTraceSoloMask_=soloMask;
     temporalInput_=values;
     bool peakChanged=false;
     for(int bandOrdinal=0;bandOrdinal<surgery::kBandTerritories;++bandOrdinal){
@@ -1916,8 +1929,9 @@ thresholdLabel_.setText("COMP THRESHOLD",
     // project a different analyzer domain than the accepted band layout.
     processor_.setAnalyzerDomain(static_cast<int>(phaseBand.domain));
     int measuredDomain=0;
-    processor_.copyPrismLabBars(bars,peaks,measuredDomain);
-    graph_.updateAnalyzer(bars,peaks,measuredDomain);
+    scalpel::analysis::AnalyzerFrameContext frameContext;
+    processor_.copyPrismLabBars(bars,peaks,measuredDomain,&frameContext);
+    graph_.updateAnalyzer(bars,peaks,measuredDomain,&frameContext);
     const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
     graph_.setXray(xray);
     const bool blood=pval(processor_.apvts,"black_blood_enabled")>=.5f;

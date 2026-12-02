@@ -217,7 +217,8 @@ public:
     void mouseWheelMove(const juce::MouseEvent&,const juce::MouseWheelDetails&) override;
     void updateAnalyzer(const std::array<float,PRISMVSTAudioProcessor::labBars>&,
                         const std::array<float,PRISMVSTAudioProcessor::labBars>&,
-                        int measuredDomain=-1);
+                        int measuredDomain=-1,
+                        const scalpel::analysis::AnalyzerFrameContext* context=nullptr);
     void updateWeather(const surgery::weather::Snapshot*,double elapsed,bool active,bool reduced,double memory,int style=1);
     const surgery::weather::Meaning& weatherMeaning() const noexcept {return weatherInterpretation_.state();}
     const surgery::weather::Snapshot& weatherMeasured() const noexcept {return weatherInterpretation_.measured();}
@@ -298,6 +299,7 @@ private:
     surgery::LiveSpectrumEnvelope<PRISMVSTAudioProcessor::labBars> spectrumEnvelope_;
     int displayDomain_=0;
     unsigned lastSoloGraphMask_=0;
+    unsigned displayTraceSoloMask_=0; // trace association; independent of live control visibility
     std::array<float,surgery::kBandTerritories> peakReadouts_ {};
     bool hover_=false,frozen_=false,xrayActive_=false,bloodActive_=false;
     juce::Point<float> mouse_;
