@@ -70,7 +70,7 @@ struct MaterialContext {
             const float position=unit(.50f+.26f*(u-.5f)+.20f*(local-meaning.level)
                                       +.24f*(meaning.centroid-.5f));
             const auto perceived=surgery::synesthesia::read(meaning,position,.12f*local);
-            auto colour=mix(anatomical(u),RGB{perceived.r,perceived.g,perceived.b},.70f);
+            auto colour=mix(rgb(0x77777d),RGB{perceived.r,perceived.g,perceived.b},.70f);
             pigment[(size_t)i]=mix(colour,thermal(local),thermalMix);
         }
     }
@@ -292,6 +292,30 @@ inline RGB calibratedThermal(float db,float depth,float lighting=1.f) noexcept {
     const auto pigment=thermal(thermalLevel(db));
     // Neutral scalar illumination preserves the level-coded hue.
     return scale(pigment,(.90f-.24f*unit(depth))*std::clamp(lighting,.70f,1.f));
+}
+// REACTIVE is the calibrated HEAT MAP with an audio-feature-driven chroma
+// transfer. Preserve the thermal RGB luma proxy (not physical luminance),
+// keeping each channel in gamut without clipping or altering the FFT.
+// Wave-derived spectral balance and transient features supply the hue seed.
+inline float thermalLuma(RGB c) noexcept {
+    return .2126f*c.r+.7152f*c.g+.0722f*c.b;
+}
+inline RGB reactiveHeatPigment(float db,RGB hue) noexcept {
+    const auto heat=thermal(thermalLevel(db));
+    const float y=thermalLuma(heat);
+    const float hy=thermalLuma(hue);
+    const RGB d{hue.r-hy,hue.g-hy,hue.b-hy};
+    float chroma=1.f;
+    for(float v:{d.r,d.g,d.b}){
+        if(v>0.f)chroma=std::min(chroma,(1.f-y)/v);
+        else if(v<0.f)chroma=std::min(chroma,-y/v);
+    }
+    const RGB matched{y+chroma*d.r,y+chroma*d.g,y+chroma*d.b};
+    return mix(heat,matched,.85f*smooth(thermalLevel(db)/.12f));
+}
+inline RGB reactiveThermal(float db,float depth,RGB hue,float lighting=1.f) noexcept {
+    return scale(reactiveHeatPigment(db,hue),
+                 (.90f-.24f*unit(depth))*std::clamp(lighting,.70f,1.f));
 }
 // X-RAY 4.0 proposal: show isosurfaces of the modeled optical thickness,
 // not fabricated acoustic depth bins. No physical tomography is claimed.

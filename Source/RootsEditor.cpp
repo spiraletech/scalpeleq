@@ -282,7 +282,7 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     // Retain local context even when the optical toggle is off; never advance on paint.
     if(temporalAnatomy_.advance(temporalInput_,elapsed,reduced)&&(xrayActive_||bloodActive_))repaint();
     const auto companion=scalpel::optics::resolveCompanion(xrayActive_,pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
-    if(companion.liquid||companion.selected==1){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
+    if(companion.liquid){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
         weatherInterpretation_.update(elapsed,memory,true);
@@ -503,9 +503,16 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const auto companion=scalpel::optics::resolveCompanion(xrayActive_,rawHeat,bloodActive_,opticalMode_);
     const bool heatOn=companion.heat,liquidOn=companion.liquid;
     const int material=companion.material;
-    const bool cloudFamily=liquidOn||material==1;
+    const bool cloudFamily=liquidOn;
+    const bool reactiveOn=material==1;
+    const bool thermalFamily=heatOn||reactiveOn;
     scalpel::optics::MaterialContext materialContext;
     materialContext.prepare(companion.selected,weatherInterpretation_.state());
+    // REACTIVE shares HEAT MAP's optical body and lighting, not CLOUD's fluid.
+    scalpel::optics::MaterialContext thermalContext;
+    if(reactiveOn)thermalContext.prepare(4,weatherInterpretation_.state());
+    const auto* bodyContext=reactiveOn?&thermalContext:&materialContext;
+    const int bodyMaterial=reactiveOn?0:material;
     juce::Path spectrumPath,filledPath,peakPath;
     const int N=PRISMVSTAudioProcessor::labBars;
     for(int i=0;i<N;++i){
@@ -551,7 +558,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             if(xrayActive_||cloudFamily){
                 scalpel::optics::WrappedAnatomy mesh;
                 mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
-                wrappedRaster_.render(mesh,displayBands,rangeDb,material,&temporalAnatomy_,&materialContext);
+                wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
                 if(material==3)matrixGrid_.build(mesh,wrappedRaster_);
                 // The optical lattice is intentionally coarser than the FFT.
                 // Restore narrow measured peaks that fall between mesh columns,
@@ -566,7 +573,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const float strength=prism::bands::visual::heatmapStrength(sampleContour(bands_,u));
                     // Fill to the actual graph floor, not a coarse interpolated
                     // mesh boundary. Every active spectral column stays attached.
-                    const auto basePigment=scalpel::optics::primaryPigment(u,material,&materialContext);
+                    const auto basePigment=scalpel::optics::primaryPigment(u,bodyMaterial,bodyContext);
+                    const auto reactiveHue=materialContext.fusionAt(u);
                     const auto history=temporalAnatomy_.sample(u);
                     const float illumination=materialContext.lightAt(u);
                     for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
@@ -589,15 +597,15 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             if(depthPixel.valid)cell=scalpel::optics::xrayInspection(cell,basePigment,span,history.focus,depth);
                         }
                         auto current=juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity);
-                        if(heatOn){
+                        if(thermalFamily){
                             const float light=.70f+.30f*scalpel::blood::unit((current.getFloatRed()+current.getFloatGreen()+current.getFloatBlue())/3.f);
-                            const auto pigment=scalpel::optics::calibratedThermal(rawDb,depth,light);
+                            const auto pigment=reactiveOn?scalpel::optics::reactiveThermal(rawDb,depth,reactiveHue,light):scalpel::optics::calibratedThermal(rawDb,depth,light);
                             current=juce::Colour::fromFloatRGBA(pigment.r,pigment.g,pigment.b,current.getFloatAlpha());
                         }
                         const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
                         const auto lit=material==3
                             ?scalpel::optics::gridInstrumentColour(base,wrappedRaster_.pixel(x,y).valid?matrixGrid_.at(x,y):scalpel::optics::rectilinearMatrixGrid(x+.5f,y+.5f,pixels.width,pixels.height),u,v,rangeDb,pixels.width,pixels.height,strength)
-                            :heatOn?base:scalpel::optics::interpretedLight(base,depth,illumination,xrayActive_,false);
+                            :thermalFamily?base:scalpel::optics::interpretedLight(base,depth,illumination,xrayActive_,false);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
                     }
                 }
@@ -616,7 +624,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         if(v<top)continue;
                         const float depth=(v-top)/level;
                         const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
-                        const auto lit=heatOn?scalpel::optics::calibratedThermal(rawDb,depth):
+                        const auto lit=reactiveOn?scalpel::optics::reactiveThermal(rawDb,depth,materialContext.fusionAt(u)):
+                            heatOn?scalpel::optics::calibratedThermal(rawDb,depth):
                             material==3?scalpel::optics::gridInstrumentColour(rgb,scalpel::optics::planarMatrixGrid(u,depth,level,pixels.width,pixels.height),u,v,rangeDb,pixels.width,pixels.height,energy):rgb;
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
@@ -643,7 +652,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     if(optical&&(heatOn||material==1||material==3||companion.selected==0)&&!xrayActive_){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
-            const auto col=heatOn?scalpel::optics::thermal(scalpel::optics::thermalLevel(temporalInput_[(size_t)i])):
+            const auto col=reactiveOn?scalpel::optics::reactiveHeatPigment(temporalInput_[(size_t)i],materialContext.fusionAt(u)):
+                heatOn?scalpel::optics::thermal(scalpel::optics::thermalLevel(temporalInput_[(size_t)i])):
                 companion.selected==0?scalpel::optics::rgb(0xc0a5e5):
                 scalpel::optics::rim(u,prism::bands::visual::heatmapStrength(bands_[(size_t)i]),material,false,false,&materialContext);
             const auto lit=col;

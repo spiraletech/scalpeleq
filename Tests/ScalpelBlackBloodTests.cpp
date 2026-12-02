@@ -520,6 +520,25 @@ int main(){
         if(major.g<=between.g||!bounded(std::array{major.r,major.g,major.b},0,1))return 93;
         std::cout<<"OPTICAL FAMILY: violet PHANTOM, absolute thermal hue, fixed grid and depth-gated X-RAY PASS\n";
     }
+    // REACTIVE: same thermal luma and level transfer, different chroma
+    // from the measured-feature palette. No clipping or signal inflation.
+    {
+        using namespace scalpel::optics;
+        const RGB violet=rgb(0xb07df4),cyan=rgb(0x27ddff);
+        for(int db=-72;db<=0;++db)for(float d:{0.f,.5f,1.f})for(float light:{.7f,1.f}){
+            const auto heat=calibratedThermal((float)db,d,light);
+            for(auto hue:{violet,cyan}){
+                const auto r=reactiveThermal((float)db,d,hue,light);
+                if(!bounded(std::array{r.r,r.g,r.b},0,1)
+                    ||std::abs(thermalLuma(heat)-thermalLuma(r))>2.e-6f)return 94;
+            }
+        }
+        const auto a=reactiveHeatPigment(-18.f,violet),b=reactiveHeatPigment(-18.f,cyan);
+        if(std::abs(a.r-b.r)+std::abs(a.g-b.g)+std::abs(a.b-b.b)<.10f)return 95;
+        const auto silent=reactiveHeatPigment(-90.f,cyan),cold=thermal(0.f);
+        if(silent.r!=cold.r||silent.g!=cold.g||silent.b!=cold.b)return 96;
+        std::cout<<"REACTIVE: shared HEAT MAP level/luma, wave-driven chroma, bounded gamut PASS\n";
+    }
     // MATRIX: actual projected scaffold stays inside the depth raster.
     // Same geometry before/after grid generation, no energy on silence,
     // deterministic replay, energy-reactive emerald line contrast.
