@@ -1274,26 +1274,31 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
     const int bandOrdinal=selected_/2;
     auto model=loadBandModel();
     juce::PopupMenu menu;
+    // PopupMenu does not inherit the target component's LookAndFeel.
+    menu.setLookAndFeel(&getLookAndFeel());
     if(model.bands[(size_t)bandOrdinal].present){
         juce::PopupMenu routing;
+        routing.setLookAndFeel(&getLookAndFeel());
         const char* domains[]{"STEREO","MID","SIDE"};
-        for(int domain=0;domain<3;++domain){
+        // Match the graph's MID / STEREO / SIDE controls; retain parameter IDs.
+        for(const int domain:{1,0,2}){
             auto candidate=model;
             const bool available=candidate.setDomain(bandOrdinal,static_cast<scalpel::bands::Domain>(domain));
             const auto label=juce::String(domains[domain])+(available?"":" (BAND OVERLAP)");
             routing.addItem(10+domain,label,available,(int)model.bands[(size_t)bandOrdinal].domain==domain);
         }
-        menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))>=.5f);
         menu.addSubMenu("BAND EQ DOMAIN: "+juce::String(domains[(int)model.bands[(size_t)bandOrdinal].domain]),routing);
         menu.addSeparator();
         menu.addItem(3,"REMOVE BAND");
+        menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))>=.5f);
     }else{
         if(bandButton==nullptr)return;
         menu.addItem(6,"ADD BAND",model.restore(bandOrdinal));
     }
     const juce::Component::SafePointer<BandsGraph> safe(this);
     auto options=juce::PopupMenu::Options().withTargetComponent(
-        bandButton!=nullptr?bandButton:this);
+        bandButton!=nullptr?bandButton:this)
+        .withMaximumNumColumns(1).withStandardItemHeight(28);
     if(bandButton==nullptr){
         const auto bounds=getScreenBounds();
         options=options.withTargetScreenArea({screenPoint.x,screenPoint.y,1,1})
