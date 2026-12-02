@@ -169,7 +169,7 @@ public:
             for(auto& f:taps.filters)f.reset();
             gainBands_[(size_t)bandOrdinal]={};
             for(auto& f:bandTerritoryFxBands_[(size_t)bandOrdinal].filters)f.reset();
-            for(auto& f:bandTerritoryMuteBands_[(size_t)bandOrdinal].filters)f.reset();
+            for(auto& f:bandTerritoryMuteBands_[(size_t)bandOrdinal].filters)f={};
             updateSoloBand(bandOrdinal);
         }
     }
