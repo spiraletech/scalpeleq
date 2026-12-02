@@ -340,6 +340,17 @@ inline bool verifySonarRecovery(){
        ||!save(iceDepth,"surgery-ui-GLACIER-XRAY.png")
        ||graph->spectralMetrics().loudestHz!=common.loudestHz
        ||graph->spectralMetrics().loudestDb!=common.loudestDb)return false;
+    // Record HEAT MAP and REACTIVE with X-RAY on, same frozen signal.
+    // Existing family capture set already covers the planar forms.
+    set("black_blood_optics",0);set("aura_color",1);pump(50);
+    const auto thermalDepth=graph->createComponentSnapshot(graph->getLocalBounds());
+    set("aura_color",0);set("black_blood_optics",1);pump(50);
+    const auto reactiveDepth=graph->createComponentSnapshot(graph->getLocalBounds());
+    if(!thermalDepth.isValid()||!reactiveDepth.isValid()
+       ||!save(thermalDepth,"surgery-ui-HEATMAP-R02-XRAY.png")
+       ||!save(reactiveDepth,"surgery-ui-REACTIVE-R02-XRAY.png")
+       ||graph->spectralMetrics().loudestHz!=common.loudestHz
+       ||graph->spectralMetrics().loudestDb!=common.loudestDb)return false;
     set("black_blood_optics",0);pump(50);
     // Evidence only: color-distance statistics are diagnostic, not an
     // acceptance claim. The floor and existing heat visibility gates remain.

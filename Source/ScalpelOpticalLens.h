@@ -3,6 +3,7 @@
 // No GPU, audio DSP, or claim of recovering the missing original renderer.
 #include "ScalpelBlackBlood.h"
 #include "ScalpelTemporalAnatomy.h"
+#include "ScalpelCloudR05.h"
 #include "SurgerySynesthesia.h"
 #include <array>
 #include <algorithm>
@@ -245,30 +246,26 @@ inline RGB heatPigment(RGB material,float measuredStrength,float depth) noexcept
     const float contrast=.55f+.45f*brightness;
     return mix(material,scale(pigment,contrast),.88f*smooth(measuredStrength/.16f)*(.86f+.14f*(1.f-depth)));
 }
-// CLOUD / LAB-109: the Captain's corrected primary candid form.
-// Reconstruct the reference's wide violet/red bass tissue, silver mid/high
-// shoulder, nested depth faces and dark rear. This is a live material
-// calibration fitted to the reference, not a baked image or FFT replacement.
-// Preserve the original LIQUID field's mesh displacement and refraction.
-inline Cell cloudReferenceFinish(Cell source,RGB pigment,float u,float depth,
-                                 float level,float measuredSpan) noexcept {
+// CLOUD R05: exact normalized pigment sampling from the approved lab.
+// 80% nearest face / 20% bilinear interpolation, no spectral deformation.
+inline RGB cloudR05Field(float u,float depth) noexcept {
+    const float px=unit(u)*(cloudr05::frequencyNodes-1);
+    const float py=unit(depth)*(cloudr05::depthNodes-1);
+    const int i=std::min(cloudr05::frequencyNodes-2,(int)px);
+    const int j=std::min(cloudr05::depthNodes-2,(int)py);
+    const auto at=[](int x,int y){return rgb(cloudr05::pigment[(size_t)y*cloudr05::frequencyNodes+x]);};
+    const auto blend=mix(mix(at(i,j),at(i+1,j),px-i),
+                         mix(at(i,j+1),at(i+1,j+1),px-i),py-j);
+    const auto facet=at((int)std::floor(px+.5f),(int)std::floor(py+.5f));
+    return mix(blend,facet,.80f);
+}
+inline Cell cloudReferenceFinish(Cell source,RGB /*pigment*/,float u,float depth,
+                                 float level,float /*measuredSpan*/) noexcept {
     if(level<=0.f||source.opacity<=0.f)return {};
-    u=unit(u);depth=unit(depth);
-    // Fine, partially blended facets follow the local cross-section.
-    const float layer=(std::min(15.f,std::floor(depth*16.f))+.5f)/16.f;
-    const float d=std::lerp(depth,layer,.52f);
-    const float bass=1.f-smooth((u-.23f)/.19f);
-    const float q=(d-.39f)/.26f;
-    const float ridge=std::exp(-q*q);
-    const float upper=.28f+.78f*ridge;
-    const float rear=1.f-.51f*smooth((d-.62f)/.38f);
-    const float broad=.96f-.38f*smooth((d-.68f)/.32f);
-    const float illumination=std::lerp(upper*rear,broad,bass);
-    const float thickness=.93f+.07f*smooth(unit(measuredSpan)/.35f);
-    const auto calibrated=scale(pigment,illumination*thickness);
-    // Preserve a bounded contribution from measured mesh normals,
-    // fluid history, rear refraction and real optical path length.
-    source.colour=mix(calibrated,source.colour,.14f);
+    // Retain 10% of native live mesh reflectance/refraction for motion;
+    // the approved fitted pigment supplies the dominant 90%.
+    // Keep coverage, measured envelope and independent X-RAY untouched.
+    source.colour=mix(cloudR05Field(u,depth),source.colour,.10f);
     return source;
 }
 // X-RAY anatomical depth transfer. The original wrapped raster produces
@@ -313,10 +310,18 @@ inline Cell xrayDepthFinish(Cell source,RGB pigment,float depth,float level,
 inline float thermalLevel(float db) noexcept {
     return std::isfinite(db)?unit((db+60.f)/60.f):0.f;
 }
-inline RGB calibratedThermal(float db,float depth,float lighting=1.f) noexcept {
-    const auto pigment=thermal(thermalLevel(db));
-    // Neutral scalar illumination preserves the level-coded hue.
-    return scale(pigment,(.90f-.24f*unit(depth))*std::clamp(lighting,.70f,1.f));
+// HEAT MAP R02 approved anchors: -60, -45, -30, -15, 0 dBFS.
+// The row is a threshold under the measured curve, not a second measured
+// frequency bin. Cap it at raw local dBFS so display decay cannot inflate it.
+inline RGB thermalR02(float db) noexcept {
+    return ramp(std::array<unsigned,5>{0x160f1b,0x592a4e,0xaf3b3e,0xebb975,0xffedc1},thermalLevel(db));
+}
+inline float thermalThresholdDb(float measuredDb,float rowDb) noexcept {
+    if(!std::isfinite(measuredDb)||!std::isfinite(rowDb))return -144.f;
+    return std::min(measuredDb,rowDb);
+}
+inline RGB calibratedThermal(float db,float /*depth*/,float lighting=1.f) noexcept {
+    return scale(thermalR02(db),std::clamp(lighting,.70f,1.f));
 }
 // REACTIVE is the calibrated HEAT MAP with an audio-feature-driven chroma
 // transfer. Preserve the thermal RGB luma proxy (not physical luminance),
@@ -326,7 +331,7 @@ inline float thermalLuma(RGB c) noexcept {
     return .2126f*c.r+.7152f*c.g+.0722f*c.b;
 }
 inline RGB reactiveHeatPigment(float db,RGB hue) noexcept {
-    const auto heat=thermal(thermalLevel(db));
+    const auto heat=thermalR02(db);
     const float y=thermalLuma(heat);
     const float hy=thermalLuma(hue);
     const RGB d{hue.r-hy,hue.g-hy,hue.b-hy};
@@ -339,9 +344,8 @@ inline RGB reactiveHeatPigment(float db,RGB hue) noexcept {
     // Fade from neutral cold, not the thermal palette's purple shadow.
     return mix(RGB{y,y,y},matched,.90f*smooth(thermalLevel(db)/.12f));
 }
-inline RGB reactiveThermal(float db,float depth,RGB hue,float lighting=1.f) noexcept {
-    return scale(reactiveHeatPigment(db,hue),
-                 (.90f-.24f*unit(depth))*std::clamp(lighting,.70f,1.f));
+inline RGB reactiveThermal(float db,float /*depth*/,RGB hue,float lighting=1.f) noexcept {
+    return scale(reactiveHeatPigment(db,hue),std::clamp(lighting,.70f,1.f));
 }
 // X-RAY 4.0 proposal: show isosurfaces of the modeled optical thickness,
 // not fabricated acoustic depth bins. No physical tomography is claimed.

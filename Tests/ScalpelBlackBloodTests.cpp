@@ -480,18 +480,19 @@ int main(){
             const auto p=anatomical(u);
             return cloudReferenceFinish({scale(p,.5f),.92f},p,u,d,level,.5f);
         };
-        const auto luma=[](RGB c){return .2126f*c.r+.7152f*c.g+.0722f*c.b;};
-        const auto bassTop=shade(.08f,.15f,.8f),bassBody=shade(.08f,.50f,.8f);
-        const auto midTop=shade(.55f,.05f,.8f),midBody=shade(.55f,.39f,.8f),midRear=shade(.55f,.95f,.8f);
-        if(std::abs(luma(bassTop.colour)-luma(bassBody.colour))>.045f
-           ||luma(midBody.colour)-luma(midTop.colour)<.15f
-           ||luma(midBody.colour)-luma(midRear.colour)<.15f)return 86;
+        // R05 source table is the approved lab specimen, not the former
+        // analytic gradient. Assert exact source nodes and facet interpolation.
+        const auto distance=[](RGB a,RGB b){return std::max({std::abs(a.r-b.r),std::abs(a.g-b.g),std::abs(a.b-b.b)});};
+        for(int j=0;j<=16;++j)for(int i=0;i<=96;++i)
+            if(distance(cloudR05Field(i/96.f,j/16.f),rgb(cloudr05::pigment[(size_t)j*97+i]))>2.e-6f)return 86;
+        const auto a=rgb(cloudr05::pigment[0]),b=rgb(cloudr05::pigment[1]);
+        if(distance(cloudR05Field(.25f/96.f,0.f),mix(mix(a,b,.25f),a,.8f))>2.e-6f)return 86;
         for(int i=0;i<=32;++i)for(int j=0;j<=32;++j){
             const auto cell=shade(i/32.f,j/32.f,.8f);
             if(cell.opacity!=.92f||!bounded(std::array{cell.colour.r,cell.colour.g,cell.colour.b},0,1))return 87;
         }
         if(shade(.5f,.5f,0.f).opacity!=0.f)return 88;
-        std::cout<<"CLOUD LAB-109: broad bass face, silver shoulder, rear contrast and unchanged coverage PASS\n";
+        std::cout<<"CLOUD R05: all 1649 source nodes, facet interpolation and unchanged coverage PASS\n";
     }
     // Optical family: violet PHANTOM, reactive pigment on CLOUD anatomy,
     // absolute thermal calibration, fixed instrument grid, and modeled
@@ -505,6 +506,14 @@ int main(){
         if(!(purple.b>purple.r&&purple.r>purple.g))return 89;
         if(thermalLevel(-60.f)!=0.f||thermalLevel(-30.f)!=.5f
             ||thermalLevel(0.f)!=1.f||thermalLevel(-90.f)!=0.f)return 90;
+        const std::array<unsigned,5> expected{0x160f1b,0x592a4e,0xaf3b3e,0xebb975,0xffedc1};
+        for(int i=0;i<5;++i){
+            const auto c=thermalR02(-60.f+15.f*i),e=rgb(expected[(size_t)i]);
+            if(std::abs(c.r-e.r)>1.e-6f||std::abs(c.g-e.g)>1.e-6f||std::abs(c.b-e.b)>1.e-6f)return 103;
+        }
+        if(thermalThresholdDb(-18.f,-30.f)!=-30.f||thermalThresholdDb(-40.f,-30.f)!=-40.f
+            ||thermalThresholdDb(-144.f,-20.f)!=-144.f
+            ||thermalThresholdDb(-18.f,-60.f*.5f)!=thermalThresholdDb(-18.f,-120.f*.25f))return 104;
         for(float db:{-55.f,-30.f,-5.f}){
             const auto a=calibratedThermal(db,0.f),b=calibratedThermal(db,1.f);
             if(std::abs(a.r*b.g-a.g*b.r)>1.e-6f
@@ -542,7 +551,7 @@ int main(){
         }
         const auto a=reactiveHeatPigment(-18.f,amber),b=reactiveHeatPigment(-18.f,cyan);
         if(std::abs(a.r-b.r)+std::abs(a.g-b.g)+std::abs(a.b-b.b)<.10f)return 95;
-        const auto silent=reactiveHeatPigment(-90.f,cyan),cold=thermal(0.f);
+        const auto silent=reactiveHeatPigment(-90.f,cyan),cold=thermalR02(-60.f);
         if(silent.r!=silent.g||silent.g!=silent.b
             ||std::abs(thermalLuma(silent)-thermalLuma(cold))>2.e-6f)return 96;
         // Protect the distinct hue families over a sweep of actual feature

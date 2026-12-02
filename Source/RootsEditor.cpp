@@ -600,7 +600,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         auto current=juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity);
                         if(thermalFamily){
                             const float light=.70f+.30f*scalpel::blood::unit((current.getFloatRed()+current.getFloatGreen()+current.getFloatBlue())/3.f);
-                            const auto pigment=reactiveOn?scalpel::optics::reactiveThermal(rawDb,depth,reactiveHue,light):scalpel::optics::calibratedThermal(rawDb,depth,light);
+                            const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
+                            const auto pigment=reactiveOn?scalpel::optics::reactiveThermal(threshold,depth,reactiveHue,light):scalpel::optics::calibratedThermal(threshold,depth,light);
                             current=juce::Colour::fromFloatRGBA(pigment.r,pigment.g,pigment.b,current.getFloatAlpha());
                         }
                         const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
@@ -623,8 +624,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         if(v<top)continue;
                         const float depth=(v-top)/level;
                         const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
-                        const auto lit=reactiveOn?scalpel::optics::reactiveThermal(rawDb,depth,materialContext.fusionAt(u)):
-                            heatOn?scalpel::optics::calibratedThermal(rawDb,depth):
+                        const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
+                        const auto lit=reactiveOn?scalpel::optics::reactiveThermal(threshold,depth,materialContext.fusionAt(u)):
+                            heatOn?scalpel::optics::calibratedThermal(threshold,depth):
                             rgb;
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
@@ -651,8 +653,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     if(optical&&(heatOn||material==1||material==3||companion.selected==0)&&!xrayActive_){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
-            const auto col=reactiveOn?scalpel::optics::reactiveHeatPigment(temporalInput_[(size_t)i],materialContext.fusionAt(u)):
-                heatOn?scalpel::optics::thermal(scalpel::optics::thermalLevel(temporalInput_[(size_t)i])):
+            const float threshold=scalpel::optics::thermalThresholdDb(temporalInput_[(size_t)i],displayBands[(size_t)i]);
+            const auto col=reactiveOn?scalpel::optics::reactiveHeatPigment(threshold,materialContext.fusionAt(u)):
+                heatOn?scalpel::optics::thermalR02(threshold):
                 companion.selected==0?scalpel::optics::rgb(0xc0a5e5):
                 scalpel::optics::rim(u,prism::bands::visual::heatmapStrength(bands_[(size_t)i]),material,false,false,&materialContext);
             const auto lit=col;
