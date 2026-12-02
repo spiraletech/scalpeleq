@@ -36,6 +36,52 @@ private:
     int count_=0,hop_=0;
 };
 
+// Routing context is captured on the audio producer, never inferred by
+// the delayed FFT worker. "Settled" describes routing authority, not every
+// internal filter or dynamics envelope.
+enum class RoutingValidity : unsigned { unknown, mixed, settled };
+struct RoutingContext {
+    std::uint64_t token=0;
+    static RoutingContext make(int projection,int master,unsigned solo,
+                               bool known,bool transition,std::uint64_t revision) noexcept {
+        return { (revision<<16) | (static_cast<std::uint64_t>(projection)&3u)
+            | ((static_cast<std::uint64_t>(master)&3u)<<2)
+            | ((static_cast<std::uint64_t>(solo)&127u)<<4)
+            | (known?1ull<<11:0) | (transition?1ull<<12:0) };
+    }
+    int projection() const noexcept {return static_cast<int>(token&3u);}
+    int master() const noexcept {return static_cast<int>((token>>2)&3u);}
+    unsigned soloMask() const noexcept {return static_cast<unsigned>((token>>4)&127u);}
+    bool known() const noexcept {return (token&(1ull<<11))!=0;}
+    bool transitioning() const noexcept {return (token&(1ull<<12))!=0;}
+    std::uint64_t revision() const noexcept {return token>>16;}
+};
+template<int Window> class RoutingWindow {
+    static_assert(Window>0);
+public:
+    void reset() noexcept {*this={};}
+    void accept(RoutingContext value,bool gap) noexcept {
+        if(gap||run_==0||value.token!=last_.token)run_=1;
+        else if(run_<Window)++run_;
+        last_=value;
+    }
+    RoutingContext latest() const noexcept {return last_;}
+    RoutingValidity validity() const noexcept {
+        if(run_==0)return RoutingValidity::unknown;
+        if(run_<Window||last_.transitioning())return RoutingValidity::mixed;
+        return last_.known()?RoutingValidity::settled:RoutingValidity::unknown;
+    }
+private:
+    RoutingContext last_{};
+    int run_=0;
+};
+struct AnalyzerFrameContext {
+    std::uint64_t first=0;
+    RoutingContext routing{};
+    RoutingValidity validity=RoutingValidity::unknown;
+    bool current=false;
+};
+
 // Diagnostics only. All updates are bounded, lock-free atomic operations;
 // none of these counters participates in audio processing or EQ decisions.
 struct AnalyzerHealthSnapshot {

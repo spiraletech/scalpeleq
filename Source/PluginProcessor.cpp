@@ -966,6 +966,9 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     analyzerNextPosition_=0;
     analyzerLossEnd_.store(0,std::memory_order_relaxed);
     analyzerContinuity_.reset();
+    analyzerRoutingWindow_.reset();
+    analyzerLayoutRevision_=1;
+    analyzerChunkSoloMixed_=false;
     fftFifo.fill(0.0f);fftRightFifo.fill(0.0f);leftSpectralPower.fill(0.0f);
     fftData.fill(0.0f);
     labAnalyzer.reset();
@@ -978,6 +981,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
         measuredAnalyzerDomain_.store(lastAnalyzerDomain_);
         publishedAnalyzerFirst_=0;
         publishedAnalyzerValid_=false;
+        publishedAnalyzerContext_={};
     }
     prepareWeatherAnalysis();
 
@@ -1139,7 +1143,7 @@ void PRISMVSTAudioProcessor::processSevenSectionEngine(juce::AudioBuffer<float>&
     }
 }
 
-void PRISMVSTAudioProcessor::pushAnalyzerSamples(const juce::AudioBuffer<float>& buffer)
+void PRISMVSTAudioProcessor::pushAnalyzerSamples(const juce::AudioBuffer<float>& buffer, scalpel::analysis::RoutingContext context)
 {
     const int requested = buffer.getNumSamples();
     if(requested<=0)return;
@@ -1155,6 +1159,7 @@ void PRISMVSTAudioProcessor::pushAnalyzerSamples(const juce::AudioBuffer<float>&
         analyzerQueue[(size_t)(start1 + i)] = left[i];
         analyzerRightQueue[(size_t)(start1 + i)] = right[i];
         analyzerPositions_[(size_t)(start1+i)]=first+static_cast<std::uint64_t>(i);
+        analyzerRouting_[(size_t)(start1+i)]=context;
     }
 
     for (int i = 0; i < size2; ++i)
@@ -1163,6 +1168,7 @@ void PRISMVSTAudioProcessor::pushAnalyzerSamples(const juce::AudioBuffer<float>&
         analyzerQueue[(size_t)(start2 + i)] = left[source];
         analyzerRightQueue[(size_t)(start2 + i)] = right[source];
         analyzerPositions_[(size_t)(start2+i)]=first+static_cast<std::uint64_t>(source);
+        analyzerRouting_[(size_t)(start2+i)]=context;
     }
 
     const int written = size1 + size2;
@@ -1192,9 +1198,9 @@ void PRISMVSTAudioProcessor::runAnalyzerThread()
             analyzerFifo.prepareToRead(amount, start1, size1, start2, size2);
 
             for (int i = 0; i < size1; ++i)
-                consumeAnalyzerSample(analyzerQueue[(size_t)(start1 + i)],analyzerRightQueue[(size_t)(start1 + i)],analyzerPositions_[(size_t)(start1+i)]);
+                consumeAnalyzerSample(analyzerQueue[(size_t)(start1 + i)],analyzerRightQueue[(size_t)(start1 + i)],analyzerPositions_[(size_t)(start1+i)],analyzerRouting_[(size_t)(start1+i)]);
             for (int i = 0; i < size2; ++i)
-                consumeAnalyzerSample(analyzerQueue[(size_t)(start2 + i)],analyzerRightQueue[(size_t)(start2 + i)],analyzerPositions_[(size_t)(start2+i)]);
+                consumeAnalyzerSample(analyzerQueue[(size_t)(start2 + i)],analyzerRightQueue[(size_t)(start2 + i)],analyzerPositions_[(size_t)(start2+i)],analyzerRouting_[(size_t)(start2+i)]);
 
             analyzerFifo.finishedRead(size1 + size2);
             if (analyzerWorker.threadShouldExit())
@@ -1203,9 +1209,10 @@ void PRISMVSTAudioProcessor::runAnalyzerThread()
     }
 }
 
-void PRISMVSTAudioProcessor::consumeAnalyzerSample(float left, float right, std::uint64_t position)
+void PRISMVSTAudioProcessor::consumeAnalyzerSample(float left, float right, std::uint64_t position, scalpel::analysis::RoutingContext context)
 {
     const auto event=analyzerContinuity_.accept(position);
+    analyzerRoutingWindow_.accept(context,event.gap);
     if(event.gap){
         fftWritePos=0;
         labAnalyzer.reset();
@@ -1220,11 +1227,10 @@ void PRISMVSTAudioProcessor::consumeAnalyzerSample(float left, float right, std:
 
 void PRISMVSTAudioProcessor::renderSpectrumFrame()
 {
-    const int masterDomain=getMasterDomain();
-    // SOLO may audition several distinct EQ domains at once. In that
-    // case the selected band is only editing focus: measure the complete
-    // audible master monitor, never silently project it onto that band.
-    const int domain=(masterDomain!=0||getBandSoloMask()!=0)?masterDomain:analyzerDomain_.load();
+    // The mathematical projection is captured with the newest sample.
+    // Mixed/unknown routing remains explicitly distinguishable from it.
+    const auto routing=analyzerRoutingWindow_.latest();
+    const int domain=routing.projection();
     if(domain!=lastAnalyzerDomain_){
         labAnalyzer.reset();
         lastAnalyzerDomain_=domain;
@@ -1294,6 +1300,7 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
         if(!analyzerContinuity_.current(analyzerLossEnd_.load(std::memory_order_acquire)))return;
         publishedAnalyzerFirst_=analyzerContinuity_.first();
         publishedAnalyzerValid_=true;
+        publishedAnalyzerContext_={publishedAnalyzerFirst_,routing,analyzerRoutingWindow_.validity(),true};
         for (int i = 0; i < labBars; ++i)
         {
             labDb[(size_t)i].store(labFrame[(size_t)i].db);
@@ -1331,10 +1338,15 @@ void PRISMVSTAudioProcessor::copyPrismLabBars(
 
 void PRISMVSTAudioProcessor::copyPrismLabBars(
     std::array<float, labBars>& db,
-    std::array<float, labBars>& peakValues, int& measuredDomain) const noexcept
+    std::array<float, labBars>& peakValues, int& measuredDomain,
+    scalpel::analysis::AnalyzerFrameContext* context) const noexcept
 {
     const std::lock_guard<std::mutex> lock(analyzerPublicationMutex_);
     measuredDomain=measuredAnalyzerDomain_.load();
+    if(context){
+        *context=publishedAnalyzerContext_;
+        context->current=publishedAnalyzerValid_ && publishedAnalyzerFirst_>=analyzerLossEnd_.load(std::memory_order_acquire);
+    }
     for (int i = 0; i < labBars; ++i)
     {
         db[(size_t)i] = labDb[(size_t)i].load();
@@ -1429,8 +1441,16 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
             bandTerritoryParameters[(size_t)bandOrdinal].values[3]->load()));
         band.links={}; // relationships are message-thread state, not DSP data
     }
-    if((editSequence%2)==0&&editSequence==magneticEditSequence.load()&&realtimeModel.valid())
+    if((editSequence%2)==0&&editSequence==magneticEditSequence.load()&&realtimeModel.valid()){
+        bool changed=false;
+        for(int i=0;i<numSections;++i){
+            const auto& a=realtimeBandModel_.bands[(size_t)i];
+            const auto& b=realtimeModel.bands[(size_t)i];
+            changed|=a.present!=b.present||a.left!=b.left||a.right!=b.right||a.domain!=b.domain;
+        }
+        if(changed)++analyzerLayoutRevision_;
         realtimeBandModel_=realtimeModel;
+    }
     // Presence and routing must come from the same accepted layout as the
     // boundaries. Mixing a rejected domain with accepted frequencies can
     // still send two overlapping bands to the same DSP path.
@@ -1442,6 +1462,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     // but they are no longer exposed or allowed to alter this audio path.
     bandTerritoriesEngine.setSpace(50.0);
     bandTerritoriesEngine.setMono(false);
+    analyzerChunkSoloMixed_=bandTerritoriesEngine.bandSoloMask()!=soloMask||bandTerritoriesEngine.soloTransitionSamplesRemaining()>0;
     bandTerritoriesEngine.setBandSoloMask(soloMask);
     for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
         bandTerritoriesEngine.setBandTerritoryGain(bandOrdinal,bandTerritoryParameters[(size_t)bandOrdinal].values[0]->load());
@@ -1568,8 +1589,15 @@ void PRISMVSTAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             dryScratch.copyFrom(c, 0, buffer, c, offset, count);
         float* channels[] = { buffer.getWritePointer(0, offset), buffer.getWritePointer(1, offset) };
         juce::AudioBuffer<float> chunk(channels, 2, count);
-        if (engineMode->load() >= 0.5f) processBandsEngine(chunk, bandPeakEpoch);
+        const bool modern=engineMode->load()>=0.5f;
+        const bool transitioning=masterMidGain_.isSmoothing()||masterSideGain_.isSmoothing()||bypassMix.isSmoothing();
+        const bool bypassed=bypassMix.getCurrentValue()>=1.f;
+        if (modern) processBandsEngine(chunk, bandPeakEpoch);
         else processSevenSectionEngine(chunk);
+        const unsigned capturedSolo=modern?bandTerritoriesEngine.bandSoloMask():getBandSoloMask();
+        const int projection=(masterDomain!=0||capturedSolo!=0)?masterDomain:analyzerDomain_.load();
+        const auto routing=scalpel::analysis::RoutingContext::make(projection,masterDomain,capturedSolo,
+            modern&&!bypassed,transitioning||(modern&&analyzerChunkSoloMixed_),modern?analyzerLayoutRevision_:0);
         for (int i = 0; i < count; ++i)
         {
             const float gain=outputTrimSmoother.getNextValue();
@@ -1585,8 +1613,8 @@ void PRISMVSTAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             channels[0][i]=bypass>=1.f?dryL:wetL+bypass*(dryL-wetL);
             channels[1][i]=bypass>=1.f?dryR:wetR+bypass*(dryR-wetR);
         }
+        pushAnalyzerSamples(chunk,routing);
     }
-    pushAnalyzerSamples(buffer);
     updateMeters(buffer, bandPeakEpoch);
 }
 

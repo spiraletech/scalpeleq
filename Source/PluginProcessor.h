@@ -74,7 +74,8 @@ public:
                           std::array<float, labBars>& peakDb) const noexcept;
     // Worker/message-thread snapshot: values and measured projection are paired.
     void copyPrismLabBars(std::array<float, labBars>& db,
-                          std::array<float, labBars>& peakDb, int& measuredDomain) const noexcept;
+                          std::array<float, labBars>& peakDb, int& measuredDomain,
+                          scalpel::analysis::AnalyzerFrameContext* context=nullptr) const noexcept;
     // Display/diagnostics only: false before a complete frame or after loss.
     bool isAnalyzerFrameCurrent() const noexcept;
     // Read-only diagnostics for a Windows baseline harness; never used for DSP.
@@ -254,6 +255,11 @@ private:
     juce::AbstractFifo analyzerFifo { analyzerQueueSize };
     std::array<float, analyzerQueueSize> analyzerQueue {}, analyzerRightQueue {};
     std::array<std::uint64_t, analyzerQueueSize> analyzerPositions_{};
+    std::array<scalpel::analysis::RoutingContext, analyzerQueueSize> analyzerRouting_{};
+    std::uint64_t analyzerLayoutRevision_=1; // producer only
+    bool analyzerChunkSoloMixed_=false; // producer only
+    scalpel::analysis::RoutingWindow<fftSize> analyzerRoutingWindow_; // worker only
+    scalpel::analysis::AnalyzerFrameContext publishedAnalyzerContext_{}; // publication mutex
     std::uint64_t analyzerNextPosition_=0; // single audio producer
     std::atomic<std::uint64_t> analyzerLossEnd_{0};
     static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
@@ -311,9 +317,9 @@ private:
     void processSevenSectionEngine(juce::AudioBuffer<float>& buffer);
     void processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch);
     void updateMeters(const juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch);
-    void pushAnalyzerSamples(const juce::AudioBuffer<float>& buffer);
+    void pushAnalyzerSamples(const juce::AudioBuffer<float>& buffer, scalpel::analysis::RoutingContext context);
     void runAnalyzerThread();
-    void consumeAnalyzerSample(float left, float right, std::uint64_t position);
+    void consumeAnalyzerSample(float left, float right, std::uint64_t position, scalpel::analysis::RoutingContext context);
     void renderSpectrumFrame();
 
     static float read(const juce::AudioProcessorValueTreeState& state, const juce::String& id);
