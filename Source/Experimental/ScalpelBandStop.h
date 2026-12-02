@@ -80,6 +80,9 @@ public:
         return y;
     }
     void reset() noexcept {
+        // Keep the latest accepted coefficients when clearing history.
+        if(havePending_)banks_[current_]=pending_;
+        else if(fading_)current_=1-current_;
         for(auto& bank:banks_)bank.reset();
         pending_.reset();
         fading_=false;havePending_=false;position_=0;
