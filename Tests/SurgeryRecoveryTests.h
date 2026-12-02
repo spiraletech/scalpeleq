@@ -347,7 +347,7 @@ inline bool verifySonarRecovery(){
     // Record every primary form without X-RAY on the same frozen signal.
     // Stable parameter ordinals are deliberately retained.
     set("scalpel_xray",0);
-    const Specimen family[]={{"CLOUD",0,1,0},{"REACTIVE",1,0,0},{"PHANTOM",0,0,0},{"GLACIER",3,0,0},{"HEAT-MAP",0,0,1}};
+    const Specimen family[]={{"CLOUD",0,1,0},{"REACTIVE",1,0,0},{"PHANTOM",0,0,0},{"BASIC",3,0,0},{"HEAT-MAP",0,0,1}};
     for(const auto& s:family){
         set("black_blood_optics",s.optical);set("black_blood_enabled",s.liquid);set("aura_color",s.heat);pump(50);
         auto image=graph->createComponentSnapshot(graph->getLocalBounds());
@@ -366,14 +366,14 @@ inline bool verifySonarRecovery(){
        ||graph->spectralMetrics().loudestHz!=common.loudestHz
        ||graph->spectralMetrics().loudestDb!=common.loudestDb)return false;
     set("scalpel_xray",0);pump(50);
-    // Compare GLACIER's two projections on the identical frozen input.
+    // Compare BASIC with TRACE OFF/ON on the identical frozen input.
     set("aura_color",0);set("black_blood_enabled",0);set("black_blood_optics",3);pump(50);
     const auto icePlanar=graph->createComponentSnapshot(graph->getLocalBounds());
     set("scalpel_xray",1);pump(50);
     const auto iceDepth=graph->createComponentSnapshot(graph->getLocalBounds());
     if(!icePlanar.isValid()||!iceDepth.isValid()
-       ||!save(icePlanar,"surgery-ui-GLACIER-OFF.png")
-       ||!save(iceDepth,"surgery-ui-GLACIER-XRAY.png")
+       ||!save(icePlanar,"surgery-ui-BASIC-OFF.png")
+       ||!save(iceDepth,"surgery-ui-BASIC-XRAY.png")
        ||graph->spectralMetrics().loudestHz!=common.loudestHz
        ||graph->spectralMetrics().loudestDb!=common.loudestDb)return false;
     // Record HEAT MAP and REACTIVE with X-RAY on, same frozen signal.

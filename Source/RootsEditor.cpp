@@ -1,3 +1,4 @@
+#include "ScalpelBasicR01.h"
 #include "ScalpelIcePsiR05.h"
 #include "ScalpelPsionicR04.h"
 #include "RootsEditor.h"
@@ -619,7 +620,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=(v-top)/level;
-                        const auto rgb=scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
+                        const auto rgb=material==3&&!heatOn?scalpel::basic::surface(u,v):
+                            scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
                         const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
                         const auto lit=reactiveOn?scalpel::optics::reactiveThermal(threshold,depth,materialContext.fusionAt(u)):
                             heatOn?scalpel::optics::calibratedThermal(threshold,depth):
@@ -649,7 +651,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     if(xrayActive_){
         g.setColour(juce::Colour(0xffd5dfe6));
         g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
-    }else if(optical&&(heatOn||material==1||material==3||companion.selected==0)){
+    }else if(material==3&&!heatOn&&!cloudFamily){
+        // BASIC has no independent rim when TRACE is OFF.
+    }else if(optical&&(heatOn||material==1||companion.selected==0)){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
             const float threshold=scalpel::optics::thermalThresholdDb(temporalInput_[(size_t)i],displayBands[(size_t)i]);
@@ -1526,7 +1530,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     heatToggle_.onClick=[this]{chooseOpticalCompanion(4,heatToggle_.getToggleState());};
     xrayButton_.setClickingTogglesState(true);
     // Optical modes inherit the protected lower 2x2 control block.
-    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","HEATMAP","GLACIER"};
+    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","HEATMAP","BASIC"};
     for(int i=0;i<4;++i){
         if(i==2)continue; // legacy optical HEATMAP remains host-automatable.
         auto& b=opticalButtons_[(size_t)i];

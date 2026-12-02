@@ -1,3 +1,4 @@
+#include "../Source/ScalpelBasicR01.h"
 #include "../Source/ScalpelIcePsiR05.h"
 #include "../Source/ScalpelPsionicR04.h"
 #include "../Source/ScalpelBlackBlood.h"
@@ -473,6 +474,29 @@ int main(){
         }
         if(render(.5f,0.f).opacity!=0.f||xrayDepthFinish({},pigment,.5f,.8f,.8f,0.f).opacity!=0.f)return 85;
         std::cout<<"X-RAY ANATOMY: opposing near/rear illumination, occlusion, continuous profile and unchanged coverage PASS\n";
+    }
+    // BASIC R01: active slot 3 color field. Archived GLACIER/ICE PSI
+    // research gates remain below for the retained experimental shaders.
+    {
+        using namespace scalpel::basic;
+        static_assert(warmth==.49f&&shading==.72f&&softness==.85f);
+        const auto equal=[](auto a,auto b){return std::abs(a.r-b.r)<1.e-6f&&std::abs(a.g-b.g)<1.e-6f&&std::abs(a.b-b.b)<1.e-6f;};
+        if(!equal(cream(),rgb(220,214,198))||!equal(mid(),rgb(145,140,130))||
+           !equal(scalpel::basic::floor(),rgb(34,35,37)))return 114;
+        if(!equal(gradient(0.f),cream())||!equal(gradient(shoulder),cream())||
+           !equal(gradient(.65f),mid())||!equal(gradient(1.f),scalpel::basic::floor()))return 115;
+        for(int x=0;x<=128;++x){
+            const float u=x/128.f;
+            float prior=1.f;
+            for(int y=0;y<=128;++y){
+                const auto c=surface(u,y/128.f);
+                const float l=.2126f*c.r+.7152f*c.g+.0722f*c.b;
+                if(!bounded(std::array{c.r,c.g,c.b},0,1)||l>prior+1.e-6f||
+                   std::max({c.r,c.g,c.b})-std::min({c.r,c.g,c.b})>.12f)return 116;
+                prior=l;
+            }
+        }
+        std::cout<<"BASIC R01: exact 49/72/85 stops, neutral continuous monotonic gradient PASS\n";
     }
     // ICE PSI R05: approved calibration, exclusive selector, no holes,
     // no added signal, subdued RGB and deterministic contour-relative frost.

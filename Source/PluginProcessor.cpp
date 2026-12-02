@@ -868,7 +868,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     // Appended visual-only parameter; preserve every previous ID and index.
     p.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"black_blood_optics",1},"BLACK BLOOD Optical Mode",
-        juce::StringArray{"ONYX","FUSION","HEATMAP","GLACIER"},0));
+        juce::StringArray{"ONYX","FUSION","HEATMAP","BASIC"},0));
     p.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID{"black_blood_enabled",1},"BLACK BLOOD Material",false));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
