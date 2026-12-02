@@ -169,6 +169,33 @@ inline bool verifyScalpelFinish(){
         if(!choose(name))return fail(__LINE__);int selected=0;for(const auto* n:{"STEREO","MID","SIDE"})selected+=button(n)->getToggleState();
         if(selected!=1||!button(name)->getToggleState())return fail(__LINE__);
     }
+    // CELESTIAL: preserve native control rectangles and render every pressure
+    // and confirmation phase on software images without touching parameters.
+    for(const auto* name:{"GRAPH POWER","X-RAY","RESET","STEREO","MID","SIDE"}){
+        auto* b=button(name);if(!b||!dynamic_cast<OmnisClackButton*>(b))return fail(__LINE__);
+        const juce::String n(name);
+        const auto expected=n=="GRAPH POWER"?juce::Rectangle<int>{33,394,64,34}:
+            n=="X-RAY"?scalpel::reference::analyzerXray():n=="RESET"?scalpel::reference::analyzerReset():
+            scalpel::reference::masterButton(n=="STEREO"?0:n=="MID"?1:2);
+        if(b->getBounds()!=expected)return fail(__LINE__);
+        const bool original=b->getToggleState();
+        for(bool selected:{false,true}){
+            b->setToggleState(selected,juce::dontSendNotification);
+            for(double pressure:{0.,.25,.5,.75,1.})for(double signal:{0.,.5,1.}){
+                juce::Image frame(juce::Image::ARGB,b->getWidth(),b->getHeight(),true,juce::SoftwareImageType{});
+                {juce::Graphics g(frame);scalpel::omnis::oled(g,*b,false,pressure>0.,pressure,signal);}
+                for(int y=0;y<frame.getHeight();++y)for(int x=0;x<frame.getWidth();++x){
+                    const auto c=frame.getPixelAt(x,y);
+                    if(std::abs((int)c.getRed()-(int)c.getGreen())>18||
+                       std::abs((int)c.getGreen()-(int)c.getBlue())>18){
+                        std::cerr<<"CELESTIAL chromatic pixel "<<name<<" at "<<x<<','<<y<<'\n';return fail(__LINE__);
+                    }
+                }
+            }
+        }
+        b->setToggleState(original,juce::dontSendNotification);
+    }
+    std::cout<<"CELESTIAL native geometry and neutral material phases passed\n";
     // Exercise the actual shared LAF rotary entry, including all 33 regions.
     SurgeryLookAndFeel laf;laf.setOmnisEnabled(true);juce::Slider dial;dial.setBounds(0,0,168,166);
     for(float value:{0.f,.5f,1.f}){

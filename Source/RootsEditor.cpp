@@ -1553,8 +1553,8 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         label->setColour(juce::Label::textColourId,juce::Colour(0xffafc8cf));
         addAndMakeVisible(*label);
     }
-    for(auto* button:{&bypass_,&compare_,&copy_,&save_,&load_,&peakHold_})addAndMakeVisible(*button);
-    peakHold_.onClick=[this]{processor_.resetPeakHold();graph_.clearPeakReadouts();};
+    for(auto* button:std::array<juce::TextButton*,6>{&bypass_,&compare_,&copy_,&save_,&load_,&peakHold_})addAndMakeVisible(*button);
+    peakHold_.onClick=[this]{processor_.resetPeakHold();graph_.clearPeakReadouts();peakHold_.confirmRecall();};
     bypass_.setClickingTogglesState(true);
     bypassA_=std::make_unique<ButtonA>(processor_.apvts,"surgery_bypass",bypass_);
     compare_.onClick=[this]{processor_.switchComparison();timerCallback();};
@@ -1844,6 +1844,8 @@ void BandsEditor::timerCallback(){
     const bool clackReduced=reducedMotion();
     for(auto* b:{&mono_,&solo_,&phase_,&limit_,&on_,&off_,&carveOn_,&carveOff_,&heatToggle_,&freezeButton_,&vitalButton_})b->advanceClack(auraNow,clackReduced);
     for(auto& b:modeButtons_)b.advanceClack(auraNow,clackReduced);
+    for(auto& b:masterButtons_)b.advanceClack(auraNow,clackReduced);
+    for(auto* b:{&graphPower_,&xrayButton_,&peakHold_})b->advanceClack(auraNow,clackReduced);
     for(auto& b:carveSlotButtons_)b.advanceClack(auraNow,clackReduced);
     for(int i:{0,1,3})opticalButtons_[(size_t)i].advanceClack(auraNow,clackReduced);
     // Host automation and preset recall share the same power authority.

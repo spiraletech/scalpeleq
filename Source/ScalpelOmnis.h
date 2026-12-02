@@ -97,9 +97,22 @@ inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double va
     for(int i=0;i<33;++i){const auto a=angle(i/32.);const float x=(float)std::cos(a),y=(float)std::sin(a);
         g.setColour((i<lit?juce::Colour(0xffb72835).withAlpha(.86f):juce::Colour(0xff36373a)).withMultipliedAlpha(enabled?1.f:.35f));
         g.drawLine(x*RotaryGeometry::inner,y*RotaryGeometry::inner,x*RotaryGeometry::outer,y*RotaryGeometry::outer,RotaryGeometry::thickness);
+        // HALO: bounded inner edge accents, no outer silhouette or radius change.
+        const float dim=enabled?1.f:.35f;
+        const auto insetLine=[&](float offset,float width,juce::Colour colour){
+            g.setColour(colour);
+            g.drawLine(x*(RotaryGeometry::inner+.55f)-y*offset,y*(RotaryGeometry::inner+.55f)+x*offset,
+                       x*(RotaryGeometry::outer-.55f)-y*offset,y*(RotaryGeometry::outer-.55f)+x*offset,width);
+        };
+        insetLine(-.95f,.85f,juce::Colours::black.withAlpha(haloDepth*.8f*dim));
+        insetLine(.95f,.85f,(i<lit?juce::Colour(0xffe8a1a6):juce::Colour(0xffb1b1b1))
+            .withAlpha((i<lit?haloIllumination*.65f:haloDepth*.38f)*dim));
     }
     const auto a=angle(value);const float x=(float)std::cos(a),y=(float)std::sin(a);
-    g.setColour(juce::Colours::white.withAlpha(enabled?.87f:.30f));g.drawLine(x*RotaryGeometry::pointerInner,y*RotaryGeometry::pointerInner,x*RotaryGeometry::pointerOuter,y*RotaryGeometry::pointerOuter,RotaryGeometry::pointerThickness);
+    g.setColour(juce::Colours::white.withAlpha(enabled?.87f+haloPointer*.13f:.30f));g.drawLine(x*RotaryGeometry::pointerInner,y*RotaryGeometry::pointerInner,x*RotaryGeometry::pointerOuter,y*RotaryGeometry::pointerOuter,RotaryGeometry::pointerThickness);
+    g.setColour(juce::Colours::white.withAlpha(haloPointer*.4f*(enabled?1.f:.35f)));
+    g.drawLine(x*(RotaryGeometry::pointerInner+.3f)-y*.45f,y*(RotaryGeometry::pointerInner+.3f)+x*.45f,
+               x*(RotaryGeometry::pointerOuter-.3f)-y*.45f,y*(RotaryGeometry::pointerOuter-.3f)+x*.45f,.5f);
 }
 inline void number(juce::Graphics& g,const juce::String& source,juce::Rectangle<float> r,bool enabled){
     auto numeric=source.retainCharacters("0123456789.+-"),unitText=source.removeCharacters("0123456789.+- ");
@@ -162,13 +175,49 @@ inline const juce::Image& analyzeCommandGlyph(bool heat){
     }();
     return heat?flame:snow;
 }
-inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down,double clack=-1.){
+// CELESTIAL: neutral material only. Original outline, text and glyph are drawn
+// by oled after this pass. The existing PLUSH CLACK path remains unchanged.
+inline void celestialSurface(juce::Graphics& g,juce::Rectangle<float> r,float radius,
+                             CelestialMaterial m,bool selected,bool enabled,double pressure,double confirmation,bool momentary){
+    juce::Graphics::ScopedSaveState saved(g);
+    juce::Path clip;clip.addRoundedRectangle(r,radius);g.reduceClipRegion(clip);
+    const float dim=enabled?1.f:.35f,retain=selected?1.f:m.inactiveRetention;
+    const float f=m.finish*retain*dim,e=m.edge*retain*dim,p=(float)unit(pressure)*dim;
+    juce::ColourGradient finish(juce::Colour(0xff656565).withAlpha(f),r.getX(),r.getY(),juce::Colour(0xff111111).withAlpha(f),r.getX(),r.getBottom(),false);
+    finish.addColour(.11,juce::Colour(0xff363636).withAlpha(f));finish.addColour(.5,juce::Colour(0xff282828).withAlpha(f));finish.addColour(.92,juce::Colour(0xff1c1c1c).withAlpha(f));
+    g.setGradientFill(finish);g.fillRect(r);
+    g.setColour(juce::Colour(0xffaaaaaa).withAlpha(e));g.fillRect(r.withHeight(.7f));
+    g.setColour(juce::Colour(0xff080808).withAlpha(e));g.fillRect(r.withTop(r.getBottom()-1.5f));
+    const float signal=m.illumination*dim*(momentary?(float)unit(confirmation):selected?1.f:0.f);
+    if(signal>0.f){
+        juce::Graphics::ScopedSaveState light(g);
+        const auto c=r.getCentre();
+        // Elliptical diffuse light, contained in the original housing.
+        const float aspect=r.getHeight()/r.getWidth();
+        g.addTransform(juce::AffineTransform::scale(1.f,aspect,c.x,c.y));
+        juce::ColourGradient glow(juce::Colours::white.withAlpha(signal*(momentary?.25f:.15f)),c.x,c.y,
+            juce::Colours::transparentWhite,c.x+r.getWidth()*.5f,c.y,true);
+        g.setGradientFill(glow);g.fillRect(r.withSizeKeepingCentre(r.getWidth(),r.getWidth()));
+    }
+    if(p>0.f){
+        juce::ColourGradient pressed(juce::Colours::black.withAlpha(.933f*ClackMotion::depth*p),r.getX(),r.getY(),
+            juce::Colour(0xffaaaaaa).withAlpha(.30f*ClackMotion::depth*p),r.getX(),r.getBottom(),false);
+        pressed.addColour(.18,juce::Colours::black.withAlpha(.533f*ClackMotion::depth*p));pressed.addColour(.60,juce::Colours::transparentBlack);
+        g.setGradientFill(pressed);g.fillRect(r);
+    }
+}
+inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down,double clack=-1.,double confirmation=0.){
     auto r=b.getLocalBounds().toFloat().reduced(.8f);const auto t=b.getButtonText();
     const bool analyze=t=="HEAT MAP"||t=="FREEZE"||t=="RESUME";
     const bool function=t=="MONO"||t=="SOLO"||t.startsWith("PHASE")||t=="LIMIT"||t=="C1"||t=="C2"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="FUSION"||t=="LIQUID"||t=="MATRIX";
     const bool power=t=="ON"||t=="OFF"||t=="MUTE",graphPower=t=="GRAPH POWER",nav=navigation(t),master=b.getComponentID().startsWith("master-output-");
     const bool active=b.getToggleState()||down;const bool enabled=b.isEnabled();
-    if(clack>=0.){
+    const bool reset=t=="RESET",xray=t=="X-RAY";
+    if(graphPower||master||reset||xray){
+        const auto profile=graphPower?ignition:master?trinity:reset?recall:vision;
+        celestialSurface(g,r,(graphPower||master)?8.5f:12.f,profile,b.getToggleState(),enabled,
+                         clack>=0.?clack:(down?1.:0.),confirmation,reset);
+    }else if(clack>=0.){
         juce::Graphics::ScopedSaveState saved(g);
         juce::Path shape;
         if(nav){const float cut=6;shape.startNewSubPath(r.getX()+cut,r.getY());shape.lineTo(r.getRight(),r.getY());shape.lineTo(r.getRight(),r.getBottom()-cut);shape.lineTo(r.getRight()-cut,r.getBottom());shape.lineTo(r.getX(),r.getBottom());shape.lineTo(r.getX(),r.getY()+cut);shape.closeSubPath();}
