@@ -1,4 +1,5 @@
 #pragma once
+#include "../Source/ScalpelTracePolicy.h"
 #include "../Source/RootsEditor.h"
 #include <chrono>
 #include <fstream>
@@ -98,7 +99,12 @@ inline bool verifyWeatherUI(){
             if(a.getPixelAt(x,y)!=b.getPixelAt(x,y))return false;
         return true;
     };
+    static_assert(scalpel::trace::suppressOffStrokes(false,0));
+    static_assert(scalpel::trace::suppressOffStrokes(false,2));
     for(int companion=0;companion<5;++companion){
+        if(scalpel::trace::suppressOffStrokes(true,companion)||
+           scalpel::trace::suppressOffStrokes(false,companion)!=(companion==0||companion==2))
+            return fail("TRACE OFF stroke policy");
         set(*p,"black_blood_enabled",companion==2?1.f:0.f);
         set(*p,"aura_color",companion==4?1.f:0.f);
         set(*p,"black_blood_optics",companion==1?1.f:companion==3?3.f:0.f);
@@ -121,6 +127,14 @@ inline bool verifyWeatherUI(){
         if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-xray-lab109-companion-"+juce::String(companion)+".png"))return false;
         set(*p,"scalpel_xray",0);pump(40);
         if(graph->xrayActive()||!identical(bodyOff,graph->materialSnapshotForDiagnostics()))return fail("TRACE OFF did not preserve held material");
+        if(companion==0||companion==2){
+            const auto offAgain=traceRender();
+            int residue=0;
+            for(int y=0;y<off.getHeight();++y)for(int x=0;x<lensRight;++x)
+                residue+=off.getPixelAt(x,y)!=offAgain.getPixelAt(x,y);
+            if(residue!=0)return fail("PHANTOM/CLOUD TRACE OFF return differs from initial OFF");
+            if(!save(offAgain,"surgery-ui-trace-"+juce::String(companion)+"-OFF-RETURN.png"))return false;
+        }
         graph->setFrozen(false);
     }
     set(*p,"scalpel_xray",0);

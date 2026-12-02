@@ -1,3 +1,4 @@
+#include "ScalpelTracePolicy.h"
 #include "ScalpelCloudPremiumR07.h"
 #include "ScalpelBasicR01.h"
 #include "ScalpelIcePsiR05.h"
@@ -612,13 +613,14 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             r.getX(),r.getBottom(),false);
         g.setGradientFill(graphite);g.fillPath(filledPath);
     }
+    const bool suppressOffStrokes=scalpel::trace::suppressOffStrokes(xrayActive_,companion.selected);
     // TRACE replaces the native pigment rim with one precise contour.
     // No second stroke, fill, internal wireframe, lighting or geometry change.
     if(xrayActive_){
         g.setColour(juce::Colour(0xffd5dfe6));
         g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
-    }else if(material==3&&!heatOn&&!cloudFamily){
-        // BASIC has no independent rim when TRACE is OFF.
+    }else if(suppressOffStrokes||(material==3&&!heatOn&&!cloudFamily)){
+        // PHANTOM/CLOUD/BASIC: no independent rim when TRACE is OFF.
     }else if(optical&&(heatOn||material==1||companion.selected==0)){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
@@ -637,8 +639,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         g.setColour(juce::Colour(0xffbfc3c6));
         g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     }
-    g.setColour(juce::Colour(0xffd0d7e0).withAlpha(.24f));
-    g.strokePath(peakPath,juce::PathStrokeType(.8f));
+    if(!suppressOffStrokes){
+        g.setColour(juce::Colour(0xffd0d7e0).withAlpha(.24f));
+        g.strokePath(peakPath,juce::PathStrokeType(.8f));
+    }
     // Intentionally no outlined "heat bubbles": they obscured the true
     // contour and made HEAT MAP resemble a trail of rigid copper coins.
     g.restoreState();
