@@ -36,6 +36,18 @@ int main(){
     clack.target(false,250);check(clack.sample(250)==1&&clack.sample(350)==0);
     clack.target(true,360,true);check(clack.sample(360)==1);
     clack.target(false,361,true);check(clack.sample(361)==0);
+    static_assert(haloDepth==.40f&&haloIllumination==.36f&&haloPointer==.28f);
+    static_assert(vision.finish==.69f&&vision.edge==.54f&&vision.illumination==.15f);
+    static_assert(recall.finish==.69f&&recall.edge==.54f&&recall.illumination==.22f);
+    static_assert(ignition.finish==.64f&&ignition.edge==.33f&&ignition.illumination==.38f);
+    static_assert(trinity.finish==.64f&&trinity.edge==.24f&&trinity.illumination==.49f&&trinity.inactiveRetention==.66f);
+    RecallMotion confirmation;
+    check(confirmation.sample(0)==0);
+    confirmation.trigger(110,145,false);
+    check(confirmation.sample(144)==0&&confirmation.sample(145)==1&&confirmation.sample(225)==.5&&confirmation.sample(305)==0);
+    confirmation.trigger(250,245,false);check(confirmation.sample(250)==1&&confirmation.sample(410)==0);
+    confirmation.trigger(420,465,true);check(confirmation.sample(420)==0);
+    confirmation.trigger(500,545,false);confirmation.clear(510);check(confirmation.sample(545)==0);
     Shear s;s.request(1,0,false);
     check(s.extent(0)==1&&s.extent(260)==0&&s.extent(365)==0&&s.extent(625)==1);
     for(int i=0;i<5000;++i){s.request(i%3,i*2.,false);s.tick(i*2.+1,false);check(s.targetMode==i%3);}

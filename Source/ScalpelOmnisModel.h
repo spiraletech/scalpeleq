@@ -62,6 +62,24 @@ struct ClackMotion {
         else{down=false;released=std::max(now,started+engagement);}
     }
 };
+// WP09D.66A: approved presentation profiles, independent of audio state.
+struct CelestialMaterial {float finish,edge,illumination,inactiveRetention;};
+inline constexpr CelestialMaterial vision{.69f,.54f,.15f,1.f},
+    recall{.69f,.54f,.22f,1.f},ignition{.64f,.33f,.38f,1.f},
+    trinity{.64f,.24f,.49f,.66f};
+inline constexpr float haloDepth=.40f,haloIllumination=.36f,haloPointer=.28f;
+struct RecallMotion {
+    static constexpr double duration=160.;
+    double started=-1000.;
+    void trigger(double now,double engagementEnd,bool reduced) noexcept {
+        started=reduced?now-duration:std::max(now,engagementEnd);
+    }
+    void clear(double now) noexcept {started=now-duration;}
+    double sample(double now) const noexcept {
+        if(now<started)return 0.;
+        return 1.-smooth((now-started)/duration);
+    }
+};
 struct CrtExtent {double width,height,phosphor;};
 inline CrtExtent crt(double visible) noexcept {
     visible=unit(visible);

@@ -111,10 +111,16 @@ public:
     using juce::TextButton::TextButton;
     void advanceClack(double now,bool reduced){
         reduced_=reduced;
-        if(!isVisible()||!isEnabled())motion_.reset(false,now);
+        if(!isVisible()||!isEnabled()){motion_.reset(false,now);recall_.clear(now);}
         else motion_.target(isDown(),now,reduced_);
-        const auto value=motion_.sample(now);
-        if(value!=last_){last_=value;repaint();}
+        if(reduced_)recall_.clear(now);
+        const auto value=motion_.sample(now),confirmation=recall_.sample(now);
+        if(value!=last_||confirmation!=lastConfirmation_){last_=value;lastConfirmation_=confirmation;repaint();}
+    }
+    void confirmRecall(){
+        const auto now=juce::Time::getMillisecondCounterHiRes();
+        recall_.trigger(now,motion_.started+scalpel::omnis::ClackMotion::engagement,reduced_);
+        repaint();
     }
 protected:
     void buttonStateChanged() override {
@@ -123,11 +129,13 @@ protected:
         repaint();
     }
     void paintButton(juce::Graphics& g,bool over,bool down) override {
-        scalpel::omnis::oled(g,*this,over,down,motion_.sample(juce::Time::getMillisecondCounterHiRes()));
+        const auto now=juce::Time::getMillisecondCounterHiRes();
+        scalpel::omnis::oled(g,*this,over,down,motion_.sample(now),recall_.sample(now));
     }
 private:
     scalpel::omnis::ClackMotion motion_;
-    double last_=0.;bool reduced_=false;
+    scalpel::omnis::RecallMotion recall_;
+    double last_=0.,lastConfirmation_=0.;bool reduced_=false;
 };
 
 // A touch-first rotary carousel: arrows, wheel, keyboard and horizontal swipe
@@ -360,7 +368,7 @@ public:
 private:
     using SliderA=juce::AudioProcessorValueTreeState::SliderAttachment;
     bool closing_=false;
-    juce::TextButton graphPower_{"GRAPH POWER"};
+    OmnisClackButton graphPower_{"GRAPH POWER"};
     scalpel::omnis::BlackoutTrajectory ignition_;
     scalpel::omnis::Shear transition_;
     juce::Image outgoing_,incoming_;
@@ -400,12 +408,12 @@ private:
         phase_{"PHASE CORRECTION"},limit_{"LIMIT"};
     int mode_=0,carveSlot_=0;
     std::array<OmnisClackButton,3> modeButtons_;
-    std::array<juce::TextButton,3> masterButtons_;
+    std::array<OmnisClackButton,3> masterButtons_;
     juce::Label masterLabel_;
     std::array<OmnisClackButton,4> carveSlotButtons_;
     juce::Slider carveFrequency_,carveDepth_;
     SurgeryFineWheelSlider carveQ_;
-    juce::TextButton xrayButton_{"X-RAY"};
+    OmnisClackButton xrayButton_{"X-RAY"};
     OmnisClackButton vitalButton_{"CLOUD"};
     std::array<OmnisClackButton,4> opticalButtons_;
     std::unique_ptr<ButtonA> xrayAttachment_;
@@ -423,7 +431,7 @@ private:
     std::unique_ptr<ButtonA> monoA_,onA_,soloA_,phaseA_,limitA_;
     juce::TextButton bypass_{"BYPASS"},compare_{"A / B: A"},copy_{"COPY A > B"};
     juce::TextButton save_{"SAVE"},load_{"LOAD"};
-    juce::TextButton peakHold_{"PEAK HOLD"};
+    OmnisClackButton peakHold_{"PEAK HOLD"};
     juce::Slider output_;
     juce::Label outputLabel_,compLabel_,ratioLabel_,detectorLabel_;
     ScalpelCarouselComboBox compressor_,ratio_;
