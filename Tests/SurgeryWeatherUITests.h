@@ -88,14 +88,40 @@ inline bool verifyWeatherUI(){
         if(graph->xrayActive()!=bool(bits&1)||graph->blackBloodActive()!=bool(bits&2))
             return fail("VITAL/X-RAY independence");
     }
-    // Capture the legal exclusive X-RAY companions.
-    set(*p,"scalpel_xray",1);
+    // Capture identical held material with TRACE OFF/ON. Assert that
+    // neither the renderer nor its cached material bitmap changes.
+    set(*p,"scalpel_xray",0);
+    auto traceRender=[&](){juce::Image image(juce::Image::ARGB,graph->getWidth(),graph->getHeight(),true,juce::SoftwareImageType{});juce::Graphics g(image);graph->paint(g);return image;};
+    auto identical=[](const juce::Image& a,const juce::Image& b){
+        if(a.getBounds()!=b.getBounds())return false;
+        for(int y=0;y<a.getHeight();++y)for(int x=0;x<a.getWidth();++x)
+            if(a.getPixelAt(x,y)!=b.getPixelAt(x,y))return false;
+        return true;
+    };
     for(int companion=0;companion<5;++companion){
         set(*p,"black_blood_enabled",companion==2?1.f:0.f);
         set(*p,"aura_color",companion==4?1.f:0.f);
         set(*p,"black_blood_optics",companion==1?1.f:companion==3?3.f:0.f);
-        feed(5,24);
+        set(*p,"scalpel_xray",0);feed(5,24);
+        graph->setFrozen(true);
+        auto off=traceRender();
+        auto bodyOff=graph->materialSnapshotForDiagnostics();
+        set(*p,"scalpel_xray",1);pump(40);
+        if(!graph->xrayActive())return fail("TRACE ignored while frozen");
+        auto on=traceRender();
+        auto bodyOn=graph->materialSnapshotForDiagnostics();
+        if(!identical(bodyOff,bodyOn))return fail("TRACE modified material bitmap");
+        int changed=0;
+        const int lensRight=juce::jmax(0,off.getWidth()-218);
+        for(int y=0;y<off.getHeight();++y)for(int x=0;x<lensRight;++x)
+            changed+=off.getPixelAt(x,y)!=on.getPixelAt(x,y);
+        if(changed==0||changed>lensRight*off.getHeight()/12)return fail("TRACE missing or exceeds contour-sized region");
+        if(!save(off,"surgery-ui-trace-"+juce::String(companion)+"-OFF.png")||
+           !save(on,"surgery-ui-trace-"+juce::String(companion)+"-ON.png"))return false;
         if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-xray-lab109-companion-"+juce::String(companion)+".png"))return false;
+        set(*p,"scalpel_xray",0);pump(40);
+        if(graph->xrayActive()||!identical(bodyOff,graph->materialSnapshotForDiagnostics()))return fail("TRACE OFF did not preserve held material");
+        graph->setFrozen(false);
     }
     set(*p,"scalpel_xray",0);
     set(*p,"aura_color",0);

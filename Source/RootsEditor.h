@@ -223,9 +223,11 @@ public:
     }
     int opticalMode() const noexcept{return opticalMode_;}
     void setXray(bool active) {
-        if(xrayActive_!=active){xrayActive_=active;mercuryPaintCount_=0;repaint();}
+        if(xrayActive_!=active){xrayActive_=active;repaint();}
     }
     bool xrayActive() const noexcept{return xrayActive_;}
+    // Read-only diagnostic snapshot of the pre-trace material bitmap.
+    juce::Image materialSnapshotForDiagnostics() const {return mercuryMaterial_.createCopy();}
     bool blackBloodActive() const noexcept{return bloodActive_;}
     void setBlackBlood(bool active){
         if(bloodActive_!=active){
@@ -290,7 +292,7 @@ private:
     scalpel::xray::FluidVolume3D mercury3D_;
     double mercuryElapsed_=1.0/60.0;
     unsigned mercuryPaintCount_=0;
-    std::array<float,7> opticalCacheKey_{};
+    std::array<float,6> opticalCacheKey_{};
     float mercuryPhase_=0;
     scalpel::xray::LiquidSurface<> mercurySurface_;
     juce::Image responseOverlay_;

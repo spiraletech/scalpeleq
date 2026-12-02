@@ -282,8 +282,8 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     if(!visible&&changed)repaint();
     if(frozen_)return;
     // Retain local context even when the optical toggle is off; never advance on paint.
-    if(temporalAnatomy_.advance(temporalInput_,elapsed,reduced)&&(xrayActive_||bloodActive_))repaint();
-    const auto companion=scalpel::optics::resolveCompanion(xrayActive_,pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
+    if(temporalAnatomy_.advance(temporalInput_,elapsed,reduced)&&bloodActive_)repaint();
+    const auto companion=scalpel::optics::resolveCompanion(false,pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
     if(companion.liquid){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
@@ -295,11 +295,11 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     auto key=[](const surgery::weather::Meaning& f){return std::array<float,16>{f.bass,f.centroid,f.flux,f.width,f.rate,f.density,f.level,f.storm,f.flash,f.flashPosition,f.musicEnergy[0],f.musicEnergy[1],f.musicEnergy[2],f.musicEnergy[3],f.rms,f.crest};};
     const auto previous=key(weatherInterpretation_.state());const auto previousPhase=visualPhase_;
     const auto& meaning=weatherInterpretation_.update(elapsed,memory,reduced);
-    if(visible||xrayActive_||bloodActive_||companion.selected==1)
+    if(visible||bloodActive_||companion.selected==1)
         visualPhase_=std::fmod(visualPhase_+(float)(std::clamp(elapsed,0.,.25)*
             meaning.level*(reduced?.035:1.)),64.f);
     if(!visible){
-        if((xrayActive_||bloodActive_||companion.selected==1||companion.selected==3)&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))repaint();
+        if((bloodActive_||companion.selected==1||companion.selected==3)&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))repaint();
         return;
     }
     const bool fieldChanged=style==1&&weatherField_.update(weatherInterpretation_,elapsed,memory,reduced,false);
@@ -502,13 +502,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     };
     constexpr float slope=0.f; // The dBFS ruler reports the measured spectrum without hidden tilt.
     const bool rawHeat=pval(processor_.apvts,"aura_color")>=0.5f;
-    const auto companion=scalpel::optics::resolveCompanion(xrayActive_,rawHeat,bloodActive_,opticalMode_);
+    const auto companion=scalpel::optics::resolveCompanion(false,rawHeat,bloodActive_,opticalMode_);
     const bool heatOn=companion.heat,liquidOn=companion.liquid;
     const int material=companion.material;
     const bool cloudFamily=liquidOn;
-    const bool cloudXray=cloudFamily&&xrayActive_;
-    const bool phantomXray=scalpel::psionic::selected(xrayActive_,heatOn,cloudFamily,material,companion.selected);
-    const bool glacierXray=scalpel::icepsi::selected(xrayActive_,heatOn,cloudFamily,material);
     const bool reactiveOn=material==1;
     const bool thermalFamily=heatOn||reactiveOn;
     scalpel::optics::MaterialContext materialContext;
@@ -546,10 +543,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     // Clip every material, rim and held peak to the exact union of selected
     // territories. Never overwrite raw FFT bins, change DSP, or set MUTE.
     if(soloMask!=0)g.reduceClipRegion(audition);
-    // Unified optical compositor: one pigment, one surface and one depth
-    // projection. X-RAY owns connected shaded faces, never vertical bars.
-    // Heat remains a separately switchable material pigment, not a 92% wash.
-    const std::array<float,7> opticalKey{rangeDb,morph,float(heatOn),float(xrayActive_),float(liquidOn),float(material),float(mode_)};
+    // X-RAY TRACE is a post-material contour only. It is deliberately
+    // absent from the material cache, renderer and weather inputs.
+    const std::array<float,6> opticalKey{rangeDb,morph,float(heatOn),float(liquidOn),float(material),float(mode_)};
     const bool needsNewFrame=!frozen_||mercuryPaintCount_==0||opticalKey!=opticalCacheKey_;
     // The selected material persists across the three control shelves.
     const bool optical=true;
@@ -558,19 +554,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             opticalCacheKey_=opticalKey;mercuryPaintCount_=1;
             mercuryMaterial_.clear(mercuryMaterial_.getBounds());
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::readWrite);
-            // CLOUD owns the LAB-109 dimensional material even when the
-            // independent X-RAY inspection switch is OFF.
-            if(xrayActive_||cloudFamily){
-                if(!cloudXray&&!phantomXray&&!glacierXray){
-                    scalpel::optics::WrappedAnatomy mesh;
-                    mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
-                    wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
-                }
-                // ICE PSI frost stays attached to the live measured body.
-                scalpel::icepsi::FrostField iceFrost;
-                if(glacierXray)iceFrost.prepare([&](double u){
-                    return scalpel::blood::unit((sampleContour(displayBands,(float)u)+rangeDb)/rangeDb);
-                });
+            // Preserve the existing standalone CLOUD path until its separate quality pass.
+            if(cloudFamily){
+                scalpel::optics::WrappedAnatomy mesh;
+                mesh.build(displayBands,rangeDb,blood_,cloudFamily,&temporalAnatomy_,r.getHeight(),r.getWidth());
+                wrappedRaster_.render(mesh,displayBands,rangeDb,bodyMaterial,&temporalAnatomy_,bodyContext);
                 // Every optical material reuses the measured contour.
                 // The optical lattice is intentionally coarser than the FFT.
                 // Restore narrow measured peaks that fall between mesh columns,
@@ -589,41 +577,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const auto reactiveHue=materialContext.fusionAt(u);
                     const auto history=temporalAnatomy_.sample(u);
                     const float illumination=materialContext.lightAt(u);
-                    const auto frostColumn=glacierXray?iceFrost.column(u):scalpel::icepsi::FrostColumn{};
-                    // Smoothed local contour slope drives internal facet
-                    // normals only, never the measured silhouette.
-                    float profileSlope=0.f;
-                    if(cloudXray){
-                        const float du=4.f/pixels.width;
-                        const float left=scalpel::blood::unit((sampleContour(displayBands,std::max(0.f,u-du))+rangeDb)/rangeDb);
-                        const float right=scalpel::blood::unit((sampleContour(displayBands,std::min(1.f,u+du))+rangeDb)/rangeDb);
-                        profileSlope=(left-right)*pixels.height/8.f;
-                    }
                     for(int y=juce::jmax(0,(int)std::floor(top*pixels.height));y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=scalpel::blood::unit((v-top)/level);
-                        // Exclusive CLOUD+X-RAY branch: preserve the shared
-                        // contour/clip but bypass the former bubbly volume.
-                        if(cloudXray){
-                            const auto sealed=scalpel::optics::cloudXrayR03(u,depth,level,profileSlope,history.focus,strength);
-                            pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(sealed.colour.r,sealed.colour.g,sealed.colour.b,sealed.opacity));
-                            continue;
-                        }
-                        // PSIONIC R04 is a separate, sealed PHANTOM interior.
-                        // No changes to other optical combinations or FFT.
-                        if(phantomXray){
-                            const auto p=scalpel::psionic::render(u,depth,level);
-                            pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
-                            continue;
-                        }
-                        // ICE PSI R05: single shaded body, exact approved
-                        // facet palette and clipped reference-space frost.
-                        if(glacierXray){
-                            const auto p=frostColumn.apply(scalpel::icepsi::body(u,depth,level),v);
-                            pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
-                            continue;
-                        }
                         auto cell=wrappedRaster_.refractedVolume(x,y,basePigment,r.getHeight(),history.focus);
                         if(cell.opacity<=0.f){
                             // Retain narrow measured peaks between optical rings.
@@ -636,10 +593,6 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         cell=scalpel::optics::anchorFloor(cell,basePigment,depth,level);
                         if(cloudFamily)cell=scalpel::optics::cloudReferenceFinish(cell,basePigment,u,depth,level,span);
                         if(material==3)cell.colour=scalpel::optics::mix(scalpel::optics::glacierSurface(u,depth,strength),cell.colour,.24f);
-                        if(xrayActive_){
-                            cell=scalpel::optics::xrayDepthFinish(cell,basePigment,depth,level,span,history.focus);
-                            if(depthPixel.valid)cell=scalpel::optics::xrayInspection(cell,basePigment,span,history.focus,depth);
-                        }
                         auto current=juce::Colour::fromFloatRGBA(cell.colour.r,cell.colour.g,cell.colour.b,cell.opacity);
                         if(thermalFamily){
                             const float light=.70f+.30f*scalpel::blood::unit((current.getFloatRed()+current.getFloatGreen()+current.getFloatBlue())/3.f);
@@ -648,7 +601,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             current=juce::Colour::fromFloatRGBA(pigment.r,pigment.g,pigment.b,current.getFloatAlpha());
                         }
                         const scalpel::optics::RGB base{current.getFloatRed(),current.getFloatGreen(),current.getFloatBlue()};
-                        const auto lit=thermalFamily?base:scalpel::optics::interpretedLight(base,depth,illumination,xrayActive_,false);
+                        const auto lit=thermalFamily?base:scalpel::optics::interpretedLight(base,depth,illumination,false,false);
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,current.getFloatAlpha()));
                     }
                 }
@@ -683,7 +636,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         // The material already encodes its own per-pixel alpha: restore unity
         // before the bitmap draw, independently of selected band or page.
         g.setOpacity(1.f);
-        g.setImageResamplingQuality((xrayActive_||cloudFamily)?juce::Graphics::mediumResamplingQuality:juce::Graphics::highResamplingQuality);
+        g.setImageResamplingQuality(cloudFamily?juce::Graphics::mediumResamplingQuality:juce::Graphics::highResamplingQuality);
         g.drawImage(mercuryMaterial_,r);
     }else{
         juce::ColourGradient graphite(juce::Colour(0xff28292c).withAlpha(.64f),
@@ -691,9 +644,12 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             r.getX(),r.getBottom(),false);
         g.setGradientFill(graphite);g.fillPath(filledPath);
     }
-    // Measured rim is separate from material reflectance. Color follows the
-    // chosen optical treatment, not a white glow over the entire silhouette.
-    if(optical&&(heatOn||material==1||material==3||companion.selected==0)&&!xrayActive_){
+    // TRACE replaces the native pigment rim with one precise contour.
+    // No second stroke, fill, internal wireframe, lighting or geometry change.
+    if(xrayActive_){
+        g.setColour(juce::Colour(0xffd5dfe6));
+        g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+    }else if(optical&&(heatOn||material==1||material==3||companion.selected==0)){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
             const float threshold=scalpel::optics::thermalThresholdDb(temporalInput_[(size_t)i],displayBands[(size_t)i]);
@@ -708,7 +664,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 freqToX(f1),project(surgery::displayDb(displayBands[(size_t)i],f1,slope,rangeDb)),1.25f);
         }
     }else{
-        g.setColour(juce::Colour(glacierXray?0xff96b8cb:0xffbfc3c6));
+        g.setColour(juce::Colour(0xffbfc3c6));
         g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     }
     g.setColour(juce::Colour(0xffd0d7e0).withAlpha(.24f));
@@ -1976,7 +1932,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
     const int optical=juce::jlimit(0,3,juce::roundToInt(pval(processor_.apvts,"black_blood_optics")));
     graph_.setOpticalMode(optical);
     const bool rawHeat=pval(processor_.apvts,"aura_color")>=.5f;
-    const auto companion=scalpel::optics::resolveCompanion(xray,rawHeat,blood,optical);
+    const auto companion=scalpel::optics::resolveCompanion(false,rawHeat,blood,optical);
     heatToggle_.setToggleState(companion.heat,juce::dontSendNotification);
     vitalButton_.setToggleState(companion.liquid,juce::dontSendNotification);
     for(int i:{0,1,3})opticalButtons_[(size_t)i].setToggleState(i==companion.selected,juce::dontSendNotification);
@@ -1988,9 +1944,8 @@ thresholdLabel_.setText("COMP THRESHOLD",
     const int juke=juce::roundToInt(pval(processor_.apvts,"juke_mode"));
     const bool sonar=pval(processor_.apvts,"aura_color")>=.5f,reduced=pval(processor_.apvts,"sonar_reduced_motion")>=.5f;
     if(weatherMode_.getSelectedId()!=style+1)weatherMode_.setSelectedId(style+1,juce::dontSendNotification);
-    graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||xray||blood||companion.selected==1||companion.selected==3,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
-    // The old Surgery JUKE exterior is intentionally retired. X-RAY alone
-    // consumes shared weather measurements and repaints its own graph bounds.
+    graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||blood||companion.selected==1||companion.selected==3,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
+    // The old Surgery JUKE exterior is retired. TRACE is independent of weather.
     const auto state=processor_.getBandsMeter();
     const juce::String status=
         "IN "+juce::String(processor_.getInputPeakDb(),1)+" dBFS  /  OUT "+
