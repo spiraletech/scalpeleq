@@ -750,11 +750,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 if(!carves[slot])continue;
                 const auto contribution=1.0+weights[slot]*(carves[slot]->transfer(probe.z1)-1.0);
                 response*=contribution;
-                if(mode_==1){
-                    const auto y=responseY(magnitudeDb(contribution));
-                    if(i==0)nodes[slot].startNewSubPath(probe.x,y);
-                    else nodes[slot].lineTo(probe.x,y);
-                }
+                // CARVE contours persist when switching parameter shelves.
+                const auto y=responseY(magnitudeDb(contribution));
+                if(i==0)nodes[slot].startNewSubPath(probe.x,y);
+                else nodes[slot].lineTo(probe.x,y);
             }
             const float db=magnitudeDb(response);
             responseDb_[i]=db;
@@ -787,10 +786,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         g.setColour(scalpel::finish::accent.withAlpha(.8f));
         const float dashes[]{3.f,3.f};
         g.drawDashedLine({left,thresholdY,right,thresholdY},dashes,2,1.f);
-        if(dynamicsReadout_[0]>-rangeDb){
-            const float levelY=project(std::min(0.f,dynamicsReadout_[0]));
-            g.fillEllipse((left+right)*.5f-2.f,levelY-2.f,4.f,4.f);
-        }
+        // Detector telemetry remains available to the GR readout; no moving dot.
     }
     // No engineering telemetry or legacy SONAR prose over the primary lens.
     // Detailed numbers are available through the parameter shelf and hover.
