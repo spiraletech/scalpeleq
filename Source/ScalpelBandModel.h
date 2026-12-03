@@ -102,7 +102,7 @@ struct Model {
                 return false;
             for (int j = i + 1; j < count; ++j) {
                 const auto& other = bands[(size_t)j];
-                if (!other.present || other.domain != band.domain) continue;
+                if (!other.present) continue;
                 if (std::max(band.left, other.left)
                     < std::min(band.right, other.right))
                     return false;
@@ -158,7 +158,7 @@ struct Model {
     }
 
     // Domain selection is a transactional EQ routing edit, never a
-    // geometry edit. Retain existing same-domain overlap constraints.
+    // geometry edit. All bands share one non-intersecting physical rail.
     // A cross-domain link cannot persist, but coordinates never move.
     bool setDomain(int band,Domain target) noexcept {
         if(band<0||band>=count||!bands[(size_t)band].present
@@ -187,7 +187,7 @@ struct Model {
         double low = clampHz(center / std::sqrt(2.0));
         double high = clampHz(center * std::sqrt(2.0));
         for (const auto& band : bands) {
-            if (!band.present || band.domain != domain) continue;
+            if (!band.present) continue;
             if (center > band.left && center < band.right) return -1;
             if (center <= band.left) high = std::min(high, band.left);
             if (center >= band.right) low = std::max(low, band.right);
@@ -218,12 +218,12 @@ struct Model {
                 double low=20.0;
                 if (i>=0) {
                     const auto& band=bands[(size_t)i];
-                    if (!band.present || band.domain!=previous.domain) continue;
+                    if (!band.present) continue;
                     low=band.right;
                 }
                 double high=20000.0;
                 for (const auto& band:bands)
-                    if (band.present && band.domain==previous.domain && band.left>=low)
+                    if (band.present && band.left>=low)
                         high=std::min(high,band.left);
                 if (high<low*minimumRatio) continue;
                 const double width=std::min(previous.right/previous.left, high/low);
@@ -240,7 +240,7 @@ struct Model {
                 // space at the nearest editable seam by shortening one band.
                 for (int i=0; i<count; ++i) {
                     const auto& band=bands[(size_t)i];
-                    if (!band.present || band.domain!=previous.domain) continue;
+                    if (!band.present) continue;
                     const double available=std::sqrt(band.right/band.left);
                     if (available<minimumRatio+0.001) continue;
                     const double ratio=std::min(previous.right/previous.left,available);
@@ -374,7 +374,7 @@ struct Model {
         int size=0;
         int first=seed,last=seed;
         for (int i=0; i<count; ++i) {
-            if (!bands[(size_t)i].present || bands[(size_t)i].domain!=bands[(size_t)seed].domain)
+            if (!bands[(size_t)i].present)
                 continue;
             if (members[(size_t)i]) {
                 if (ahead(frequency(first,entry),frequency(i,entry))) first=i;
@@ -420,6 +420,7 @@ struct Model {
         };
         auto candidate=translated(1.0);
         if (candidate.valid()) {
+            candidate.relinkTouching();
             *this=candidate;
             return true;
         }
@@ -430,7 +431,11 @@ struct Model {
             if (candidate.valid()) low=middle;
             else high=middle;
         }
-        if (low>0.0) *this=translated(low);
+        if (low>0.0) {
+            auto accepted=translated(low);
+            accepted.relinkTouching();
+            *this=accepted;
+        }
         return false;
     }
 

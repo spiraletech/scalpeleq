@@ -48,7 +48,7 @@ int main(){
     if(factory.moveAnchor(2,Anchor::left,factory.bands[2].right)){ std::cerr<<"magnetic model assertion 5 failed\n"; return 5; }
     if(factory.moveAnchor(2,Anchor::right,600.0)){ std::cerr<<"magnetic model assertion 6 failed\n"; return 6; }
 
-    // Cross-domain overlap is intentional and legal.
+    // Routing never permits intersecting territories, including MID versus SIDE.
     auto cross=factory;
     // This fixture deliberately constructs independent cross-domain bands.
     // restore() now reconnects adjacent anchors; release those identities
@@ -59,7 +59,7 @@ int main(){
     cross.bands[3].domain=Domain::side;
     cross.bands[2].left=260.0;cross.bands[2].right=480.0;
     cross.bands[3].left=300.0;cross.bands[3].right=450.0;
-    if(!cross.valid()){ std::cerr<<"magnetic model assertion 7 failed\n"; return 7; }
+    if(cross.valid()){ std::cerr<<"magnetic model assertion 7 failed\n"; return 7; }
 
     // Build an isolated three-band chain with two exact shared anchors.
     Model chain;
@@ -156,6 +156,7 @@ int main(){
         ||!linked.setDomain(2,Domain::mid)||!linked.valid()
         ||linked.bands[2].left!=movableFactory.bands[2].left
         ||linked.link(1,Anchor::right).band>=0){ std::cerr<<"magnetic model assertion 29 failed\n"; return 29; }
+    // An invalid overlapping layout cannot be legitimized by a route edit.
     auto conflict=cross;
     const auto previous=conflict.bands[2];
     if(conflict.setDomain(2,Domain::side)||conflict.bands[2].domain!=previous.domain
@@ -196,8 +197,41 @@ int main(){
     separated.unlink(1,Anchor::right);
     if(!separated.moveAnchor(1,Anchor::right,110.)||separated.relinkTouching()
        ||separated.bands[1].right!=110.||separated.bands[2].left!=120.){ std::cerr<<"magnetic model assertion 41 failed\n"; return 41; }
+    // Ether: changing route cannot make space for another physical band.
+    for(auto domain:{Domain::stereo,Domain::mid,Domain::side}){
+        auto occupied=Model::linkedFactory();
+        occupied.remove(5);
+        if(occupied.addAt(5,100.,domain)>=0||!occupied.valid())return 42;
+    }
+    // Remove 1-5, move 6/7 into the vacant lower rail, then add into free space.
+    auto toy=Model::linkedFactory();
+    for(int i=0;i<5;++i)toy.remove(i);
+    if(!toy.moveGroup(5,-4.)||!toy.valid()
+       ||toy.bands[5].left!=125.||toy.link(5,Anchor::right).band!=6
+       ||toy.link(6,Anchor::left).band!=5)return 43;
+    if(toy.addAt(0,40.)!=0||!toy.valid()||toy.addAt(1,200.)>=0)return 44;
+    // Dragging a free group into a neighbor must latch the new shared seam.
+    Model contact;
+    for(int i=0;i<count;++i)contact.remove(i);
+    contact.bands[0]={true,100.,200.,Domain::stereo,{}};
+    contact.bands[5]={true,400.,800.,Domain::stereo,{}};
+    if(!contact.moveGroup(0,2.)||!contact.valid()
+       ||contact.bands[0].right!=contact.bands[5].left
+       ||contact.link(0,Anchor::right).band!=5
+       ||contact.link(5,Anchor::left).band!=0)return 45;
+    // Repeated aggressive drags retain every persistent reciprocal link.
+    auto abuse=Model::linkedFactory();
+    for(int step=0;step<1400;++step){
+        const auto before=abuse;
+        abuse.moveGroup(step%count,(step%2?1.:-1.)*(1.+step%11));
+        if(!abuse.valid())return 46;
+        for(int band=0;band<count;++band)for(auto anchor:{Anchor::left,Anchor::right}){
+            const auto old=before.link(band,anchor),now=abuse.link(band,anchor);
+            if(old.band>=0&&(old.band!=now.band||old.anchor!=now.anchor))return 47;
+        }
+    }
     std::cout<<"Scalpel magnetic model: seven-band factory, delete/recreate, "
-                "dual anchors, cross-domain overlap, shared resize, group move, "
+                "dual anchors, non-intersecting domains, shared resize, group move, "
                 "explicit unlink and deterministic restore PASS\n";
     return 0;
 }

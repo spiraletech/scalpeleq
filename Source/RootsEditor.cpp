@@ -1227,7 +1227,7 @@ void BandsGraph::mouseDoubleClick(const juce::MouseEvent& e){
         const auto domain=model.bands[(size_t)slot].domain;
         const double hz=xToFreq(e.position.x);
         for(const auto& band:model.bands)
-            if(band.present&&band.domain==domain&&hz>band.left&&hz<band.right)
+            if(band.present&&hz>band.left&&hz<band.right)
                 return;
         const int added=model.addAt(slot,hz,domain);
         if(added>=0){storeBandModel(model);selectNode(added*2);repaint();}
