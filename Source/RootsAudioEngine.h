@@ -10,6 +10,7 @@
 #include "RootsSpectrumColours.h"
 #include "ScalpelBandModel.h"
 #include "ScalpelBandGain.h"
+#include "ScalpelTerritoryGain.h"
 #include "ScalpelDynamics.h"
 #include "SurgeryCarveEngine.h"
 #include "Experimental/ScalpelBandStop.h"
@@ -200,7 +201,9 @@ public:
     double bandTerritoryGain(int bandOrdinal) const noexcept {
         return bandOrdinal>=0&&bandOrdinal<kTerritories?bandTerritoryGainDb_[(size_t)bandOrdinal]:0.0;
     }
-    // Relative Q changes the gain bell only, never the magnetic ownership interval.
+    // Retain legacy host Q for session compatibility. BAND level now owns
+    // the complete territory; this value cannot narrow it into a bell.
+    // Surgical Q remains independently controlled by each CARVE slot.
     void setBandTerritoryQ(int bandOrdinal,double q) noexcept {
         if(bandOrdinal>=0&&bandOrdinal<kTerritories)bandTerritoryQ_[(size_t)bandOrdinal]=std::clamp(q,0.5,4.0);
     }
@@ -565,7 +568,7 @@ private:
         tap[0].setEdge(sr_,low,true); tap[1].setEdge(sr_,high,false);
         tap[2].setEdge(sr_,low,true); tap[3].setEdge(sr_,high,false);
         auto& gain=gainBands_[(size_t)bandOrdinal];
-        gain.shape=scalpel::bands::GainBand::fromEdges(sr_,low,high);
+        gain.low=low;gain.high=high;
         gain.dirty=true;
         auto& fxTap=bandTerritoryFxBands_[(size_t)bandOrdinal].filters;
         fxTap[0].setEdge(sr_,low,true);fxTap[1].setEdge(sr_,high,false);
@@ -585,17 +588,12 @@ private:
             const double target=c.enabled&&c.present?bandTerritoryGainDb_[(size_t)bandOrdinal]:0.0;
             double next=target+(gain.db-target)*bandGainAlpha_;
             if(std::abs(next-target)<1.0e-5)next=target;
-            double q=bandTerritoryQ_[(size_t)bandOrdinal]+(gain.q-bandTerritoryQ_[(size_t)bandOrdinal])*bandGainAlpha_;
-            if(std::abs(q-bandTerritoryQ_[(size_t)bandOrdinal])<1.e-5)q=bandTerritoryQ_[(size_t)bandOrdinal];
-            if(next==gain.db&&q==gain.q&&!gain.dirty)continue;
-            gain.q=q;
+            if(next==gain.db&&!gain.dirty)continue;
             gain.dirty=false;
             gain.db=next;
-            auto shape=gain.shape;
-            shape.bandwidth/=gain.q;
-            const scalpel::bands::GainResponse response(shape,next);
+            const scalpel::bands::TerritoryGainResponse response(sr_,gain.low,gain.high,next);
             for(auto& filter:gain.filters){
-                filter.setGainResponse(response);
+                filter.setResponse(response);
                 if(next==0.0)filter.reset();
             }
         }
@@ -638,9 +636,9 @@ private:
     };
     std::array<BandFilterBank,kTerritories> soloBands_{};
     struct BandGain {
-        scalpel::bands::GainBand shape{};
-        std::array<Filter,4> filters;
-        double db=0.0,q=1.0;
+        double low=20.0,high=20000.0;
+        std::array<scalpel::bands::TerritoryGainFilter,4> filters;
+        double db=0.0;
         bool dirty=true;
     };
     std::array<BandGain,kTerritories> gainBands_{};

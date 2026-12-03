@@ -1,0 +1,74 @@
+#pragma once
+// Flat interior BAND level. CARVE retains its independent peaking biquad.
+// A Butterworth shelving prototype is transformed through
+// s -> (s*s + low*high) / ((high-low)*s), then bilinear transformed.
+// The normalized magnitude squared is (u^(2N)+G)/(u^(2N)+1/G).
+// Thus the center reaches the requested dB, either boundary is half
+// that dB, and the exterior tends to unity. Finite transition shoulders
+// are intentional.
+#include "ScalpelBandGain.h"
+#include <array>
+
+namespace scalpel::bands {
+struct TerritoryGainResponse {
+    static constexpr int order=16;
+    std::array<GainResponse,order> sections{};
+
+    TerritoryGainResponse() noexcept = default;
+    TerritoryGainResponse(double rate,double low,double high,double db) noexcept {
+        if(db==0.0)return;
+        const double limit=std::min(20000.0,rate*.49);
+        low=std::clamp(low,20.0,limit);
+        high=std::clamp(high,20.0,limit);
+        if(high<=low)return;
+        const double lower=std::tan(std::numbers::pi*low/rate);
+        const double upper=std::tan(std::numbers::pi*high/rate);
+        const double width=upper-lower,centerSquared=lower*upper;
+        const double radius=std::pow(10.0,std::clamp(db,-60.0,60.0)/(40.0*order));
+        int section=0;
+        for(int k=0;k<order/2;++k){
+            const auto root=std::polar(1.0,std::numbers::pi*(2*k+order+1)/(2*order));
+            const auto split=[&](std::complex<double> prototype){
+                const auto half=prototype*(width*.5);
+                const auto delta=std::sqrt(half*half-centerSquared);
+                return std::array<std::complex<double>,2>{half+delta,half-delta};
+            };
+            const auto zeros=split(root*radius),poles=split(root/radius);
+            for(int side=0;side<2;++side){
+                const auto analogZero=zeros[(size_t)side],analogPole=poles[(size_t)side];
+                const auto zero=(1.0+analogZero)/(1.0-analogZero);
+                const auto pole=(1.0+analogPole)/(1.0-analogPole);
+                auto& s=sections[(size_t)section++];
+                // Stable normalization at Nyquist, without subtracting
+                // nearly equal DC coefficients on very low/narrow bands.
+                s.b0=std::norm(1.0-analogZero)/std::norm(1.0-analogPole);
+                s.b1=-2.0*zero.real()*s.b0;s.b2=std::norm(zero)*s.b0;
+                s.a1=-2.0*pole.real();s.a2=std::norm(pole);
+            }
+        }
+    }
+    std::complex<double> transfer(std::complex<double> z) const noexcept {
+        std::complex<double> h=1.0;
+        for(const auto& s:sections)h*=s.transfer(z);
+        return h;
+    }
+};
+
+class TerritoryGainFilter {
+public:
+    void setResponse(const TerritoryGainResponse& response) noexcept {response_=response;}
+    double sample(double value) noexcept {
+        for(size_t i=0;i<states_.size();++i){
+            const auto& c=response_.sections[i];auto& s=states_[i];
+            const double next=c.b0*value+s[0];
+            s[0]=c.b1*value-c.a1*next+s[1];s[1]=c.b2*value-c.a2*next;
+            value=next;
+        }
+        return value;
+    }
+    void reset() noexcept {for(auto& s:states_)s={};}
+private:
+    TerritoryGainResponse response_{};
+    std::array<std::array<double,2>,TerritoryGainResponse::order> states_{};
+};
+} // namespace scalpel::bands

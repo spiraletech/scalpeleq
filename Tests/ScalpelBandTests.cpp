@@ -181,7 +181,7 @@ bool verifyBandGain(){
             const auto band=scalpel::bands::GainBand::fromEdges(rate,low,high);
             const auto z=[rate](double hz){return std::polar(1.0,-2*std::numbers::pi*hz/rate);};
             for(const double target:{-60.,-12.,12.,60.}){
-                const scalpel::bands::GainResponse response(band,target);
+                const scalpel::bands::TerritoryGainResponse response(rate,low,high,target);
                 for(const auto& sample:std::array<std::pair<double,double>,3>{{
                     {low,target*.5},{band.centerHz,target},{high,target*.5}}}){
                     const auto measured=20.0*std::log10(std::abs(response.transfer(z(sample.first))));
@@ -289,8 +289,8 @@ int main(){
     using prism::bands::v2::Domain;
     using prism::bands::v2::Engine;
     if(!verifyBandGain())return 86;
-    // WP06: main BAND Q is a relative bandwidth control; 1x preserves
-    // the existing transfer function, and gain centre/territory stay fixed.
+    // Whole BAND level replaces the legacy bell. Recalled Q must never
+    // narrow the owned interval or change its level. CARVE Q is independent.
     {
         using namespace prism::bands::v2;
         constexpr double sr=48000.0;
@@ -314,12 +314,14 @@ int main(){
             if(std::abs(render(q,center,12.0)-12.0)>.03
                 ||std::abs(render(q,500,0.0))>1.e-7)return 89;
         }
-        if(!(render(.5,500,12)>render(1,500,12)+1
-             &&render(1,500,12)>render(4,500,12)+1))return 89;
-        std::cout<<"WP06 relative Q gain centre, shoulder and neutral invariants passed\n";
+        for(const double frequency:{650.,1000.,1550.})
+            for(const double q:{.5,1.,4.})
+                for(const double db:{-24.,12.,24.})
+                    if(std::abs(render(q,frequency,db)-db)>.02)return 89;
+        std::cout<<"Whole-band level: flat interior, neutral and legacy Q recall invariants passed\n";
     }
 
-    std::cout<<"BAND GAIN: shared analytic shoulders and center in all seven bands; measured ±60 dB at 44.1/48/96 kHz\n";
+    std::cout<<"BAND LEVEL: shared analytic shoulders and flat interior in all seven bands; measured ±60 dB at 44.1/48/96 kHz\n";
     for(const double gain:{-40.,-12.,0.,12.,40.}){
         double leakage=1.0;
         const double measured=preUiRender(gain,Compressor::off,0.0,.001,true,false,&leakage);

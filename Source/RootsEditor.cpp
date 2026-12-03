@@ -708,8 +708,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         overlayKey[(size_t)i]=processor_.getCarveGainDb(selectedBandTerritory,slot);
     }
     overlayKey[28]=(double)bandMuted;
-    const double bandQ=pval(processor_.apvts,rid("band_q"));
-    overlayKey[29]=bandQ;
+    // BAND level spans the magnetic territory independently of legacy bell Q.
     if(showResponse&&(!responseOverlayValid_||responseOverlayKey_!=overlayKey)){
         const int width=juce::jmax(1,juce::roundToInt(getWidth()*overlayScale));
         const int height=juce::jmax(1,juce::roundToInt(getHeight()*overlayScale));
@@ -726,8 +725,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         juce::Graphics overlay(responseOverlay_);
         overlay.addTransform(juce::AffineTransform::scale(overlayScale));
         overlay.reduceClipRegion(r.toNearestInt());
-        const scalpel::bands::GainResponse bell(scalpel::bands::GainBand::fromEdges(sr,lowHz,highHz,bandQ),
-                                               bandEnabled?gain:0.0);
+        const scalpel::bands::TerritoryGainResponse bandLevel(sr,lowHz,highHz,bandEnabled?gain:0.0);
         std::array<std::optional<surgery::PreparedCarveResponse>,4> carves;
         std::array<double,4> weights{};
         for(int slot=0;slot<4;++slot){
@@ -745,7 +743,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         fill.startNewSubPath(r.getX(),baseY);
         for(size_t i=0;i<responseProbes_.size();++i){
             const auto& probe=responseProbes_[i];
-            auto response=bell.transfer(probe.z1);
+            auto response=bandLevel.transfer(probe.z1);
             for(size_t slot=0;slot<carves.size();++slot){
                 if(!carves[slot])continue;
                 const auto contribution=1.0+weights[slot]*(carves[slot]->transfer(probe.z1)-1.0);
@@ -964,7 +962,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     }
     if(showResponse){
         const auto graphLabel=bandEnabled
-            ? "BAND EQ  "+juce::String(gain>=0.0?"+":"")+juce::String(gain,1)+" dB"
+            ? "BAND LEVEL  "+juce::String(gain>=0.0?"+":"")+juce::String(gain,1)+" dB"
             : juce::String("BAND OFF");
         g.setColour(scalpel::finish::ice.withAlpha(.9f));
         scalpel::omnis::text(g,graphLabel,r.reduced(10.f).removeFromTop(15.f),11,.90f,false,0,1);

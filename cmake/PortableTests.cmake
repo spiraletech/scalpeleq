@@ -2,7 +2,7 @@
 enable_testing()
 set(SCALPEL_PORTABLE_TESTS
   ScalpelDbAxis ScalpelAnalyzerHealth ScalpelUnderCurve ScalpelMercury
-  ScalpelChroma ScalpelColor ScalpelBand RootsCore PrismLabAnalyzer
+  ScalpelChroma ScalpelColor ScalpelBand ScalpelTerritoryGain RootsCore PrismLabAnalyzer
   RootsRealtime RootsUiSpectrum RootsParentControls SurgeryCarve
   SurgerySonar SurgeryHeaderLayout SurgeryNodeFocus SurgeryRootRouting
   SurgeryResponse SurgeryAnalysis SurgeryPrecision SurgeryDualKnobDSP
