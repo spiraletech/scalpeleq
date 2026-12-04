@@ -393,6 +393,41 @@ inline RGB reactiveHeatPigment(float db,RGB hue) noexcept {
 inline RGB reactiveThermal(float db,float /*depth*/,RGB hue,float lighting=1.f) noexcept {
     return scale(reactiveHeatPigment(db,hue),std::clamp(lighting,.70f,1.f));
 }
+// Display-only shadow extension (PROBE-SHADOW-001).
+// Keep the approved R02 transfer and archived helpers exact at and above
+// -60 dBFS. Lower anchors are absolute, not normalized to the display range.
+// A fixed dBFS value must keep its pigment when the graph is zoomed.
+// These new shadow anchors are proposed visual calibration, not new FFT data.
+inline RGB displayThermalPigment(float db) noexcept {
+    if(!std::isfinite(db))return rgb(0x07090d);
+    if(db>=-60.f)return thermalR02(db);
+    if(db<=-120.f)return mix(rgb(0x07090d),rgb(0x0b0b19),unit((db+144.f)/24.f));
+    if(db<=-90.f)return mix(rgb(0x0b0b19),rgb(0x100e23),unit((db+120.f)/30.f));
+    return mix(rgb(0x100e23),thermalR02(-60.f),unit((db+90.f)/30.f));
+}
+inline RGB displayCalibratedThermal(float db,float /*depth*/,float lighting=1.f) noexcept {
+    return scale(displayThermalPigment(db),std::clamp(lighting,.70f,1.f));
+}
+inline RGB displayReactivePigment(float db,RGB hue) noexcept {
+    if(std::isfinite(db)&&db>=-60.f)return reactiveHeatPigment(db,hue);
+    const float y=thermalLuma(displayThermalPigment(db));
+    if(!std::isfinite(db))return {y,y,y};
+    const float t=unit((db+144.f)/84.f);
+    // Fade to neutral at the absolute floor and the protected -60 dB anchor.
+    // Reintroduce restrained feature hue within the low-level shadow band.
+    const float weight=.55f*smooth(t/.22f)*smooth((1.f-t)/.22f);
+    const float hy=thermalLuma(hue);
+    const RGB d{hue.r-hy,hue.g-hy,hue.b-hy};
+    float chroma=1.f;
+    for(float v:{d.r,d.g,d.b}){
+        if(v>0.f)chroma=std::min(chroma,(1.f-y)/v);
+        else if(v<0.f)chroma=std::min(chroma,-y/v);
+    }
+    return mix(RGB{y,y,y},RGB{y+chroma*d.r,y+chroma*d.g,y+chroma*d.b},weight);
+}
+inline RGB displayReactiveThermal(float db,float /*depth*/,RGB hue,float lighting=1.f) noexcept {
+    return scale(displayReactivePigment(db,hue),std::clamp(lighting,.70f,1.f));
+}
 // X-RAY 4.0 proposal: show isosurfaces of the modeled optical thickness,
 // not fabricated acoustic depth bins. No physical tomography is claimed.
 // Actual front/rear intersections gate the interior structure; a narrow

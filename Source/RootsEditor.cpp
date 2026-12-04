@@ -607,7 +607,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             const auto p=opticalFrame.renderWith(x,y,[&](const auto& s){
                                 // Existing REACTIVE transfer caps illumination to [.70,1].
                                 // The underlying absolute thermal pigment remains untouched.
-                                return scalpel::optics::reactiveThermal(threshold,float(s.depth),hue,float(s.light));
+                                return scalpel::optics::displayReactiveThermal(threshold,float(s.depth),hue,float(s.light));
                             });
                             if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
                         }
@@ -635,7 +635,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         const auto rgb=material==3&&!heatOn?scalpel::basic::surface(u,v):
                             scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
                         const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
-                        const auto lit=heatOn?scalpel::optics::calibratedThermal(threshold,depth):rgb;
+                        const auto lit=heatOn?scalpel::optics::displayCalibratedThermal(threshold,depth):rgb;
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }
@@ -668,8 +668,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
             const float threshold=scalpel::optics::thermalThresholdDb(temporalInput_[(size_t)i],displayBands[(size_t)i]);
-            const auto col=reactiveOn?scalpel::optics::reactiveHeatPigment(threshold,materialContext.fusionAt(u)):
-                heatOn?scalpel::optics::thermalR02(threshold):
+            const auto col=reactiveOn?scalpel::optics::displayReactivePigment(threshold,materialContext.fusionAt(u)):
+                heatOn?scalpel::optics::displayThermalPigment(threshold):
                 companion.selected==0?scalpel::optics::rgb(0xc0a5e5):
                 scalpel::optics::rim(u,prism::bands::visual::heatmapStrength(bands_[(size_t)i]),material,false,false,&materialContext);
             const auto lit=col;
