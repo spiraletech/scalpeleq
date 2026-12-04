@@ -14,7 +14,7 @@
 class SurgeryLookAndFeel final : public juce::LookAndFeel_V4 {
     bool finish_=false,omnis_=false;
 public:
-    void setOmnisEnabled(bool enabled){omnis_=enabled;}
+    void setOmnisEnabled(bool enabled){omnis_=enabled;setFinishEnabled(finish_);}
     juce::Font getLabelFont(juce::Label& label) override {
         if(!omnis_)return juce::LookAndFeel_V4::getLabelFont(label);
         return scalpel::omnis::font(dynamic_cast<juce::Slider*>(label.getParentComponent())?24.f:12.f);
@@ -48,6 +48,14 @@ public:
     }
     void setFinishEnabled(bool enabled){
         finish_=enabled;
+        if(omnis_){
+            setColour(juce::PopupMenu::backgroundColourId,scalpel::finish::chassis);
+            setColour(juce::PopupMenu::textColourId,scalpel::finish::text);
+            setColour(juce::PopupMenu::highlightedBackgroundColourId,scalpel::finish::graphite);
+            setColour(juce::PopupMenu::highlightedTextColourId,scalpel::finish::ice);
+            setColour(juce::PopupMenu::headerTextColourId,scalpel::finish::silver);
+            return;
+        }
         setColour(juce::PopupMenu::backgroundColourId,enabled?scalpel::finish::faceplate:juce::Colour(0xff0b141d));
         setColour(juce::PopupMenu::textColourId,enabled?scalpel::finish::text:juce::Colour(0xffedf5ff));
         setColour(juce::PopupMenu::highlightedBackgroundColourId,enabled?juce::Colour(0xff4a4946):juce::Colour(0xff244866));

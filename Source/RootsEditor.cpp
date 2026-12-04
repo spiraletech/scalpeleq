@@ -410,7 +410,7 @@ void BandsGraph::paintStaticFrame(juce::Graphics& g) const {
     for(const float f:freqs){
         const float x=freqToX(f);
         g.setFont(scalpel::finish::font(13.5f,false));
-        g.setColour(juce::Colour(0xff707b86).withAlpha(.20f));
+        g.setColour(juce::Colour(0xff707b86).withAlpha(.24f));
         g.drawVerticalLine(juce::roundToInt(x),r.getY(),r.getBottom());
         g.setColour(scalpel::finish::text);
         scalpel::omnis::text(g,hzText(f),{x-25,r.getBottom()+3,50,14},11,.82f);
@@ -537,11 +537,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const bool thermalFamily=heatOn||reactiveOn;
     scalpel::optics::MaterialContext materialContext;
     materialContext.prepare(companion.selected,weatherInterpretation_.state());
-    // REACTIVE shares HEAT MAP's optical body and lighting, not CLOUD's fluid.
-    scalpel::optics::MaterialContext thermalContext;
-    if(reactiveOn)thermalContext.prepare(4,weatherInterpretation_.state());
-    const auto* bodyContext=reactiveOn?&thermalContext:&materialContext;
-    const int bodyMaterial=reactiveOn?0:material;
+    // CLOUD and REACTIVE share PRISMATICA geometry, not pigment.
+    // HEAT MAP remains an absolute calibrated planar thermal presentation.
+    const bool dimensionalFamily=cloudFamily||reactiveOn;
     juce::Path spectrumPath,filledPath,peakPath;
     const int N=PRISMVSTAudioProcessor::labBars;
     for(int i=0;i<N;++i){
@@ -573,10 +571,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     // X-RAY TRACE is a post-material contour only. It is deliberately
     // absent from the material cache, renderer and weather inputs.
     const std::array<float,6> opticalKey{rangeDb,morph,float(heatOn),float(liquidOn),float(material),float(mode_)};
-    // CLOUD-only display-resolution trial; other approved modes retain
-    // their exact 720x144 raster. Bound UI allocations at large host DPI.
-    const int materialWidth=cloudFamily?juce::jlimit(1,2048,juce::roundToInt(r.getWidth()*frameScale)):720;
-    const int materialHeight=cloudFamily?juce::jlimit(1,1024,juce::roundToInt(r.getHeight()*frameScale)):144;
+    // Equal raster capability for CLOUD and REACTIVE; other modes unchanged.
+    // Bound UI allocations at large host DPI.
+    const int materialWidth=dimensionalFamily?juce::jlimit(1,2048,juce::roundToInt(r.getWidth()*frameScale)):720;
+    const int materialHeight=dimensionalFamily?juce::jlimit(1,1024,juce::roundToInt(r.getHeight()*frameScale)):144;
     if(mercuryMaterial_.getWidth()!=materialWidth||mercuryMaterial_.getHeight()!=materialHeight){
         mercuryMaterial_=juce::Image(juce::Image::ARGB,materialWidth,materialHeight,true,juce::SoftwareImageType{});
         mercuryPaintCount_=0;
@@ -591,7 +589,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::readWrite);
             // PRISMATICA R12: exact joined-facet candidate, modeled normals
             // affect shading only. Coverage is the measured contour.
-            if(cloudFamily){
+            if(dimensionalFamily){
                 scalpel::prismatica::Frame opticalFrame;
                 opticalFrame.prepare(pixels.width,pixels.height,[&](double u){
                     return double(-sampleContour(displayBands,float(u))/rangeDb);
@@ -599,9 +597,25 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 for(int x=0;x<pixels.width;++x){
                     const double top=opticalFrame.top[x];
                     if(top>=1.)continue;
-                    for(int y=juce::jmax(0,int(std::floor(top*pixels.height)));y<pixels.height;++y){
-                        const auto p=opticalFrame.render(x,y);
-                        if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
+                    if(reactiveOn){
+                        const float u=(x+.5f)/pixels.width;
+                        const float rawDb=sampleContour(temporalInput_,u);
+                        const auto hue=materialContext.fusionAt(u);
+                        for(int y=juce::jmax(0,int(std::floor(top*pixels.height)));y<pixels.height;++y){
+                            const float v=(y+.5f)/pixels.height;
+                            const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
+                            const auto p=opticalFrame.renderWith(x,y,[&](const auto& s){
+                                // Existing REACTIVE transfer caps illumination to [.70,1].
+                                // The underlying absolute thermal pigment remains untouched.
+                                return scalpel::optics::displayReactiveThermal(threshold,float(s.depth),hue,float(s.light));
+                            });
+                            if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
+                        }
+                    }else{
+                        for(int y=juce::jmax(0,int(std::floor(top*pixels.height)));y<pixels.height;++y){
+                            const auto p=opticalFrame.render(x,y);
+                            if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
+                        }
                     }
                 }
             }else{
@@ -621,9 +635,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         const auto rgb=material==3&&!heatOn?scalpel::basic::surface(u,v):
                             scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
                         const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
-                        const auto lit=reactiveOn?scalpel::optics::reactiveThermal(threshold,depth,materialContext.fusionAt(u)):
-                            heatOn?scalpel::optics::calibratedThermal(threshold,depth):
-                            rgb;
+                        const auto lit=heatOn?scalpel::optics::displayCalibratedThermal(threshold,depth):rgb;
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
                 }
@@ -656,8 +668,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
             const float threshold=scalpel::optics::thermalThresholdDb(temporalInput_[(size_t)i],displayBands[(size_t)i]);
-            const auto col=reactiveOn?scalpel::optics::reactiveHeatPigment(threshold,materialContext.fusionAt(u)):
-                heatOn?scalpel::optics::thermalR02(threshold):
+            const auto col=reactiveOn?scalpel::optics::displayReactivePigment(threshold,materialContext.fusionAt(u)):
+                heatOn?scalpel::optics::displayThermalPigment(threshold):
                 companion.selected==0?scalpel::optics::rgb(0xc0a5e5):
                 scalpel::optics::rim(u,prism::bands::visual::heatmapStrength(bands_[(size_t)i]),material,false,false,&materialContext);
             const auto lit=col;
@@ -1274,26 +1286,31 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
     const int bandOrdinal=selected_/2;
     auto model=loadBandModel();
     juce::PopupMenu menu;
+    // PopupMenu does not inherit the target component's LookAndFeel.
+    menu.setLookAndFeel(&getLookAndFeel());
     if(model.bands[(size_t)bandOrdinal].present){
         juce::PopupMenu routing;
+        routing.setLookAndFeel(&getLookAndFeel());
         const char* domains[]{"STEREO","MID","SIDE"};
-        for(int domain=0;domain<3;++domain){
+        // Match the graph's MID / STEREO / SIDE controls; retain parameter IDs.
+        for(const int domain:{1,0,2}){
             auto candidate=model;
             const bool available=candidate.setDomain(bandOrdinal,static_cast<scalpel::bands::Domain>(domain));
             const auto label=juce::String(domains[domain])+(available?"":" (BAND OVERLAP)");
             routing.addItem(10+domain,label,available,(int)model.bands[(size_t)bandOrdinal].domain==domain);
         }
-        menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))>=.5f);
         menu.addSubMenu("BAND EQ DOMAIN: "+juce::String(domains[(int)model.bands[(size_t)bandOrdinal].domain]),routing);
         menu.addSeparator();
         menu.addItem(3,"REMOVE BAND");
+        menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))>=.5f);
     }else{
         if(bandButton==nullptr)return;
         menu.addItem(6,"ADD BAND",model.restore(bandOrdinal));
     }
     const juce::Component::SafePointer<BandsGraph> safe(this);
     auto options=juce::PopupMenu::Options().withTargetComponent(
-        bandButton!=nullptr?bandButton:this);
+        bandButton!=nullptr?bandButton:this)
+        .withMaximumNumColumns(1).withStandardItemHeight(28);
     if(bandButton==nullptr){
         const auto bounds=getScreenBounds();
         options=options.withTargetScreenArea({screenPoint.x,screenPoint.y,1,1})
