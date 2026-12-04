@@ -486,6 +486,29 @@ int main(){
             int count=0;
             for(int x=0;x<f.width;++x)for(int y=0;y<f.height;++y){
                 const auto p=f.render(x,y);
+                const auto s=f.sample(x,y);
+                const auto reactive=f.renderWith(x,y,[](const auto& optical){
+                    return scalpel::optics::reactiveThermal(-20.f,float(optical.depth),
+                        scalpel::optics::rgb(0x24b6c9),float(optical.light));
+                });
+                if(reactive.alpha!=p.alpha||s.alpha!=p.alpha||
+                   !bounded(std::array{reactive.r,reactive.g,reactive.b,reactive.alpha},0,1))return 120;
+                if(s.alpha>0.f){
+                    // Verify exact original CLOUD channel arithmetic against the
+                    // pre-refactor formula, including stabilized depth.
+                    using namespace scalpel::prismatica;
+                    const double u=(x+.5)/f.width,v=(y+.5)/f.height,top=f.top[x],level=1-top;
+                    const double raw=unit((v-top)/std::max(level,1e-9));
+                    const double stable=unit((v-f.support[x])/std::max(1-f.support[x],1e-9));
+                    const double a=.85*smooth(raw/.22),d=raw*(1-a)+stable*a;
+                    const double px=u*96,py=d*16,qx=joined(px),qy=joined(py);
+                    const double light=f.gain[std::min(95,int(px))][std::min(15,int(py))];
+                    const auto c=[&](int k){return float(unit((.2*channel(px,py,k)+.8*channel(qx,qy,k))*light/255.));};
+                    if(p.r!=c(0)||p.g!=c(1)||p.b!=c(2)||p.alpha!=float(smooth(level/.035)))return 120;
+                    const auto expected=scalpel::optics::reactiveThermal(-20.f,float(d),
+                        scalpel::optics::rgb(0x24b6c9),float(light));
+                    if(reactive.r!=expected.r||reactive.g!=expected.g||reactive.b!=expected.b)return 120;
+                }
                 const bool covered=(y+.5)/f.height>=f.top[x]&&f.top[x]<1.;
                 if((p.alpha>0)!=covered||!bounded(std::array{p.r,p.g,p.b,p.alpha},0,1))return 120;
                 count+=covered;
@@ -493,9 +516,11 @@ int main(){
             if(f.width>1&&count==0)return 121;
             f.prepare(size[0],size[1],[](double){return 1.;});
             for(int x=0;x<f.width;++x)for(int y=0;y<f.height;++y)
-                if(f.render(x,y).alpha!=0.f)return 122;
+                if(f.render(x,y).alpha!=0.f||f.renderWith(x,y,[](const auto&){
+                    return scalpel::optics::rgb(0xffffff);
+                }).alpha!=0.f)return 122;
         }
-        std::cout<<"CLOUD PRISMATICA R12: bounded RGB, exact coverage and silence at three sizes PASS\n";
+        std::cout<<"CLOUD/REACTIVE PRISMATICA: exact legacy CLOUD RGB, shared coverage, bounded REACTIVE RGB and silence at three sizes PASS\n";
     }
     // CLOUD PREMIUM R07: verify the exact offline candidate tables and
     // one continuous measured body, independent of TRACE.
@@ -704,6 +729,56 @@ int main(){
             }
         }
         std::cout<<"REACTIVE: shared HEAT MAP level/luma, wave-driven chroma, bounded gamut PASS\n";
+    }
+    // PROBE-SHADOW-001: extended display-only transfer. Historical R02
+    // helpers remain unchanged; preserve every upper anchor and shared luma.
+    {
+        using namespace scalpel::optics;
+        const auto equal=[](RGB a,RGB b){return a.r==b.r&&a.g==b.g&&a.b==b.b;};
+        const auto dist=[](RGB a,RGB b){return std::abs(a.r-b.r)+std::abs(a.g-b.g)+std::abs(a.b-b.b);};
+        const RGB amber=rgb(0xf0b54e),cyan=rgb(0x219bc5);
+        float prior=0.f;
+        for(int i=-1440;i<=0;++i){
+            const float db=i*.1f;
+            const auto heat=displayThermalPigment(db);
+            const float y=thermalLuma(heat);
+            if(!bounded(std::array{heat.r,heat.g,heat.b},0,1)||y+2.e-6f<prior)return 123;
+            prior=y;
+            if(db>=-60.f&&!equal(heat,thermalR02(db)))return 124;
+            for(auto hue:{amber,cyan}){
+                const auto p=displayReactivePigment(db,hue);
+                if(!bounded(std::array{p.r,p.g,p.b},0,1)||std::abs(thermalLuma(p)-y)>2.e-6f)return 125;
+                if(db>=-60.f&&!equal(p,reactiveHeatPigment(db,hue)))return 124;
+                for(float light:{.78f,1.f,1.22f}){
+                    const auto a=displayCalibratedThermal(db,.5f,light);
+                    const auto b=displayReactiveThermal(db,.5f,hue,light);
+                    if(!bounded(std::array{a.r,a.g,a.b,b.r,b.g,b.b},0,1)||
+                       std::abs(thermalLuma(a)-thermalLuma(b))>2.e-6f)return 125;
+                }
+            }
+        }
+        if(dist(displayThermalPigment(-60.f),displayThermalPigment(-90.f))<.01f||
+           dist(displayThermalPigment(-90.f),displayThermalPigment(-120.f))<.01f||
+           dist(displayThermalPigment(-120.f),displayThermalPigment(-144.f))<.01f||
+           dist(displayReactivePigment(-100.f,amber),displayReactivePigment(-100.f,cyan))<.01f)return 126;
+        // At an identical dBFS, different display ranges produce identical
+        // colors. A raw spectral cap is still authoritative.
+        for(float range:{24.f,36.f,48.f,60.f,72.f,90.f,120.f,144.f}){
+            for(float db:{-15.f,-30.f,-60.f,-75.f,-90.f,-120.f,-140.f}){
+                if(-db>range)continue;
+                const float threshold=thermalThresholdDb(-5.f,-(-db/range)*range);
+                if(dist(displayThermalPigment(threshold),displayThermalPigment(db))>2.e-6f)return 127;
+            }
+            scalpel::prismatica::Frame silent;
+            silent.prepare(72,48,[](double){return 1.;});
+            for(int x=0;x<silent.width;++x)for(int y=0;y<silent.height;++y)
+                if(silent.renderWith(x,y,[&](const auto& s){
+                    return displayReactiveThermal(-144.f,float(s.depth),cyan,float(s.light));
+                }).alpha!=0.f)return 128;
+        }
+        if(!equal(displayThermalPigment(thermalThresholdDb(-100.f,-30.f)),
+                  displayThermalPigment(-100.f)))return 127;
+        std::cout<<"SHADOW RANGE: preserved R02, differentiated -60 to -144 dBFS, shared luma, gamut, range invariance, raw cap and silence PASS\n";
     }
     // MATRIX: actual projected scaffold stays inside the depth raster.
     // Same geometry before/after grid generation, no energy on silence,

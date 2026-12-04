@@ -8,6 +8,8 @@
 // R10 calibrated illumination. All modeled geometry affects color only.
 namespace scalpel::prismatica {
 struct Pixel {float r=0,g=0,b=0,alpha=0;};
+// Shared geometry/illumination contract; pigment is a separate material policy.
+struct SurfaceSample {double u=0,depth=0,light=1;float alpha=0;};
 inline double unit(double v) noexcept {return std::isfinite(v)?std::clamp(v,0.,1.):0.;}
 inline double smooth(double v) noexcept {v=unit(v);return v*v*(3.-2.*v);}
 inline double joined(double z) noexcept {const double lo=std::floor(z);return lo+smooth((z-lo-.34)/.32);}
@@ -47,15 +49,30 @@ struct Frame {
             gain[i][j]=std::clamp(1.-.11598081839206073+.3085485905429751*(di-.65)+.08125302761408412*sp+.18*(df-.5),.78,1.22);
         }
     }
-    Pixel render(int x,int y) const noexcept {
+    SurfaceSample sample(int x,int y) const noexcept {
         const double u=(x+.5)/width,v=(y+.5)/height,t=top[x],level=1-t;
         if(level<=0||v<t)return {};
         const double raw=unit((v-t)/std::max(level,1e-9)),stable=unit((v-support[x])/std::max(1-support[x],1e-9));
         const double a=.85*smooth(raw/.22),d=raw*(1-a)+stable*a;
-        const double px=u*96,py=d*16,qx=joined(px),qy=joined(py);
-        const double light=gain[std::min(95,int(px))][std::min(15,int(py))];
+        const double px=u*96,py=d*16;
+        return {u,d,gain[std::min(95,int(px))][std::min(15,int(py))],float(smooth(level/.035))};
+    }
+    // CLOUD retains its original R05 pigment and R12 illumination arithmetic.
+    Pixel render(int x,int y) const noexcept {
+        const auto s=sample(x,y);
+        if(s.alpha<=0.f)return {};
+        const double px=s.u*96,py=s.depth*16,qx=joined(px),qy=joined(py);
+        const double light=s.light;
         auto c=[&](int k){return float(unit((.2*channel(px,py,k)+.8*channel(qx,qy,k))*light/255.));};
-        return {c(0),c(1),c(2),float(smooth(level/.035))};
+        return {c(0),c(1),c(2),s.alpha};
+    }
+    // REACTIVE consumes the same surface geometry but supplies its own pigment.
+    // The shade callback receives depth and illumination; it cannot move coverage.
+    template<class Shade> Pixel renderWith(int x,int y,Shade shade) const noexcept {
+        const auto s=sample(x,y);
+        if(s.alpha<=0.f)return {};
+        const auto c=shade(s);
+        return {c.r,c.g,c.b,s.alpha};
     }
 };
 }
