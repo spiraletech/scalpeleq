@@ -1281,6 +1281,7 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
         publishedAnalyzerFirst_=analyzerContinuity_.first();
         publishedAnalyzerValid_=true;
         publishedAnalyzerContext_={publishedAnalyzerFirst_,routing,analyzerRoutingWindow_.validity(),true};
+        publishedAnalyzerContext_.continuousLayoutMotion=analyzerRoutingWindow_.continuousLayoutMotion();
         publishedAnalyzerContext_.epoch=analyzerEpoch_.load(std::memory_order_acquire);
         publishedAnalyzerContext_.layoutKnown=analyzerLayoutPublication_.read(routing.revision(),publishedAnalyzerContext_.layout);
         for (int i = 0; i < labBars; ++i)

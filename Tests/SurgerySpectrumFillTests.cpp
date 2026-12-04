@@ -24,5 +24,9 @@ int main(){
     for(const auto value:spectrum.frame())if(value!=-72.0f)return 7;
     frame[2]=-18.0f;spectrum.update(frame,1.0/30.0,0.0);
     if(spectrum.frame()[2]!=-18.0f)return 8;
+    frame.fill(-60.f);spectrum.blendTo(frame,.25f);
+    if(std::abs(spectrum.frame()[2]+28.5f)>.001f)return 9;
+    spectrum.blendTo(frame,1.f);
+    if(spectrum.frame()[2]!=-60.f)return 10;
     std::cout<<"Single-spectrum fast attack, finite input and decay proofs passed\n";
 }

@@ -234,7 +234,8 @@ public:
         const bool groupAudition=requestedMask!=0&&requestedMask!=allBandsMask;
         if(requestedMask!=previousBandSoloMask_){
             previousBandSoloMask_=requestedMask;
-            soloFadeLeft_=std::max(1,(int)std::lround(sr_*0.008));
+            soloFadeLeft_=soloFadeTotal_=std::max(1,(int)std::lround(sr_*0.008));
+            soloStartNormal_=normalSoloMix_;soloStartBands_=bandSoloMix_;
         }
         double sumL=0.0,sumR=0.0,sumCross=0.0,sumM=0.0,sumS=0.0;
         double greatestGr=0.0;
@@ -292,12 +293,12 @@ public:
             // Existing members stay at unity; adding/removing other members
             // never restarts their level. No allocations or host writes.
             if(soloFadeLeft_>0){
-                const double remaining=(double)soloFadeLeft_;
-                normalSoloMix_+=((groupAudition?0.0:1.0)-normalSoloMix_)/remaining;
+                const double t=(double)(soloFadeTotal_-soloFadeLeft_+1)/soloFadeTotal_;
+                const double mix=t*t*(3.0-2.0*t); // zero slope at either endpoint
+                normalSoloMix_=soloStartNormal_+((groupAudition?0.0:1.0)-soloStartNormal_)*mix;
                 for(int band=0;band<kTerritories;++band){
                     const double target=groupAudition&&(requestedMask&(1u<<band))?1.0:0.0;
-                    auto& mix=bandSoloMix_[(size_t)band];
-                    mix+=(target-mix)/remaining;
+                    bandSoloMix_[(size_t)band]=soloStartBands_[(size_t)band]+(target-soloStartBands_[(size_t)band])*mix;
                 }
                 --soloFadeLeft_;
             }
@@ -658,9 +659,9 @@ private:
     double space_=50.0;
     bool mono_=false,haveConfig_=false;
     unsigned previousBandSoloMask_=0;
-    int soloFadeLeft_=0;
-    std::array<double,kTerritories> bandSoloMix_{};
-    double normalSoloMix_=1.0;
+    int soloFadeLeft_=0,soloFadeTotal_=1;
+    std::array<double,kTerritories> bandSoloMix_{},soloStartBands_{};
+    double normalSoloMix_=1.0,soloStartNormal_=1.0;
     Meter meter_{};
 };
 } // namespace prism::bands::v2

@@ -293,12 +293,13 @@ private:
     float dragStartX_=0.0f,dragStartHz_=0.0f;
     double snapTargetHz_=0.0;
     std::array<bool,prism::bands::v2::kNodes> bandGestures_ {};
-    scalpel::bands::Model dragStartModel_ {};
+    scalpel::bands::Model dragStartModel_ {},dragOriginalModel_ {};
     bool fineDragging_=false;
     int mode_=0,slot_=0;
     surgery::LiveSpectrumEnvelope<PRISMVSTAudioProcessor::labBars> spectrumEnvelope_;
     int displayDomain_=0;
     unsigned lastSoloGraphMask_=0;
+    double routingBlendRemaining_=0.0;
     unsigned displayTraceSoloMask_=0; // trace association; independent of live control visibility
     scalpel::analysis::AnalyzerLayout displayTraceLayout_{};
     bool displayTraceLayoutKnown_=false;
@@ -396,6 +397,8 @@ private:
     juce::Image rackBackground_;
     int backgroundMode_=-1;
     float backgroundScale_=0;
+    double lastResizeMs_=0.0;
+    bool resizeRasterPending_=false;
     std::array<BandSelectorButton,7> bandTerritoryButtons_;
     std::array<double,7> peakWarningUntilMs_{};
     std::uint64_t lastPeakRevision_=0;

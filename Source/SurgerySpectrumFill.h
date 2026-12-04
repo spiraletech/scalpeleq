@@ -29,6 +29,15 @@ public:
             shown=requested>=shown?requested:requested+(shown-requested)*keep;
         }
     }
+    // Short GUI-only handoff between genuine, differently routed FFT frames.
+    // Keep the existing trace while the worker settles; never reset to silence.
+    void blendTo(const Frame& latest,float amount) noexcept {
+        amount=std::clamp(amount,0.f,1.f);
+        for(std::size_t i=0;i<Bins;++i){
+            const float next=std::isfinite(latest[i])?std::clamp(latest[i],-144.f,0.f):-144.f;
+            values_[i]+=amount*(next-values_[i]);
+        }
+    }
     const Frame& frame() const noexcept {return values_;}
 private:
     Frame values_{};

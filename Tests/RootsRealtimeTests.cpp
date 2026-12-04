@@ -114,6 +114,23 @@ int main(){
         }
         std::cout<<"C PASS whole-root bandpass audition and 8ms A/B crossfade\n";
     }
+    // Zero-slope SOLO endpoints prevent a new edge click during rapid
+    // audition/full-song retargets. A warm DC input isolates the fade itself.
+    for(double rate:{44100.,48000.,96000.,192000.}){
+        Engine fade(rate);
+        std::vector<float> l((size_t)rate,0.1f),r=l;
+        fade.process(l.data(),r.data(),l.size());
+        float previous=l.back();
+        for(unsigned mask:{4u,0u,8u,0u,17u,127u,0u}){
+            fade.setBandSoloMask(mask);
+            float a=.1f,b=.1f;fade.process(&a,&b,1);
+            if(std::abs(a-previous)>4.e-6f)return 31;
+            previous=a;
+            // Interrupt the first few ramps, then allow the final return.
+        }
+        l.assign((size_t)rate,.1f);r=l;fade.process(l.data(),r.data(),l.size());
+        if(fade.soloTransitionSamplesRemaining()!=0||l.back()!=.1f||r.back()!=.1f)return 32;
+    }
     // PROOF D: selected FET-inspired compressor attenuates a strong
     // sustained band, mono L/R exact; phase guard preserves default anti-phase.
     {

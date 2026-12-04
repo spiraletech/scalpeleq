@@ -244,37 +244,28 @@ void BandsGraph::updateAnalyzer(
     const unsigned soloMask=processor_.getBandSoloMask();
     if(lastSoloGraphMask_!=soloMask){
         lastSoloGraphMask_=soloMask;
-        // Frozen data remains frozen; only audition visibility changes.
-        if(!frozen_){spectrumEnvelope_.reset();temporalAnatomy_.clear();blood_.clear();}
+        routingBlendRemaining_=.060;
+        // Live SOLO clipping changes immediately, but the last genuine trace
+        // remains visible until a correctly routed worker frame is available.
         mercuryPaintCount_=0;repaint();
     }
     if(frozen_)return;
     const auto liveLayout=scalpel::analysis::AnalyzerLayout::from(loadBandModel());
     if(context&&(!scalpel::analysis::analyzerDisplayCompatible(*context,soloMask)||
-        (soloMask!=0&&(!context->layoutKnown||context->layout!=liveLayout)))){
-        // Preserve the last trace while recovering within the same audition.
-        // Do not relabel old audio as a newly requested SOLO selection.
-        if(displayTraceSoloMask_!=soloMask||
-           (soloMask!=0&&(!displayTraceLayoutKnown_||displayTraceLayout_!=liveLayout))){
-            displayTraceSoloMask_=soloMask;
-            displayTraceLayout_=liveLayout;
-            displayTraceLayoutKnown_=true;
-            spectrumEnvelope_.reset();temporalAnatomy_.clear();blood_.clear();
-            bands_.fill(-144.f);peaks_.fill(-144.f);temporalInput_.fill(-144.f);
-            mercuryPaintCount_=0;repaint();
-        }
+        (soloMask!=0&&!context->continuousLayoutMotion&&
+            (!context->layoutKnown||context->layout!=liveLayout)))){
+        // A routing transition may hold a historical display frame; it never
+        // resets the waveform/material or promotes mixed data to measurements.
         return;
     }
     if(displayDomain_!=measuredDomain){
         displayDomain_=measuredDomain;
-        spectrumEnvelope_.reset();
-        temporalAnatomy_.clear();
+        routingBlendRemaining_=.060;
         repaint();
     }
     displayTraceSoloMask_=soloMask;
     displayTraceLayout_=context&&context->layoutKnown?context->layout:liveLayout;
     displayTraceLayoutKnown_=true;
-    temporalInput_=values;
     bool peakChanged=false;
     for(int bandOrdinal=0;bandOrdinal<surgery::kBandTerritories;++bandOrdinal){
         const auto peak=juce::roundToInt(processor_.getHeldBandPeakDb(bandOrdinal)*10.0f)*0.1f;
@@ -288,10 +279,16 @@ void BandsGraph::updateAnalyzer(
     // change the underlying audio or the diagnostic measurement data.
     const auto previous=bands_;
     const auto previousPeaks=peaks_;
-    spectrumEnvelope_.update(values,1.0/60.0,
-        pval(processor_.apvts,"aura_memory"));
-    bands_=spectrumEnvelope_.frame();
-    peaks_=pk;
+    if(routingBlendRemaining_>0.0){
+        const float mix=(float)std::min(1.0,(1.0/60.0)/routingBlendRemaining_);
+        spectrumEnvelope_.blendTo(values,mix);
+        for(size_t i=0;i<peaks_.size();++i)peaks_[i]+=mix*(pk[i]-peaks_[i]);
+        routingBlendRemaining_=std::max(0.0,routingBlendRemaining_-1.0/60.0);
+        bands_=spectrumEnvelope_.frame();temporalInput_=bands_;
+    }else{
+        spectrumEnvelope_.update(values,1.0/60.0,pval(processor_.apvts,"aura_memory"));
+        bands_=spectrumEnvelope_.frame();peaks_=pk;temporalInput_=values;
+    }
     // Retain 60 Hz decay semantics; settled/unchanged frames need no paint.
     auto dynamics=processor_.getBandDynamics(selected_/2);
     for(auto& value:dynamics)value=std::round(10.f*value)*0.1f;
@@ -1090,13 +1087,13 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
     if(dragging_>=0){
         dragStartX_=e.position.x;
         dragStartHz_=param(dragging_,"hz");
-        dragStartModel_=loadBandModel();
+        dragStartModel_=dragOriginalModel_=loadBandModel();
     }else{
         draggingInterior_=hitBandInterior(e.position);
         if(draggingInterior_>=0){
             selectNode(draggingInterior_*2);
             dragStartX_=e.position.x;
-            dragStartModel_=loadBandModel();
+            dragStartModel_=dragOriginalModel_=loadBandModel();
         }
     }
 }
@@ -1130,8 +1127,9 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
         auto model=dragStartModel_;
         const double start=xToFreq(dragStartX_);
         const double now=xToFreq(e.position.x);
-        model.moveGroup(draggingInterior_,std::log2(now/start));
+        const bool complete=model.moveGroup(draggingInterior_,std::log2(now/start));
         storeBandModel(model);
+        if(!complete){dragStartX_=e.position.x;dragStartModel_=loadBandModel();}
         repaint();return;
     }
     if(dragging_<0)return;
@@ -1143,8 +1141,15 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
     const double next=snappedFrequency(pointerHz,e.mods.isCtrlDown(),bandOrdinal,anchor);
     // Resolve the first contact even when pointer events skip across a seam.
     // Ctrl retains the protected unsnapped, non-latching fine gesture.
-    if(e.mods.isCtrlDown())model.moveSeam(bandOrdinal,anchor,next);
-    else model.moveMagnet(bandOrdinal,anchor,next);
+    const bool complete=e.mods.isCtrlDown()?model.moveSeam(bandOrdinal,anchor,next):model.moveMagnet(bandOrdinal,anchor,next);
+    if(!complete){
+        if(!e.mods.isCtrlDown())model.relinkTouching(bandOrdinal);
+        model.moveAnchorClamped(bandOrdinal,anchor,next,true);
+    }
+    if(model.frequency(bandOrdinal,anchor)!=next){
+        // Discard pointer overshoot at a stop/contact: reversal responds at once.
+        dragStartHz_=(float)model.frequency(bandOrdinal,anchor);dragStartX_=e.position.x;
+    }
     if(model.link(bandOrdinal,anchor).band>=0)snapTargetHz_=0.0;
     storeBandModel(model);
     repaint();
@@ -1163,7 +1168,7 @@ void BandsGraph::mouseUp(const juce::MouseEvent&){
     if(dragging_>=0||draggingInterior_>=0){
         const auto current=loadBandModel();
         for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal){
-            const auto& before=dragStartModel_.bands[(size_t)bandOrdinal];
+            const auto& before=dragOriginalModel_.bands[(size_t)bandOrdinal];
             const auto& after=current.bands[(size_t)bandOrdinal];
             if(after.present&&(before.left!=after.left||before.right!=after.right))
                 clampCarvesToBandTerritory(bandOrdinal);
@@ -1863,6 +1868,9 @@ void BandsEditor::chooseOpticalCompanion(int slot,bool on){
 }
 void BandsEditor::timerCallback(){
     const double auraNow=juce::Time::getMillisecondCounterHiRes();
+    if(resizeRasterPending_&&auraNow-lastResizeMs_>=90.0){
+        resizeRasterPending_=false;refreshTransitionRaster();repaint();
+    }
     const bool clackReduced=reducedMotion();
     for(auto* b:{&mono_,&solo_,&phase_,&limit_,&on_,&off_,&carveOn_,&carveOff_,&heatToggle_,&freezeButton_,&vitalButton_})b->advanceClack(auraNow,clackReduced);
     for(auto& b:modeButtons_)b.advanceClack(auraNow,clackReduced);
@@ -1988,7 +1996,8 @@ void BandsEditor::paint(juce::Graphics& g){
     // scale rebuilds the surface even when logical editor dimensions match.
     const float dpi=juce::jlimit(.5f,4.f,g.getInternalContext().getPhysicalPixelScaleFactor());
     const int pw=juce::roundToInt(getWidth()*dpi),ph=juce::roundToInt(getHeight()*dpi);
-    if(rackBackground_.getWidth()!=pw||rackBackground_.getHeight()!=ph||backgroundScale_!=dpi){
+    const bool sizeChanged=rackBackground_.getWidth()!=pw||rackBackground_.getHeight()!=ph;
+    if(!rackBackground_.isValid()||backgroundScale_!=dpi||(sizeChanged&&!resizeRasterPending_)){
         rackBackground_=juce::Image(juce::Image::RGB,pw,ph,false);
         juce::Graphics background(rackBackground_);
         background.fillAll(scalpel::omnis::edgeColour());
@@ -2000,9 +2009,10 @@ void BandsEditor::paint(juce::Graphics& g){
     // cyan/purple JUKE rails are not part of Scalpel's 1980s hardware face.
 }
 void BandsEditor::resized(){
-    rackBackground_={};backgroundScale_=0;layoutRack();
-    refreshTransitionRaster();
-    repaint();
+    // Reuse the last raster during a live drag; vectors/hit targets relayout
+    // immediately. Rebuild once at the final physical size after 90 ms idle.
+    lastResizeMs_=juce::Time::getMillisecondCounterHiRes();resizeRasterPending_=true;
+    layoutRack();repaint();
 }
 
 bool BandsEditor::reducedMotion() const {
@@ -2073,7 +2083,7 @@ juce::Image BandsEditor::makeLowerRaster() const {
     const auto size=lowerRasterSize();return juce::Image(juce::Image::ARGB,size.x,size.y,true);
 }
 void BandsEditor::refreshTransitionRaster(){
-    if(!transition_.running)return;
+    if(!transition_.running||resizeRasterPending_)return;
     const auto size=lowerRasterSize();
     if(incoming_.getWidth()==size.x&&incoming_.getHeight()==size.y)return;
     incoming_=captureLower();

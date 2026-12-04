@@ -230,6 +230,19 @@ int main(){
             if(old.band>=0&&(old.band!=now.band||old.anchor!=now.anchor))return 47;
         }
     }
+    // Pointer overshoot stops at the nearest legal seam and reverses at once.
+    for(int band=0;band<count;++band)for(auto anchor:{Anchor::left,Anchor::right}){
+        auto stopped=Model::linkedFactory();
+        const double old=stopped.frequency(band,anchor);
+        stopped.moveAnchorClamped(band,anchor,anchor==Anchor::left?20000.:20.,true);
+        if(!stopped.valid())return 48;
+        const double atStop=stopped.frequency(band,anchor);
+        const double reverse=atStop+(old-atStop)*.01;
+        stopped.moveAnchorClamped(band,anchor,reverse,true);
+        if(!stopped.valid()||!close(stopped.frequency(band,anchor),reverse,1.e-9))return 49;
+        for(int i=0;i<count-1;++i)
+            if(stopped.link(i,Anchor::right).band!=i+1)return 50;
+    }
     std::cout<<"Scalpel magnetic model: seven-band factory, delete/recreate, "
                 "dual anchors, non-intersecting domains, shared resize, group move, "
                 "explicit unlink and deterministic restore PASS\n";

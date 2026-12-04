@@ -77,6 +77,23 @@ int main() {
         if(routing.validity()!=RoutingValidity::unknown)return 21;
         ++routingCases;
     }
+    // A continuously moving geometry can animate its genuine post-DSP trace
+    // without claiming a settled-layout measurement or accepting another SOLO.
+    routing.reset();
+    for(int i=0;i<8192;++i){
+        const auto c=RoutingContext::make(0,0,4,true,false,1+i/64);
+        routing.accept(c,false);
+        if(i>=4095){
+            if(routing.validity()!=RoutingValidity::mixed||!routing.continuousLayoutMotion())return 35;
+            scalpel::analysis::AnalyzerFrameContext f;
+            f.current=true;f.routing=c;f.validity=routing.validity();f.continuousLayoutMotion=routing.continuousLayoutMotion();
+            if(!scalpel::analysis::analyzerDisplayCompatible(f,4)||scalpel::analysis::analyzerDisplayCompatible(f,0))return 36;
+        }
+    }
+    routing.accept(RoutingContext::make(0,0,0,true,false,200),false);
+    if(routing.continuousLayoutMotion())return 37;
+    routing.accept(RoutingContext::make(0,0,4,true,true,201),false);
+    if(routing.continuousLayoutMotion())return 38;
     std::cout<<"PGA-P02C routing "<<routingCases<<"/144 PASS\n";
     using Queue=scalpel::analysis::CompactAnalyzerTransport<64,8>;
     static_assert(Queue::payloadBytes==768);

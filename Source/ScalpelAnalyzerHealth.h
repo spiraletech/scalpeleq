@@ -64,11 +64,18 @@ template<int Window> class RoutingWindow {
 public:
     void reset() noexcept {*this={};}
     void accept(RoutingContext value,bool gap) noexcept {
+        // Geometry revisions remain mixed for measurement provenance, but
+        // do not interrupt a continuous post-DSP display in the same route.
+        if(gap||displayRun_==0||(value.token&0xffffu)!=(last_.token&0xffffu))displayRun_=1;
+        else if(displayRun_<Window)++displayRun_;
         if(gap||run_==0||value.token!=last_.token)run_=1;
         else if(run_<Window)++run_;
         last_=value;
     }
     RoutingContext latest() const noexcept {return last_;}
+    bool continuousLayoutMotion() const noexcept {
+        return run_<Window&&displayRun_==Window&&last_.known()&&!last_.transitioning();
+    }
     RoutingValidity validity() const noexcept {
         if(run_==0)return RoutingValidity::unknown;
         if(run_<Window||last_.transitioning())return RoutingValidity::mixed;
@@ -76,7 +83,7 @@ public:
     }
 private:
     RoutingContext last_{};
-    int run_=0;
+    int run_=0,displayRun_=0;
 };
 // Latest accepted layout only. A delayed frame must match its exact revision
 // or decline layout-dependent interpretation. All words are atomic; the
@@ -129,13 +136,15 @@ struct AnalyzerFrameContext {
     AnalyzerLayout layout{};
     bool layoutKnown=false;
     std::uint64_t epoch=0;
+    bool continuousLayoutMotion=false; // display permission, never settled measurement
 };
 // Presentation compatibility is not a claim of settled routing. Unknown
 // legacy/bypassed frames may be displayed only without a SOLO audition.
 inline bool analyzerDisplayCompatible(const AnalyzerFrameContext& frame,unsigned requestedSolo) noexcept {
-    if(!frame.current||frame.validity==RoutingValidity::mixed||
+    if(!frame.current||(frame.validity==RoutingValidity::mixed&&!frame.continuousLayoutMotion)||
        frame.routing.transitioning()||frame.routing.soloMask()!=requestedSolo)return false;
     return frame.validity==RoutingValidity::settled ||
+        (frame.continuousLayoutMotion&&frame.routing.known()) ||
         (frame.validity==RoutingValidity::unknown&&requestedSolo==0);
 }
 

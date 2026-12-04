@@ -439,6 +439,36 @@ struct Model {
         return false;
     }
 
+    // Pointer-only stop behavior. The ordinary transactional edit remains
+    // available for exact automation/reset validation. Shared seams never split.
+    bool moveAnchorClamped(int band,Anchor anchor,double hz,bool moveTouching=false) noexcept {
+        if(band<0||band>=count||!bands[(size_t)band].present||!std::isfinite(hz)||!valid())return false;
+        auto peer=link(band,anchor);
+        if(peer.band<0&&moveTouching)peer=touchingNeighbor(band,anchor);
+        double low=20.0,high=20000.0;
+        const auto constrain=[&](int index,Anchor edge){
+            const auto& source=bands[(size_t)index];
+            if(edge==Anchor::left)high=std::min(high,source.right/minimumRatio);
+            else low=std::max(low,source.left*minimumRatio);
+            for(int i=0;i<count;++i){
+                if(i==band||i==peer.band||!bands[(size_t)i].present)continue;
+                const auto& other=bands[(size_t)i];
+                if(edge==Anchor::left&&other.right<=source.left)low=std::max(low,other.right);
+                if(edge==Anchor::right&&other.left>=source.right)high=std::min(high,other.left);
+            }
+        };
+        constrain(band,anchor);
+        if(peer.band>=0)constrain(peer.band,peer.anchor);
+        if(high<low)return false;
+        auto candidate=*this;
+        const double next=std::clamp(hz,low,high);
+        candidate.frequency(band,anchor)=next;
+        if(peer.band>=0)candidate.frequency(peer.band,peer.anchor)=next;
+        if(!candidate.valid())return false;
+        *this=candidate;
+        return next==hz;
+    }
+
     bool moveAnchor(int band, Anchor anchor, double hz) noexcept {
         if (band < 0 || band >= count || !bands[(size_t)band].present) return false;
         auto candidate = *this;
