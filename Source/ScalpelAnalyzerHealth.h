@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <array>
 #include <algorithm>
 #include <cstddef>
@@ -137,6 +138,7 @@ struct AnalyzerFrameContext {
     bool layoutKnown=false;
     std::uint64_t epoch=0;
     bool continuousLayoutMotion=false; // display permission, never settled measurement
+    double publicationSeconds=-1.;
 };
 // Presentation compatibility is not a claim of settled routing. Unknown
 // legacy/bypassed frames may be displayed only without a SOLO audition.

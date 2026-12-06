@@ -1281,6 +1281,7 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
         publishedAnalyzerFirst_=analyzerContinuity_.first();
         publishedAnalyzerValid_=true;
         publishedAnalyzerContext_={publishedAnalyzerFirst_,routing,analyzerRoutingWindow_.validity(),true};
+        publishedAnalyzerContext_.publicationSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         publishedAnalyzerContext_.continuousLayoutMotion=analyzerRoutingWindow_.continuousLayoutMotion();
         publishedAnalyzerContext_.epoch=analyzerEpoch_.load(std::memory_order_acquire);
         publishedAnalyzerContext_.layoutKnown=analyzerLayoutPublication_.read(routing.revision(),publishedAnalyzerContext_.layout);

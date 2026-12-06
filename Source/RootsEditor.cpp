@@ -249,13 +249,22 @@ void BandsGraph::updateAnalyzer(
         // remains visible until a correctly routed worker frame is available.
         mercuryPaintCount_=0;repaint();
     }
-    if(frozen_)return;
+    const double sacredNow=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const float sacredDt=sacredLastTick_<0 ? 1.f/60.f : float(std::clamp(sacredNow-sacredLastTick_,0.,.25));
+    sacredLastTick_=sacredNow;
+    if(frozen_){sacredGate_.tick(sacredNow,true,false,0,0,0,0.,{});return;}
     const auto liveLayout=scalpel::analysis::AnalyzerLayout::from(loadBandModel());
     if(context&&(!scalpel::analysis::analyzerDisplayCompatible(*context,soloMask)||
         (soloMask!=0&&!context->continuousLayoutMotion&&
             (!context->layoutKnown||context->layout!=liveLayout)))){
         // A routing transition may hold a historical display frame; it never
         // resets the waveform/material or promotes mixed data to measurements.
+        sacredGate_.tick(sacredNow,false,false,0,0,0,0.,{});
+        if(!context->current || sacredNow-context->publicationSeconds>sacredGate_.timeoutSeconds){
+            sacredState_.advance({}, {}, sacredDt);
+            sacredPrepared_.prepare(sacredState_);
+            if(opticalMode_==1)repaint();
+        }
         return;
     }
     if(displayDomain_!=measuredDomain){
@@ -298,7 +307,13 @@ void BandsGraph::updateAnalyzer(
         hit[k]=scalpel::sacred::unit(4.f*(resonance[k]-sacredPrior_[k]));
     }
     sacredPrior_=resonance;
-    sacredState_.advance(hit,resonance,1.f/60.f);
+    if(context){
+        const auto revision=context->routing.revision();
+        if(revision!=sacredRoutingRevision_){sacredGate_.active=false;sacredRoutingRevision_=revision;}
+        const bool settled=context->current && context->validity==scalpel::analysis::RoutingValidity::settled;
+        const auto optical=sacredGate_.tick(sacredNow,false,settled,context->epoch,context->first,measuredDomain,context->publicationSeconds,resonance);
+        sacredState_.advance(optical.hit,optical.resonance,sacredDt);
+    }else sacredState_.advance(hit,resonance,1.f/60.f);
     sacredPrepared_.prepare(sacredState_);
     if(opticalMode_==1)repaint();
     // Retain 60 Hz decay semantics; settled/unchanged frames need no paint.

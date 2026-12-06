@@ -1,5 +1,6 @@
 #pragma once
 #include "ScalpelSacredPrepared.h"
+#include "ScalpelHeartbeat.h"
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 #include "SurgerySpectrumFill.h"
@@ -328,6 +329,9 @@ private:
     scalpel::sacred::State sacredState_;
     scalpel::sacred::Prepared sacredPrepared_;
     std::array<float,97> sacredPrior_{};
+    scalpel::heartbeat::Gate sacredGate_;
+    double sacredLastTick_=-1.;
+    std::uint64_t sacredRoutingRevision_=0;
     scalpel::optics::TemporalAnatomy temporalAnatomy_;
     std::array<float,PRISMVSTAudioProcessor::labBars> temporalInput_=[] { std::array<float,PRISMVSTAudioProcessor::labBars> frame{};frame.fill(-144.f);return frame; }();
     int opticalMode_=0;
