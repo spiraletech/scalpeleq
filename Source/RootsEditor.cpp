@@ -289,6 +289,18 @@ void BandsGraph::updateAnalyzer(
         spectrumEnvelope_.update(values,1.0/60.0,pval(processor_.apvts,"aura_memory"));
         bands_=spectrumEnvelope_.frame();peaks_=pk;temporalInput_=values;
     }
+    std::array<float,97> hit{}, resonance{};
+    for(size_t k=0;k<hit.size();++k){
+        const float p=float(k)*float(values.size()-1)/96.f;
+        const auto j=static_cast<size_t>(p);
+        const float db=std::lerp(values[j],values[std::min(j+1,values.size()-1)],p-float(j));
+        resonance[k]=scalpel::sacred::unit((db+60.f)/60.f);
+        hit[k]=scalpel::sacred::unit(4.f*(resonance[k]-sacredPrior_[k]));
+    }
+    sacredPrior_=resonance;
+    sacredState_.advance(hit,resonance,1.f/60.f);
+    sacredPrepared_.prepare(sacredState_);
+    if(opticalMode_==1)repaint();
     // Retain 60 Hz decay semantics; settled/unchanged frames need no paint.
     auto dynamics=processor_.getBandDynamics(selected_/2);
     for(auto& value:dynamics)value=std::round(10.f*value)*0.1f;
@@ -308,7 +320,7 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     // Retain local context even when the optical toggle is off; never advance on paint.
     if(temporalAnatomy_.advance(temporalInput_,elapsed,reduced)&&bloodActive_)repaint();
     const auto companion=scalpel::optics::resolveCompanion(false,pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
-    if(companion.liquid){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
+    if(companion.liquid||companion.selected==1){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
         weatherInterpretation_.update(elapsed,memory,true);
@@ -604,7 +616,14 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             const auto p=opticalFrame.renderWith(x,y,[&](const auto& s){
                                 // Existing REACTIVE transfer caps illumination to [.70,1].
                                 // The underlying absolute thermal pigment remains untouched.
-                                return scalpel::optics::displayReactiveThermal(threshold,float(s.depth),hue,float(s.light));
+                                const auto pigment=sacredPrepared_.shade(u,float(s.depth),float(s.light),scalpel::blood::Field::sample(blood_.optics(),u,float(s.depth)));
+                                const auto base=scalpel::optics::displayReactiveThermal(threshold,float(s.depth),hue,float(s.light));
+                                const float l=.2126f*base.r+.7152f*base.g+.0722f*base.b;
+                                const float q=.2126f*pigment.r+.7152f*pigment.g+.0722f*pigment.b;
+                                const float dr=pigment.r-q,dg=pigment.g-q,db=pigment.b-q;
+                                float scale=1.f;
+                                for(float d:{dr,dg,db}) if(d>0.f)scale=std::min(scale,(1.f-l)/d);else if(d<0.f)scale=std::min(scale,-l/d);
+                                return scalpel::optics::RGB{l+scale*dr,l+scale*dg,l+scale*db};
                             });
                             if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
                         }

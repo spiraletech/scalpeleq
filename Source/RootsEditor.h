@@ -1,4 +1,5 @@
 #pragma once
+#include "ScalpelSacredPrepared.h"
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
 #include "SurgerySpectrumFill.h"
@@ -324,6 +325,9 @@ private:
     juce::Image mercuryMaterial_{juce::Image::ARGB,720,144,true,juce::SoftwareImageType{}};
     scalpel::optics::WrappedRaster wrappedRaster_{720,144};
     scalpel::blood::Field blood_;
+    scalpel::sacred::State sacredState_;
+    scalpel::sacred::Prepared sacredPrepared_;
+    std::array<float,97> sacredPrior_{};
     scalpel::optics::TemporalAnatomy temporalAnatomy_;
     std::array<float,PRISMVSTAudioProcessor::labBars> temporalInput_=[] { std::array<float,PRISMVSTAudioProcessor::labBars> frame{};frame.fill(-144.f);return frame; }();
     int opticalMode_=0;
