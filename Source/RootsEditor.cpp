@@ -636,7 +636,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                                 const float l=.2126f*base.r+.7152f*base.g+.0722f*base.b;
                                 const float q=.2126f*pigment.r+.7152f*pigment.g+.0722f*pigment.b;
                                 const float dr=pigment.r-q,dg=pigment.g-q,db=pigment.b-q;
-                                float scale=1.f;
+                                // Experimental SACRED chroma headroom; thermal luma remains fixed.
+                                float scale=1.35f;
                                 for(float d:{dr,dg,db}) if(d>0.f)scale=std::min(scale,(1.f-l)/d);else if(d<0.f)scale=std::min(scale,-l/d);
                                 return scalpel::optics::RGB{l+scale*dr,l+scale*dg,l+scale*db};
                             });
