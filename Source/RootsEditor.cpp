@@ -509,6 +509,30 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const auto bandModel=loadBandModel();
     const unsigned soloMask=processor_.getBandSoloMask();
     const auto audition=soloSpectrumRegions(bandModel,soloMask);
+    // Experimental ONYX receiver: reuse existing optical memory, not a new
+    // acoustic field. Render behind the measured body and native controls.
+    const auto paneCompanion=scalpel::optics::resolveCompanion(false,
+        pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
+    if(paneCompanion.selected==1){
+        const auto& field=blood_.optics();
+        constexpr int w=scalpel::blood::Field::W,h=scalpel::blood::Field::H;
+        if(std::any_of(field.begin(),field.end(),[](float x){return x>1.e-6f;})){
+            juce::Image receiver(juce::Image::ARGB,w,h,true,juce::SoftwareImageType{});
+            {
+                juce::Image::BitmapData pixels(receiver,juce::Image::BitmapData::writeOnly);
+                for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+                    const float a=.08f*std::sqrt(scalpel::blood::unit(field[(size_t)(y*w+x)]));
+                    pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(.65f,.65f,.65f,a));
+                }
+            }
+            juce::Graphics::ScopedSaveState receiverClip(g);
+            g.reduceClipRegion(r.toNearestInt());
+            if(soloMask!=0)g.reduceClipRegion(audition);
+            g.setOpacity(1.f);
+            g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+            g.drawImage(receiver,r);
+        }
+    }
     for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal) {
         const auto& band=bandModel.bands[(size_t)bandOrdinal];
         if(!band.present||(soloMask!=0&&!(soloMask&(1u<<bandOrdinal)))||pval(processor_.apvts,
