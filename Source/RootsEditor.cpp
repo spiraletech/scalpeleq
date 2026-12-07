@@ -816,9 +816,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         const auto magnitudeDb=[](std::complex<double> h){
             return (float)(20.0*std::log10(std::max(1e-12,std::abs(h))));
         };
-        juce::Path target,fill;
+        // BAND gain is a scalar territory control, not a CARVE-shaped graphic.
+        // Keep the true composite transfer for hover readouts; only genuine
+        // enabled CARVE responses are eligible for visible strokes.
         std::array<juce::Path,4> nodes;
-        fill.startNewSubPath(r.getX(),baseY);
         for(size_t i=0;i<responseProbes_.size();++i){
             const auto& probe=responseProbes_[i];
             auto response=bandLevel.transfer(probe.z1);
@@ -831,23 +832,15 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 if(i==0)nodes[slot].startNewSubPath(probe.x,y);
                 else nodes[slot].lineTo(probe.x,y);
             }
-            const float db=magnitudeDb(response);
-            responseDb_[i]=db;
-            const auto y=responseY(db);
-            if(i==0)target.startNewSubPath(probe.x,y);
-            else target.lineTo(probe.x,y);
-            fill.lineTo(probe.x,y);
+            responseDb_[i]=magnitudeDb(response);
         }
-        fill.lineTo(r.getRight(),baseY);
-        fill.closeSubPath();
-        overlay.setColour(scalpel::finish::ice.withAlpha(.10f));overlay.fillPath(fill);
+        // No composite response fill or raised shelf. The analyzer shows
+        // actual post-DSP gain; CARVE paths remain independent of BAND gain.
         for(size_t slot=0;slot<nodes.size();++slot){
             if(nodes[slot].isEmpty())continue;
             overlay.setColour(colour(selectedBandTerritory).brighter(.65f).withAlpha(slot==(size_t)slot_?.82f:.35f));
             overlay.strokePath(nodes[slot],juce::PathStrokeType(slot==(size_t)slot_?1.6f:1.1f));
         }
-        overlay.setColour(scalpel::finish::ice.withAlpha(.94f));
-        overlay.strokePath(target,juce::PathStrokeType(1.5f));
         responseOverlayKey_=overlayKey;
         responseOverlayValid_=true;
     }

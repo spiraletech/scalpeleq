@@ -11,6 +11,38 @@ inline bool verifyScalpelDimensions(){
         juce::FileOutputStream f(juce::File::getCurrentWorkingDirectory().getChildFile(name));f.setPosition(0);f.truncate();
         return juce::PNGImageFormat{}.writeImageToStream(im,f);
     };
+    // Captain's BAND GAIN correction: with the measured spectrum frozen,
+    // a territory gain change alone must not add a shelf or CARVE graphic.
+    // Then prove a genuinely enabled CARVE still produces visible pixels.
+    {
+        PRISMVSTAudioProcessor fixture;fixture.prepareToPlay(48000,512);
+        BandsGraph graph(fixture);graph.setSize(1120,420);graph.setFrozen(true);
+        graph.selectNode(2);
+        auto set=[&](const juce::String& id,float value){
+            auto* param=fixture.apvts.getParameter(id);
+            if(!param)return false;
+            param->setValueNotifyingHost(param->convertTo0to1(value));return true;
+        };
+        const auto gainId=PRISMVSTAudioProcessor::bandTerritoryGainId(1);
+        if(!set(gainId,0.f))return fail(__LINE__);
+        const auto neutral=graph.createComponentSnapshot(graph.getLocalBounds());
+        if(!set(gainId,12.f))return fail(__LINE__);
+        const auto raised=graph.createComponentSnapshot(graph.getLocalBounds());
+        if(!set(gainId,-12.f))return fail(__LINE__);
+        const auto lowered=graph.createComponentSnapshot(graph.getLocalBounds());
+        if(neutral.getWidth()!=raised.getWidth()||neutral.getHeight()!=raised.getHeight())return fail(__LINE__);
+        for(int y=0;y<neutral.getHeight();++y)for(int x=0;x<neutral.getWidth();++x)
+            if(neutral.getPixelAt(x,y)!=raised.getPixelAt(x,y)||neutral.getPixelAt(x,y)!=lowered.getPixelAt(x,y)){
+                std::cerr<<"BAND GAIN altered frozen graph pixels\n";return fail(__LINE__);
+            }
+        if(!set(PRISMVSTAudioProcessor::carveId(1,0,"on"),1.f)||
+           !set(PRISMVSTAudioProcessor::carveId(1,0,"gain_db"),-12.f))return fail(__LINE__);
+        const auto carved=graph.createComponentSnapshot(graph.getLocalBounds());
+        bool differs=false;
+        for(int y=0;y<neutral.getHeight()&&!differs;++y)for(int x=0;x<neutral.getWidth();++x)
+            if(neutral.getPixelAt(x,y)!=carved.getPixelAt(x,y)){differs=true;break;}
+        if(!differs)return fail(__LINE__);
+    }
     PRISMVSTAudioProcessor p;p.prepareToPlay(48000,512);
     if(p.apvts.getRawParameterValue("aura_color")->load()!=0.f||
        p.apvts.getRawParameterValue("black_blood_enabled")->load()!=0.f||
@@ -58,7 +90,7 @@ inline bool verifyScalpelDimensions(){
         return logical;
     };
     juce::Image referenceRing;int totalDials=0,cell=0;
-    const std::array<const char*,8> dialNames{{"BAND GAIN","COMP THRESHOLD","FREQUENCY","CARVE GAIN","Q WIDTH","VISUAL DECAY","TRACE MORPH","DISPLAY RANGE"}};
+    const std::array<const char*,8> dialNames{{"BAND GAIN","COMP THRESHOLD","FREQUENCY","CARVE GAIN","Q WIDTH","VISUAL DECAY","TRACE MORPH","RESONANCE"}};
     juce::Image actualControls(juce::Image::ARGB,600,600,true,juce::SoftwareImageType{});
     juce::Image comparison(juce::Image::ARGB,3*200,3*190,true,juce::SoftwareImageType{});
     for(const auto* mode:{"BAND MODE","CARVE","ANALYZE"}){
