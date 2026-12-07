@@ -160,6 +160,9 @@ target_link_libraries(PRISMVST PRIVATE
 
 option(PRISMVST_BUILD_TESTS "Build DSP smoke tests" ON)
 if(PRISMVST_BUILD_TESTS)
+  add_executable(scalpel_visual2_native_smoke Tests/ScalpelVisual2NativeSmoke.cpp)
+  target_include_directories(scalpel_visual2_native_smoke PRIVATE Source)
+  add_test(NAME scalpel_visual2_native_smoke COMMAND scalpel_visual2_native_smoke)
   add_executable(scalpel_omnis_tests Tests/ScalpelOmnisTests.cpp)
   add_test(NAME scalpel_omnis COMMAND scalpel_omnis_tests)
   add_executable(scalpel_aura_motion_tests Tests/ScalpelAuraMotionTests.cpp)
