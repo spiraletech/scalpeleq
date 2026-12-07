@@ -72,12 +72,13 @@ inline bool verifyScalpelFinish(){
                 const auto* liquid=button("CLOUD");const auto* phantom=button("PHANTOM");
                 if(!liquid||!phantom||liquid->getBounds()!=scalpel::omnis::controls::function(0).toNearestInt()
                     ||phantom->getBounds()!=scalpel::omnis::controls::function(2).toNearestInt())return fail(__LINE__);
-                const std::array<const char*,3> ids{"analyze-visual-decay","analyze-trace-morph","analyze-display-range"};
+                const std::array<const char*,3> ids{"analyze-visual-decay","analyze-trace-morph","analyze-resonance"};
                 const std::array<int,3> centers{340,568,796};
                 for(size_t i=0;i<ids.size();++i){
                     juce::Slider* dial=nullptr;
                     for(auto* child:e->getChildren())if(child->getComponentID()==ids[i])dial=dynamic_cast<juce::Slider*>(child);
                     if(!dial||!dial->isVisible()||dial->getBounds()!=scalpel::omnis::controls::dial(centers[i]))return fail(__LINE__);
+                    if(i==2&&(dial->getMinimum()!=0.0||dial->getMaximum()!=100.0||dial->getValue()!=0.0))return fail(__LINE__);
                 }
             }
             if(e->getWidth()!=size.x||e->getHeight()!=size.y)return fail(__LINE__);
