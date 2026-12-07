@@ -7,7 +7,7 @@ namespace scalpel::visual2 {
 class CustomWheelComponent final : public juce::Component {
 public:
  using Change=std::function<void(unsigned)>;
- CustomWheelComponent(unsigned initial,Change change,std::function<void(bool)> gesture):onChange_(std::move(change)),gesture_(std::move(gesture)),wheel_(juce::Image::RGB,120,120,true){model_.recall(initial);model_.select();setSize(164,158);setWantsKeyboardFocus(true);buildWheel();}
+ CustomWheelComponent(unsigned initial,Change change,std::function<void(bool)> gesture):onChange_(std::move(change)),gesture_(std::move(gesture)),wheel_(juce::Image::RGB,120,120,true){model_.recall(initial);model_.select();setComponentID("analyze-custom-wheel");setSize(164,158);setWantsKeyboardFocus(true);buildWheel();}
  void paint(juce::Graphics& g) override {
   g.fillAll(juce::Colour(0xff141519));g.drawImageAt(wheel_,8,8);
   const float a=model_.hue*2*std::numbers::pi_v<float>,r=model_.saturation*58;

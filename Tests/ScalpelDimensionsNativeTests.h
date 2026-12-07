@@ -25,8 +25,18 @@ inline bool verifyScalpelDimensions(){
     if(!constraint||std::abs(constraint->getFixedAspectRatio()-editorAspect)>1.e-9||constraint->getMinimumHeight()!=524||constraint->getMaximumHeight()!=1048)return fail(__LINE__);
     e->addToDesktop(0);e->setVisible(true);pump(30);
     auto button=[&](const juce::String& text)->juce::Button*{for(auto* c:e->getChildren())if(auto* b=dynamic_cast<juce::Button*>(c);b&&b->getButtonText()==text&&b->isVisible())return b;return nullptr;};
+    auto callout=[&]()->juce::CallOutBox*{
+        for(auto* child:e->getChildren())if(child->getComponentID()=="analyze-custom-callout")
+            return dynamic_cast<juce::CallOutBox*>(child);
+        return nullptr;
+    };
     auto click=[&](const juce::String& text){auto* b=button(text);if(!b||!b->isEnabled())return false;
-        b->triggerClick();pump(5);return true;};
+        b->triggerClick();pump(5);
+        if(text=="CUSTOM"){
+            auto* popup=callout();if(!popup)return false;
+            popup->dismiss();pump(25);if(callout())return false;
+        }
+        return true;};
     std::ofstream measurements("surgery-et017-measured-bounds.csv");
     measurements<<"mode,control,logical_x,logical_y,logical_w,logical_h,rendered_x,rendered_y,rendered_w,rendered_h,kind\n";
     auto measure=[&](const juce::String& mode,juce::Component& c,juce::String name,juce::Rectangle<float> local,juce::String kind){
@@ -75,8 +85,8 @@ inline bool verifyScalpelDimensions(){
                     const bool bottom=t=="OFF"||t=="FREEZE"||t=="RESUME";
                     if(std::abs(r.getCentreX()-135.f)>.002f||std::abs(r.getCentreY()-(bottom?676.142857f:610.142857f))>.002f)return fail(__LINE__);
                 }else{
-                    const bool right=t=="SOLO"||t=="LIMIT"||t=="C2"||t=="C4"||t=="REACTIVE"||t=="BASIC";
-                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="BASIC";
+                    const bool right=t=="SOLO"||t=="LIMIT"||t=="C2"||t=="C4"||t=="REACTIVE"||t=="CUSTOM";
+                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="CUSTOM";
                     if(std::abs(r.getCentreX()-(right?1166.f:991.f))>.002f||std::abs(r.getCentreY()-(bottom?665.142857f:598.142857f))>.002f)return fail(__LINE__);
                 }
                 const auto actual=b->getBounds().toFloat().transformedBy(b->getTransform()).getCentre();
@@ -101,7 +111,7 @@ inline bool verifyScalpelDimensions(){
     // Optical selection shares the native CARVE 2x2 rectangles.
     auto setHost=[&](const char* id,float v){auto* a=p.apvts.getParameter(id);a->setValueNotifyingHost(a->convertTo0to1(v));pump(25);};
     setHost("scalpel_xray",0.f);
-    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","CLOUD","BASIC"};
+    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","CLOUD","CUSTOM"};
     auto lowerExclusive=[&](int selected){
         for(int j=0;j<4;++j){auto* key=button(opticalLabels[(size_t)j]);if(!key||key->getToggleState()!=(j==selected))return false;}
         return true;
@@ -117,6 +127,41 @@ inline bool verifyScalpelDimensions(){
             if(p.apvts.getRawParameterValue("black_blood_optics")->load()!=(float)i)return fail(__LINE__);
             for(int j:{0,1,3}){auto* key=button(opticalLabels[(size_t)j]);if(!key||key->getToggleState()!=(j==i))return fail(__LINE__);}
         }
+    }
+    // CUSTOM must open only by user action. Exercise the actual wheel,
+    // grouped mouse gestures, popup lifetime and packed RGB preset migration.
+    {
+        auto* parameter=p.apvts.getParameter("analyze_custom_rgb");
+        if(!parameter||p.apvts.getRawParameterValue("analyze_custom_rgb")->load()!=float(0x85878d))return fail(__LINE__);
+        setHost("black_blood_optics",3.f);if(callout())return fail(__LINE__);
+        auto* custom=button("CUSTOM");if(!custom||button("BASIC"))return fail(__LINE__);
+        custom->triggerClick();pump(25);
+        auto* popup=callout();if(!popup)return fail(__LINE__);
+        juce::Component* wheel=nullptr;
+        for(auto* c:popup->getChildren())if(c->getComponentID()=="analyze-custom-wheel")wheel=c;
+        if(!wheel||wheel->getWidth()!=164||wheel->getHeight()!=158)return fail(__LINE__);
+        const auto event=[&](juce::ModifierKeys mods,juce::Point<float> point){
+            return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),point,mods,1,0,0,0,0,wheel,wheel,juce::Time::getCurrentTime(),point,juce::Time::getCurrentTime(),1,false);
+        };
+        wheel->mouseDown(event(juce::ModifierKeys::leftButtonModifier,{126,68}));
+        wheel->mouseUp(event(juce::ModifierKeys{},{126,68}));pump(25);
+        const auto chosen=p.apvts.getRawParameterValue("analyze_custom_rgb")->load();
+        if(chosen==float(0x85878d)||int(chosen)!=0x8d0000)return fail(__LINE__);
+        popup->dismiss();pump(25);if(callout())return fail(__LINE__);
+        juce::MemoryBlock state;p.getStateInformation(state);
+        auto restored=std::make_unique<PRISMVSTAudioProcessor>();
+        restored->setStateInformation(state.getData(),(int)state.getSize());
+        if(restored->apvts.getRawParameterValue("analyze_custom_rgb")->load()!=chosen||
+           restored->apvts.getRawParameterValue("black_blood_optics")->load()!=3.f)return fail(__LINE__);
+        auto xml=p.apvts.copyState().createXml();
+        if(!xml)return fail(__LINE__);
+        auto* saved=xml->getChildByAttribute("id","analyze_custom_rgb");if(!saved)return fail(__LINE__);
+        xml->removeChildElement(saved,true);juce::MemoryBlock legacy;
+        juce::AudioProcessor::copyXmlToBinary(*xml,legacy);
+        restored->setStateInformation(legacy.getData(),(int)legacy.getSize());
+        if(restored->apvts.getRawParameterValue("analyze_custom_rgb")->load()!=float(0x85878d))return fail(__LINE__);
+        setHost("analyze_custom_rgb",float(0x85878d));
+        if(!click("PHANTOM")||callout())return fail(__LINE__);
     }
     // Reproduce the Captain's exact PHANTOM/LIQUID conflict and both
     // directions of every lower material transition with X-RAY disabled.
@@ -142,7 +187,7 @@ inline bool verifyScalpelDimensions(){
     // Captain correction: exact one companion on native controls while X-RAY
     // is active. An explicit UI choice wins over the previously chosen one.
     setHost("scalpel_xray",1.f);
-    const std::array<const char*,5> companions{"PHANTOM","REACTIVE","CLOUD","BASIC","HEAT MAP"};
+    const std::array<const char*,5> companions{"PHANTOM","REACTIVE","CLOUD","CUSTOM","HEAT MAP"};
     auto exclusive=[&](int selected){
         for(int i=0;i<5;++i){auto* key=button(companions[(size_t)i]);if(!key||key->getToggleState()!=(i==selected))return false;}
         return true;
