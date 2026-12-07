@@ -1,4 +1,5 @@
 #pragma once
+#include "ScalpelVisualFeatureFrame.h"
 
 #include <atomic>
 #include <chrono>
@@ -139,6 +140,7 @@ struct AnalyzerFrameContext {
     std::uint64_t epoch=0;
     bool continuousLayoutMotion=false; // display permission, never settled measurement
     double publicationSeconds=-1.;
+    scalpel::visualfeatures::Frame visualFeatures{}; // paired with this exact FFT window
 };
 // Presentation compatibility is not a claim of settled routing. Unknown
 // legacy/bypassed frames may be displayed only without a SOLO audition.

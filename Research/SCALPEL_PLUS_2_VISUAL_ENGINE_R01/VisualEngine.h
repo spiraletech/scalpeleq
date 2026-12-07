@@ -84,6 +84,13 @@ class Engine {
  else {f_.measured.fill(-144);f_.display.fill(-144);f_.tonality.fill(0);f_.referenceConfidence.fill(0);f_.transient=0;f_.rms=0;}
  Bands next=motion_;for(int i=0;i<N;++i){float u=(i+.5f)/N;float power=fresh?unit((f_.measured[i]+72)/66):0;float bass=1-smooth((u-.17f)/.24f);float target=power*(.25f+.75f*bass);float neighbor=.5f*(motion_[std::max(0,i-1)]+motion_[std::min(N-1,i+1)]);target=unit(.82f*target+.18f*neighbor);next[i]=advance(motion_[i],target,dt,.12f,.78f);ignition_[i]=advance(ignition_[i],fresh?power*unit(f_.transient):0,dt,.065f,.28f);}motion_=next;if(settings.reducedMotion){motion_.fill(0);ignition_.fill(0);}prepare();
  }
+ // Native adapter consumes the prepared chroma only. Its existing calibrated
+ // luminance and authoritative coverage remain independent.
+ RGB preparedChroma(float u,float d)const{
+    u=unit(u);d=unit(d);float p=std::clamp(u*N-.5f,0.f,float(N-1)),z=d*D;
+    int k=int(p),j=std::min(D-1,int(z));
+    return mix(mix(lut_[k][j],lut_[k][j+1],z-j),mix(lut_[std::min(k+1,N-1)][j],lut_[std::min(k+1,N-1)][j+1],z-j),p-k);
+ }
  const Chemistry& chemistry(int i)const{return chemistry_[std::clamp(i,0,N-1)];}
  float motion(int i)const{return motion_[std::clamp(i,0,N-1)];}
  Pixel pixel(float u,float v)const{u=unit(u);v=unit(v);float displayed=sample(f_.display,u),raw=sample(f_.measured,u);float top=unit(-displayed/s_.range);if(top>=1||v<top)return {};float d=unit((v-top)/std::max(1-top,1e-7f));int i=std::clamp(int(u*N),0,N-1);float arch=std::sin(std::numbers::pi_v<float>*d);float local=sample(short_,u),slope=std::tanh((short_[std::min(N-1,i+1)]-short_[std::max(0,i-1)])*12);float front=unit(.57f+.25f*arch+.18f*slope);float gain=opticalGain(d,front);float threshold=thermalThreshold(raw,-s_.range*v);RGB c{};

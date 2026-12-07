@@ -1,5 +1,6 @@
 #pragma once
 #include "../Research/SCALPEL_PLUS_2_VISUAL_ENGINE_R01/VisualEngine.h"
+#include "ScalpelAnalyzerHealth.h"
 namespace scalpel::visual2::native {
 inline constexpr unsigned defaultColour=0x85878d;
 inline RGB customColour(RGB graphite,unsigned selected) noexcept {
@@ -8,6 +9,38 @@ inline RGB customColour(RGB graphite,unsigned selected) noexcept {
     const float gain=std::clamp(luma(graphite)/.65f,.12f,1.15f);
     return {unit(c.r*gain),unit(c.g*gain),unit(c.b*gain)};
 }
+// REACTIVE chemistry updates at most 30 Hz from settled, fresh publications.
+// The native PRISMATICA coverage, lighting and calibrated luma stay authoritative.
+class ReactiveMaterial {
+    Engine engine_;
+    bool valid_=false,active_=false,wasFrozen_=false;
+    std::uint64_t epoch_=0,route_=0,first_=0;
+    double last_=-1.;
+public:
+    bool update(const Bands& bars,const scalpel::analysis::AnalyzerFrameContext& context,
+                bool selected,bool frozen,bool fresh,bool reduced,double now) {
+        const bool old=valid_;
+        if(!selected){active_=false;valid_=false;wasFrozen_=false;return old;}
+        if(frozen){wasFrozen_=true;return false;}
+        const bool entered=!active_||wasFrozen_;
+        active_=true;wasFrozen_=false;
+        if(!fresh||!context.visualFeatures.valid){valid_=false;return old;}
+        const bool changed=entered||!valid_||epoch_!=context.epoch||route_!=context.routing.token;
+        if(!changed&&(first_==context.first||now-last_<1./30.))return false;
+        Frame f;f.current=true;f.epoch=context.epoch;f.route=context.routing.token;
+        f.sequence=context.first;f.publicationSeconds=context.publicationSeconds;
+        f.measured=bars;f.display=bars;
+        const auto& a=context.visualFeatures;f.tonality=a.tonality;f.energy=a.energy;
+        f.referenceConfidence=a.referencesResolved?a.referenceConfidence:std::array<float,9>{};
+        f.centroid=a.centroid;f.transient=a.transient;f.rms=a.rms;
+        Settings s;s.mode=Mode::Reactive;s.reducedMotion=reduced;
+        engine_.update(f,s,now);
+        epoch_=context.epoch;route_=context.routing.token;first_=context.first;last_=now;
+        valid_=true;return true;
+    }
+    bool valid()const noexcept{return valid_;}
+    RGB chromaAt(float u,float d)const{return engine_.preparedChroma(u,d);}
+};
 // Presentation-only. No transport or FFT ownership and no contour deformation.
 class PhantomMotion {
     Bands motion_{},ignition_{},short_{};

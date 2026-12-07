@@ -1275,6 +1275,27 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
 
         nextSpectrum[(size_t)i]=toDb(peakMagnitude + 1.0e-12f);
     }
+    // Visual-only feature sidecar, evaluated only while a REACTIVE editor is present.
+    scalpel::visualfeatures::Frame visualFeatures;
+    const auto* visualMode=apvts.getRawParameterValue("black_blood_optics");
+    const auto* cloudMode=apvts.getRawParameterValue("black_blood_enabled");
+    if(weatherConsumers_.load(std::memory_order_relaxed)>0&&visualMode&&cloudMode&&weatherFillValue_
+       &&visualMode->load(std::memory_order_relaxed)==1.f
+       &&cloudMode->load(std::memory_order_relaxed)<.5f&&weatherFillValue_->load(std::memory_order_relaxed)<.5f
+       &&analyzerRoutingWindow_.validity()==scalpel::analysis::RoutingValidity::settled){
+        visualFeatures=scalpel::visualfeatures::measure(fftData.data(),fftSize/2+1,fftSize,currentSampleRate,weatherWindowSum_,weatherWindowEnergy_);
+        if(visualFeatures.valid){
+            double peak=0.,sum=0.;
+            for(int i=0;i<fftSize;++i){
+                const double l=fftFifo[(size_t)i],r=fftRightFifo[(size_t)i];
+                const double v=domain==1?(l+r)*.5:domain==2?(l-r)*.5:0.;
+                if(domain==0){sum+=(l*l+r*r)*.5;peak=std::max({peak,std::abs(l),std::abs(r)});}
+                else{sum+=v*v;peak=std::max(peak,std::abs(v));}
+            }
+            const double rms=std::sqrt(sum/fftSize);
+            visualFeatures.transient=rms>1.e-8?scalpel::visualfeatures::unit((20*std::log10(std::max(1.,peak/rms))-3)/18):0.f;
+        }
+    }
     // Only the short publication copy is serialized, not FFT or analysis work.
     {
         const std::lock_guard<std::mutex> lock(analyzerPublicationMutex_);
@@ -1285,6 +1306,7 @@ void PRISMVSTAudioProcessor::renderSpectrumFrame()
         publishedAnalyzerValid_=true;
         publishedAnalyzerContext_={publishedAnalyzerFirst_,routing,analyzerRoutingWindow_.validity(),true};
         publishedAnalyzerContext_.publicationSeconds=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        publishedAnalyzerContext_.visualFeatures=visualFeatures;
         publishedAnalyzerContext_.continuousLayoutMotion=analyzerRoutingWindow_.continuousLayoutMotion();
         publishedAnalyzerContext_.epoch=analyzerEpoch_.load(std::memory_order_acquire);
         publishedAnalyzerContext_.layoutKnown=analyzerLayoutPublication_.read(routing.revision(),publishedAnalyzerContext_.layout);

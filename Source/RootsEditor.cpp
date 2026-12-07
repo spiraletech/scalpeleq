@@ -324,6 +324,16 @@ void BandsGraph::updateAnalyzer(
     dynamicsReadout_=dynamics;
     if(previous!=bands_||previousPeaks!=peaks_||peakChanged||dynamicsChanged)repaint();
 }
+void BandsGraph::updateReactiveMaterial(const std::array<float,PRISMVSTAudioProcessor::labBars>& bars,
+    const scalpel::analysis::AnalyzerFrameContext& context,bool selected,bool reduced){
+    const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const bool fresh=context.current&&context.layoutKnown&&context.validity==scalpel::analysis::RoutingValidity::settled
+        &&context.routing.soloMask()==processor_.getBandSoloMask()&&context.layout==scalpel::analysis::AnalyzerLayout::from(loadBandModel())
+        &&now>=context.publicationSeconds&&now-context.publicationSeconds<=.25;
+    if(reactiveMaterial_.update(bars,context,selected,frozen_,fresh,reduced,now)&&selected&&!frozen_){
+        mercuryPaintCount_=0;repaint();
+    }
+}
 void BandsGraph::updatePhantomMotion(const std::array<float,PRISMVSTAudioProcessor::labBars>& bars,
     const scalpel::analysis::AnalyzerFrameContext& context,bool selected,bool reduced,float transient){
     const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -646,6 +656,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                                 const auto pigment=sacredPrepared_.shade(u,float(s.depth),float(s.light),scalpel::blood::Field::sample(blood_.optics(),u,float(s.depth)));
                                 const auto base=scalpel::optics::displayReactiveThermal(threshold,float(s.depth),hue,float(s.light));
                                 const float l=.2126f*base.r+.7152f*base.g+.0722f*base.b;
+                                if(reactiveMaterial_.valid()){
+                                    const auto chroma=reactiveMaterial_.chromaAt(u,float(s.depth));
+                                    const auto c=scalpel::visual2::gamut(l,chroma);
+                                    return scalpel::optics::RGB{c.r,c.g,c.b};
+                                }
                                 const float q=.2126f*pigment.r+.7152f*pigment.g+.0722f*pigment.b;
                                 const float dr=pigment.r-q,dg=pigment.g-q,db=pigment.b-q;
                                 float scale=1.f;
@@ -2067,6 +2082,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
     const int juke=juce::roundToInt(pval(processor_.apvts,"juke_mode"));
     const bool sonar=pval(processor_.apvts,"aura_color")>=.5f,reduced=pval(processor_.apvts,"sonar_reduced_motion")>=.5f;
     if(weatherMode_.getSelectedId()!=style+1)weatherMode_.setSelectedId(style+1,juce::dontSendNotification);
+    graph_.updateReactiveMaterial(bars,frameContext,companion.selected==1,reduced);
     graph_.updatePhantomMotion(bars,frameContext,companion.selected==0,reduced,
         newWeather&&weatherSnapshot.analyzerFirst==frameContext.first?weatherSnapshot.transient:0.f);
     graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||blood||companion.selected==1||companion.selected==3,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);

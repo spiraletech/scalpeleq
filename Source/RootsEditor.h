@@ -223,6 +223,7 @@ public:
                         int measuredDomain=-1,
                         const scalpel::analysis::AnalyzerFrameContext* context=nullptr);
     void updateWeather(const surgery::weather::Snapshot*,double elapsed,bool active,bool reduced,double memory,int style=1);
+    void updateReactiveMaterial(const std::array<float,PRISMVSTAudioProcessor::labBars>&,const scalpel::analysis::AnalyzerFrameContext&,bool selected,bool reduced);
     void updatePhantomMotion(const std::array<float,PRISMVSTAudioProcessor::labBars>&,const scalpel::analysis::AnalyzerFrameContext&,bool selected,bool reduced,float transient);
     const surgery::weather::Meaning& weatherMeaning() const noexcept {return weatherInterpretation_.state();}
     const surgery::weather::Snapshot& weatherMeasured() const noexcept {return weatherInterpretation_.measured();}
@@ -343,6 +344,7 @@ private:
     unsigned mercuryPaintCount_=0;
     std::array<float,7> opticalCacheKey_{};
     scalpel::visual2::native::PhantomMotion phantomMotion_;
+    scalpel::visual2::native::ReactiveMaterial reactiveMaterial_;
     float mercuryPhase_=0;
     scalpel::xray::LiquidSurface<> mercurySurface_;
     juce::Image responseOverlay_;
