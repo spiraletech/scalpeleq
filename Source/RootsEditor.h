@@ -215,6 +215,7 @@ public:
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
     void mouseMove(const juce::MouseEvent&) override;
+    void mouseEnter(const juce::MouseEvent&) override;
     void mouseExit(const juce::MouseEvent&) override;
     void mouseDoubleClick(const juce::MouseEvent&) override;
     void mouseWheelMove(const juce::MouseEvent&,const juce::MouseWheelDetails&) override;
@@ -343,6 +344,7 @@ private:
     double mercuryElapsed_=1.0/60.0;
     unsigned mercuryPaintCount_=0;
     std::array<float,8> opticalCacheKey_{};
+    std::array<float,PRISMVSTAudioProcessor::labBars> cloudContourCache_{},cloudRawCache_{};
     scalpel::visual2::native::PhantomMotion phantomMotion_;
     scalpel::visual2::native::ReactiveMaterial reactiveMaterial_;
     float mercuryPhase_=0;

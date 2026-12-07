@@ -1,4 +1,5 @@
 #include "ScalpelCloudPrismaticaR12.h"
+#include "ScalpelCloudMembraneR15.h"
 #include "ScalpelTracePolicy.h"
 #include "ScalpelCloudPremiumR07.h"
 #include "ScalpelBasicR01.h"
@@ -327,7 +328,9 @@ void BandsGraph::updateAnalyzer(
 void BandsGraph::updateReactiveMaterial(const std::array<float,PRISMVSTAudioProcessor::labBars>& bars,
     const scalpel::analysis::AnalyzerFrameContext& context,bool selected,bool reduced){
     const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    const bool fresh=context.current&&context.layoutKnown&&context.validity==scalpel::analysis::RoutingValidity::settled
+    // A drag is a visual hold, not a request to replace the chemistry.
+    const bool moving=dragging_>=0||draggingInterior_>=0;
+    const bool fresh=!moving&&context.current&&context.layoutKnown&&context.validity==scalpel::analysis::RoutingValidity::settled
         &&context.routing.soloMask()==processor_.getBandSoloMask()&&context.layout==scalpel::analysis::AnalyzerLayout::from(loadBandModel())
         &&now>=context.publicationSeconds&&now-context.publicationSeconds<=.25;
     if(reactiveMaterial_.update(bars,context,selected,frozen_,fresh,reduced,now)&&selected&&!frozen_){
@@ -353,12 +356,9 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     // Off gates visibility immediately. Freeze keeps simulation and mode held.
     if(!visible&&changed)repaint();
     if(frozen_)return;
-    // Retain local context even when the optical toggle is off; never advance on paint.
-    if(temporalAnatomy_.advance(temporalInput_,elapsed,reduced)&&bloodActive_)repaint();
     const auto companion=scalpel::optics::resolveCompanion(false,pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
-    // Native R05 materials no longer consume the legacy blood field in paint.
-    // Keep CLOUD anatomy state available; avoid redundant REACTIVE simulation.
-    if(companion.liquid){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
+    // No live material reads the retired blood/anatomy fields. In particular
+    // CLOUD must not run unused simulation or request extra frame repaints.
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
         weatherInterpretation_.update(elapsed,memory,true);
@@ -625,15 +625,18 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             sampleContour(temporalInput_,u),sampleContour(temporalInput_,std::max(0.f,u-2.f/N)),
             sampleContour(temporalInput_,std::min(1.f,u+2.f/N)),sampleContour(bands_,u));
     };
-    // Equal raster capability for CLOUD and REACTIVE; other modes unchanged.
-    // Bound UI allocations at large host DPI.
-    const int materialWidth=dimensionalFamily?juce::jlimit(1,960,juce::roundToInt(r.getWidth()*frameScale)):720;
-    const int materialHeight=dimensionalFamily?juce::jlimit(1,256,juce::roundToInt(r.getHeight()*frameScale)):144;
+    // CLOUD's storage is independent of physical DPI and window resizing.
+    // Other material rasters remain at their approved dimensions.
+    const int materialWidth=dimensionalFamily?scalpel::cloudmembrane::width:720;
+    const int materialHeight=dimensionalFamily?scalpel::cloudmembrane::height:144;
     if(mercuryMaterial_.getWidth()!=materialWidth||mercuryMaterial_.getHeight()!=materialHeight){
         mercuryMaterial_=juce::Image(juce::Image::ARGB,materialWidth,materialHeight,true,juce::SoftwareImageType{});
         mercuryPaintCount_=0;
     }
-    const bool needsNewFrame=!frozen_||mercuryPaintCount_==0||opticalKey!=opticalCacheKey_;
+    const bool cloudChanged=cloudContourCache_!=displayBands||
+        (orcaAmount>0.f&&cloudRawCache_!=temporalInput_);
+    const bool needsNewFrame=mercuryPaintCount_==0||opticalKey!=opticalCacheKey_||
+        (!frozen_&&(!dimensionalFamily||cloudChanged));
     // The selected material persists across the three control shelves.
     const bool optical=true;
     if(optical){
@@ -641,23 +644,28 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             opticalCacheKey_=opticalKey;mercuryPaintCount_=1;
             mercuryMaterial_.clear(mercuryMaterial_.getBounds());
             juce::Image::BitmapData pixels(mercuryMaterial_,juce::Image::BitmapData::readWrite);
-            // PRISMATICA R12: exact joined-facet candidate, modeled normals
-            // affect shading only. Coverage is the measured contour.
             if(dimensionalFamily){
-                scalpel::prismatica::Frame opticalFrame;
-                opticalFrame.prepare(pixels.width,pixels.height,[&](double u){
-                    return double(-sampleContour(displayBands,float(u))/rangeDb);
-                });
+                using namespace scalpel::cloudmembrane;
+                cloudContourCache_=displayBands;cloudRawCache_=temporalInput_;
+                const auto& table=palette();
                 for(int x=0;x<pixels.width;++x){
-                    const double top=opticalFrame.top[x];
-                    if(top>=1.)continue;
-                    const auto orca=orcaAmount>0.f?orcaAt((x+.5f)/pixels.width):scalpel::visual2::native::OrcaSonic{};
-                    for(int y=juce::jmax(0,int(std::floor(top*pixels.height)));y<pixels.height;++y){
-                        const auto p=opticalFrame.renderClean(x,y);
-                        if(p.alpha<=0.f)continue;
-                        const auto c=orca.shade({p.r,p.g,p.b},float(((y+.5)/pixels.height-top)/(1.-top)),orcaAmount,2,false);
-                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(c.r,c.g,c.b,p.alpha));
+                    const float u=(x+.5f)/pixels.width;
+                    const float top=unit(-sampleContour(displayBands,u)/rangeDb);
+                    const int begin=firstRow(top);
+                    if(begin>=pixels.height)continue;
+                    const auto orca=orcaAmount>0.f?orcaAt(u):scalpel::visual2::native::OrcaSonic{};
+                    // Positive crest/current only: CLOUD's ORCA must never
+                    // introduce dark valley streaks. Full opacity inside the
+                    // measured clip avoids band-tint leakage during drags.
+                    const float resonance=orcaAmount*unit(orca.crest+.45f*orca.current);
+                    std::array<std::uint32_t,depthSteps> local{};
+                    const auto* colors=&table[x];
+                    if(resonance>0.f){
+                        for(int d=0;d<depthSteps;++d)local[d]=pack(shade(u,float(d)/(depthSteps-1),resonance));
+                        colors=&local;
                     }
+                    for(int y=begin;y<pixels.height;++y)
+                        pixels.setPixelColour(x,y,juce::Colour((*colors)[depthIndex(top,y)]));
                 }
             }else{
                 for(int x=0;x<pixels.width;++x){
@@ -1279,13 +1287,12 @@ void BandsGraph::mouseUp(const juce::MouseEvent&){
 }
 void BandsGraph::mouseMove(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
-    const bool movable=hitNode(e.position)>=0||hitBandInterior(e.position)>=0;
-    setMouseCursor(juce::MouseCursor(movable?
-        juce::MouseCursor::DraggingHandCursor:
-        juce::MouseCursor::NormalCursor));
+    setMouseCursor(juce::MouseCursor(area().contains(e.position)?
+        juce::MouseCursor::CrosshairCursor:juce::MouseCursor::NormalCursor));
     repaint();
 }
-void BandsGraph::mouseExit(const juce::MouseEvent&){hover_=false;repaint();}
+void BandsGraph::mouseEnter(const juce::MouseEvent& e){mouseMove(e);}
+void BandsGraph::mouseExit(const juce::MouseEvent&){hover_=false;setMouseCursor(juce::MouseCursor::NormalCursor);repaint();}
 void BandsGraph::mouseDoubleClick(const juce::MouseEvent& e){
     if(e.mods.isPopupMenu())return;
     // Finish any gesture opened by the second mouse-down before resetting.

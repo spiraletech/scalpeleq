@@ -34,6 +34,21 @@ int main(){
     auto q=material.chromaAt(.5f,.5f);auto out=visual2::gamut(.4f,q);
     require(std::abs(visual2::luma(out)-.4f)<1.e-5f,"luma conservation");
     require(!material.update(bars,ctx,true,true,false,false,2.)&&material.valid(),"freeze");
-    require(material.update(bars,ctx,true,false,false,false,3.)&&!material.valid(),"stale fallback");
+    const auto held=material.shade(.5f,.5f,.5f,.65f);
+    for(int k=0;k<60;++k){
+        ctx.routing.token=std::uint64_t(k+1);ctx.first=std::uint64_t(k+2);
+        require(!material.update(bars,ctx,true,false,false,false,3.+k/60.)&&material.valid(),"layout motion holds valid palette");
+        const auto h=material.shade(.5f,.5f,.5f,.65f);
+        require(h.r==held.r&&h.g==held.g&&h.b==held.b,"no fallback flicker");
+    }
+    ctx.visualFeatures=b;ctx.first=200;ctx.epoch=2;
+    require(material.update(bars,ctx,true,false,true,false,5.)&&material.valid(),"settled recovery");
+    visual2::native::ReactiveMaterial cold;
+    require(cold.update(bars,ctx,true,false,true,false,5.),"cold reference");
+    const auto blend=material.shade(.5f,.5f,.5f,.65f),target=cold.shade(.5f,.5f,.5f,.65f);
+    const auto dist=[](auto x,auto y){return std::abs(x.r-y.r)+std::abs(x.g-y.g)+std::abs(x.b-y.b);};
+    require(dist(blend,held)<=dist(target,held)+1.e-6f,"no hard route reset");
+    require(!material.update(bars,ctx,true,false,true,false,5.001),"30 Hz gate");
+    require(material.update(bars,ctx,false,false,false,false,6.)&&!material.valid(),"mode exit reset");
     std::cout<<"REACTIVE feature sidecar smoke PASS\n";
 }

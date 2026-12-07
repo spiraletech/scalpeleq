@@ -63,11 +63,14 @@ public:
         if(frozen){wasFrozen_=true;return false;}
         const bool entered=!active_||wasFrozen_;
         active_=true;wasFrozen_=false;
-        if(!fresh||!context.visualFeatures.valid){valid_=false;return old;}
+        // Retain only the last genuine palette on stale/mixed/layout-motion
+        // frames. Do not promote stale data to measurements or switch to
+        // fallback pigment mid-gesture. A new valid frame resumes blending.
+        if(!fresh||!context.visualFeatures.valid)return false;
         const bool changed=entered||!valid_||epoch_!=context.epoch||route_!=context.routing.token;
-        if(!changed&&(first_==context.first||now-last_<1./30.))return false;
+        if(valid_&&(now-last_<1./30.||(!changed&&first_==context.first)))return false;
         auto f=context.visualFeatures;if(reduced)f.transient=0;
-        const float blend=changed?1.f:.38f;
+        const float blend=valid_?.38f:1.f;
         for(int i=0;i<C;++i){
             const auto target=prepareColumn(bars,f,float(i)/(C-1));
             auto& a=columns_[i];
