@@ -2066,13 +2066,11 @@ void BandsEditor::timerCallback(){
         label->setColour(juce::Label::textColourId,labelColour);
     // Threshold remains editable while OFF without activating compression.
     threshold_.setEnabled(true);
-    // TRACK is a bass-focused research candidate: unsupported territories
-    // remain visibly unavailable, rather than claiming broadband action.
+    // TRACK is an independent armed request, not an activity meter.
+    // Frequency, domain and signal eligibility belong to the audio engine.
     const auto layout=processor_.magneticBandModel();
     const auto& phaseBand=layout.bands[(size_t)(node_/2)];
-    const bool trackAvailable=phaseBand.present&&implant::supportsTerritory(phaseBand.left,phaseBand.right)
-        &&pval(processor_.apvts,"roots_engine_mode")>=.5f
-        &&pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"on"))>=.5f;
+    const bool trackAvailable=phaseBand.present;
     const bool trackRequested=pval(processor_.apvts,
         PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"track"))>=.5f;
     phase_.setEnabled(trackAvailable);

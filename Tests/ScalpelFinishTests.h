@@ -150,8 +150,18 @@ inline bool verifyScalpelFinish(){
         if(!trackButton->isEnabled()||!trackButton->getToggleState()
             ||trackParam->getValue()!=1.f||phaseParam->getValue()!=1.f)return fail(__LINE__);
     }
-    graph->selectNode(0);pump();
-    if(trackButton->isEnabled()||trackButton->getToggleState())return fail(__LINE__);
+    // All present territories can arm TRACK, even without eligible audio.
+    for(int band=0;band<7;++band){
+        graph->selectNode(2*band);pump();
+        auto* request=p->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritoryControlId(band,"track"));
+        if(!request||!trackButton->isEnabled())return fail(__LINE__);
+        request->setValueNotifyingHost(0.f);pump();
+        trackButton->triggerClick();pump();
+        if(!trackButton->getToggleState()||request->getValue()!=1.f)return fail(__LINE__);
+        trackButton->triggerClick();pump();
+        if(trackButton->getToggleState()||request->getValue()!=0.f)return fail(__LINE__);
+    }
+    trackParam->setValueNotifyingHost(1.f);
     graph->selectNode(4);pump();
     if(!trackButton->isEnabled()||!trackButton->getToggleState())return fail(__LINE__);
     phaseParam->setValueNotifyingHost(0.f);

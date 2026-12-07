@@ -5,7 +5,7 @@
 #include "ScalpelTrackBridge.h"
 #include <memory>
 namespace implant {
-// Research detector can correct second harmonics of 40..80 Hz only.
+// R14 detects sub/bass fundamentals from 20..80 Hz; arm state is independent.
 // A center must fit inside the current territory with the detector guard.
 inline bool supportsTerritory(double lo,double hi) noexcept {
     return std::isfinite(lo)&&std::isfinite(hi)&&std::max(lo+5.,2*fMin)<std::min(hi-5.,2*fMax);
