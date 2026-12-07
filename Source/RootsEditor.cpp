@@ -1075,12 +1075,17 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             scalpel::omnis::text(g,dynamics,status,9,.82f,false,0,1);
         }
     }
-    if(hover_&&r.contains(mouse_)){
+    // Hover is a pointer readout, not another magnetic boundary.
+    // Suppress it during manipulation: the authoritative colored boundaries
+    // already follow the committed model, including packed/shared magnets.
+    if(hover_&&r.contains(mouse_)&&dragging_<0&&draggingInterior_<0&&draggingCarve_<0){
         const int bar=prism::analysis::LabBands::indexForFrequency(xToFreq(mouse_.x));
         const float freq=xToFreq(mouse_.x);
-        g.setColour(juce::Colours::white.withAlpha(0.26f));
-        g.drawVerticalLine(juce::roundToInt(mouse_.x),r.getY(),r.getBottom());
-        // Shared frequency-only hover guide; the magnet rail never moves vertically.
+        if(hitNode(mouse_)<0){
+            g.setColour(juce::Colours::white.withAlpha(0.26f));
+            g.drawVerticalLine(juce::roundToInt(mouse_.x),r.getY(),r.getBottom());
+        }
+        // Retain the frequency readout over idle magnets without a duplicate guide.
         juce::String text=hzText(freq)+" Hz ~"+pitchText(freq)+" / "+
                 (soloMask!=0&&!audition.containsPoint(juce::Point<int>{juce::roundToInt(mouse_.x),juce::roundToInt(mouse_.y)})
                     ?juce::String("SOLO EXCLUDED"):juce::String(bands_[(size_t)bar],1)+" dBFS");
@@ -1220,16 +1225,22 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
         dragStartX_=e.position.x;
         dragStartHz_=param(dragging_,"hz");
         dragStartModel_=dragOriginalModel_=loadBandModel();
+        setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+        repaint();
     }else{
         draggingInterior_=hitBandInterior(e.position);
         if(draggingInterior_>=0){
             selectNode(draggingInterior_*2);
             dragStartX_=e.position.x;
             dragStartModel_=dragOriginalModel_=loadBandModel();
+            repaint();
         }
     }
 }
 void BandsGraph::mouseDrag(const juce::MouseEvent& e){
+    // MouseMove is not delivered during a captured drag. Never retain the
+    // mouse-down position as the hover position in subsequent frames.
+    mouse_=e.position;hover_=area().contains(mouse_);
     if(draggingCarve_>=0){
         const int bandOrdinal=selected_/2,slot=draggingCarve_;
         const auto id=[bandOrdinal,slot](const char* s){
@@ -1286,7 +1297,7 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
     storeBandModel(model);
     repaint();
 }
-void BandsGraph::mouseUp(const juce::MouseEvent&){
+void BandsGraph::mouseUp(const juce::MouseEvent& e){
     if(draggingCarve_>=0){
         const int bandOrdinal=selected_/2,slot=draggingCarve_;
         for(const auto* name:{"hz","gain_db"})
@@ -1307,10 +1318,13 @@ void BandsGraph::mouseUp(const juce::MouseEvent&){
         }
     }
     dragging_=-1;draggingInterior_=-1;snapTargetHz_=0.0;
+    // Refresh hover/cursor even if the pointer stays stationary after release.
+    mouseMove(e);
 }
 void BandsGraph::mouseMove(const juce::MouseEvent& e){
-    mouse_=e.position;hover_=true;
+    mouse_=e.position;
     const bool inside=area().contains(e.position);
+    hover_=inside;
     const bool overMagnet=inside&&hitNode(e.position)>=0;
     setMouseCursor(juce::MouseCursor(overMagnet?juce::MouseCursor::DraggingHandCursor:
         inside?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::NormalCursor));

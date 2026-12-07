@@ -122,6 +122,56 @@ inline bool verifySonarRecovery(){
         // A linked seam may select either adjacent band; it must not leave
         // the original, distant band selected.
         if(graph->selectedNode()/2==0){std::cerr<<"Recovery: ANALYZE magnet click ignored\n";return false;}
+        // R17.4: render the real mouse gesture, not just a model edit.
+        // A frozen frame isolates the obsolete pointer guide from FFT motion.
+        {
+            using namespace scalpel::bands;
+            graph->selectNode(4);
+            const auto origin=graph->magnetDisplayPoint(4);
+            const auto destination=origin.translated(30.f,0.f);
+            const auto dragEvent=[&](juce::Point<float> p,int flags,bool dragged){
+                return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),
+                    p,juce::ModifierKeys(flags),1.f,0,0,0,0,graph,graph,now,origin,now,1,dragged);
+            };
+            const auto capture=[&](){
+                juce::Image frame(juce::Image::ARGB,graph->getWidth(),graph->getHeight(),true,juce::SoftwareImageType{});
+                juce::Graphics g(frame);graph->paint(g);return frame;
+            };
+            const auto sameOldGuide=[&](const juce::Image& a,const juce::Image& b){
+                const int x=juce::roundToInt(origin.x);
+                for(int y=juce::roundToInt(plot.getY())+35;y<juce::roundToInt(plot.getCentreY())-30;++y)
+                    for(int dx=-1;dx<=1;++dx)
+                        if(a.getPixelAt(x+dx,y)!=b.getPixelAt(x+dx,y))return false;
+                return true;
+            };
+            graph->mouseMove(dragEvent(origin,0,false));
+            graph->mouseDown(dragEvent(origin,juce::ModifierKeys::leftButtonModifier,false));
+            graph->mouseDrag(dragEvent(destination,juce::ModifierKeys::leftButtonModifier,true));
+            const auto movedModel=processor->magneticBandModel();
+            if(!movedModel.valid()||movedModel.bands[2].left==model.bands[2].left){
+                std::cerr<<"R17.4 drag fixture did not move the shared seam\n";return false;
+            }
+            const auto during=capture();
+            graph->mouseExit(dragEvent(destination,0,true));
+            const auto duringWithoutHover=capture();
+            if(!sameOldGuide(during,duringWithoutHover)){
+                std::cerr<<"R17.4 stale gray hover guide during magnet drag\n";return false;
+            }
+            // Re-establish captured pointer state before release so the
+            // after-release frame tests the normal gesture lifecycle.
+            graph->mouseDrag(dragEvent(destination,juce::ModifierKeys::leftButtonModifier,true));
+            graph->mouseUp(dragEvent(destination,0,true));
+            const auto released=capture();
+            graph->mouseExit(dragEvent(destination,0,true));
+            const auto releasedWithoutHover=capture();
+            if(!sameOldGuide(released,releasedWithoutHover)){
+                std::cerr<<"R17.4 stale gray hover guide after magnet release\n";return false;
+            }
+            if(!save(during,"surgery-ui-magnet-drag-no-ghost.png")
+                ||!save(released,"surgery-ui-magnet-release-no-ghost.png"))return false;
+            processor->setMagneticBandModel(model);pump(60);
+            std::cout<<"R17.4 MAGNET HOVER: no stale origin guide during or after drag PASS\n";
+        }
         // A muted territory follows both boundaries, even while frozen,
         // in each shelf and while another band is selected.
         graph->selectNode(0);
