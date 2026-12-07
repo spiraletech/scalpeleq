@@ -31,7 +31,8 @@ inline bool verifyScalpelDimensions(){
         if(!set(gainId,-12.f))return fail(__LINE__);
         const auto lowered=graph.createComponentSnapshot(graph.getLocalBounds());
         if(neutral.getWidth()!=raised.getWidth()||neutral.getHeight()!=raised.getHeight())return fail(__LINE__);
-        for(int y=0;y<neutral.getHeight();++y)for(int x=0;x<neutral.getWidth();++x)
+        // The BAND LEVEL numerical readout legitimately changes; exclude the header.
+        for(int y=80;y<neutral.getHeight();++y)for(int x=0;x<neutral.getWidth();++x)
             if(neutral.getPixelAt(x,y)!=raised.getPixelAt(x,y)||neutral.getPixelAt(x,y)!=lowered.getPixelAt(x,y)){
                 std::cerr<<"BAND GAIN altered frozen graph pixels\n";return fail(__LINE__);
             }
@@ -39,7 +40,7 @@ inline bool verifyScalpelDimensions(){
            !set(PRISMVSTAudioProcessor::carveId(1,0,"gain_db"),-12.f))return fail(__LINE__);
         const auto carved=graph.createComponentSnapshot(graph.getLocalBounds());
         bool differs=false;
-        for(int y=0;y<neutral.getHeight()&&!differs;++y)for(int x=0;x<neutral.getWidth();++x)
+        for(int y=80;y<neutral.getHeight()&&!differs;++y)for(int x=0;x<neutral.getWidth();++x)
             if(neutral.getPixelAt(x,y)!=carved.getPixelAt(x,y)){differs=true;break;}
         if(!differs)return fail(__LINE__);
     }
