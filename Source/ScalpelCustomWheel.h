@@ -21,7 +21,7 @@ public:
  void mouseDown(const juce::MouseEvent& e) override {endGesture();if(gesture_){gesture_(true);dragging_=true;}drag_=e.position.y>=133?3:e.position.x>=132?2:1;apply(e.position);}
  void mouseUp(const juce::MouseEvent&) override {endGesture();}
  void endGesture(){if(dragging_){dragging_=false;if(gesture_)gesture_(false);}}
- void mouseDrag(const juce::MouseEvent& e) override {if(drag_!=3)apply(e.position);}
+ void mouseDrag(const juce::MouseEvent& e) override {if(dragging_&&drag_!=3)apply(e.position);}
 private:
  CustomPickerModel model_;Change onChange_;std::function<void(bool)> gesture_;juce::Image wheel_;int drag_=0;bool dragging_=false;
  void buildWheel(){for(int y=0;y<120;++y)for(int x=0;x<120;++x){float dx=(x+.5f-60)/58,dy=(y+.5f-60)/58;float r=std::hypot(dx,dy);if(r>1){wheel_.setPixelAt(x,y,juce::Colour(0xff141519));continue;}float h=std::atan2(dy,dx)/(2*std::numbers::pi_v<float>);if(h<0)h+=1;wheel_.setPixelAt(x,y,juce::Colour::fromHSV(h,r,1,1));}}

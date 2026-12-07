@@ -1691,12 +1691,14 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     setResizeLimits(scalpel::omnis::minWidth,scalpel::omnis::minHeight,scalpel::omnis::maxWidth,scalpel::omnis::maxHeight);
     if(auto* constrainer=getConstrainer())constrainer->setFixedAspectRatio(scalpel::omnis::editorAspect);
     setSize(scalpel::omnis::defaultWidth,scalpel::omnis::defaultHeight);
+    juce::Desktop::getInstance().addGlobalMouseListener(this);
     timerCallback();startTimerHz(60);
 }
 BandsEditor::~BandsEditor(){
-    finishCustomGesture();
+    juce::Desktop::getInstance().removeGlobalMouseListener(this);
+    closeCustomWheel();
     closing_=true;
-    if(auto* popup=customCallout_.getComponent())popup->dismiss();
+    customCallout_.reset();
     stopTimer();
     presetChooser_.reset();
     graph_.onSelectNode=nullptr;
@@ -1798,7 +1800,7 @@ void BandsEditor::bindCarve(){
 }
 void BandsEditor::setMode(int next){
     next=next==1||next==3?next:0;
-    if(next!=3)if(auto* popup=customCallout_.getComponent())popup->dismiss();
+    if(next!=3)closeCustomWheel();
     const bool animate=next!=mode_&&getWidth()>0;
     juce::Image before;
     if(animate){
@@ -1933,8 +1935,21 @@ void BandsEditor::finishCustomGesture(){
         if(auto* p=processor_.apvts.getParameter("analyze_custom_rgb"))p->endChangeGesture();
     }
 }
+void BandsEditor::closeCustomWheel(){
+    finishCustomGesture();
+    if(customCallout_)customCallout_->setVisible(false);
+}
+void BandsEditor::mouseDown(const juce::MouseEvent& event){
+    if(!customCallout_||!customCallout_->isVisible())return;
+    auto* target=event.eventComponent;
+    if(target==customCallout_.get()||customCallout_->isParentOf(target))return;
+    if(target==&opticalButtons_[3])return; // explicit CUSTOM click can reopen
+    closeCustomWheel();
+}
 void BandsEditor::showCustomWheel(){
-    if(customCallout_.getComponent()!=nullptr)return;
+    if(closing_||mode_!=3||!opticalButtons_[3].isVisible())return;
+    if(customCallout_&&customCallout_->isVisible()){customCallout_->toFront(false);return;}
+    customCallout_.reset();
     const auto initial=static_cast<unsigned>(juce::roundToInt(pval(processor_.apvts,"analyze_custom_rgb")));
     juce::Component::SafePointer<BandsEditor> safe(this);
     auto wheel=std::make_unique<scalpel::visual2::CustomWheelComponent>(initial,
@@ -1953,11 +1968,15 @@ void BandsEditor::showCustomWheel(){
                 p->beginChangeGesture();safe->customGestureActive_=true;
             }
         });
-    auto& popup=juce::CallOutBox::launchAsynchronously(std::move(wheel),
-        getLocalArea(&opticalButtons_[3],opticalButtons_[3].getLocalBounds()),this);
-    popup.setComponentID("analyze-custom-callout");
-    popup.setDismissalMouseClicksAreAlwaysConsumed(true);
-    customCallout_=&popup;
+    // An editor-owned, non-modal popup: no nested host message loop and
+    // no asynchronous CallOutBox lifetime. Logical controls remain untouched.
+    const auto anchor=getLocalArea(&opticalButtons_[3],opticalButtons_[3].getLocalBounds());
+    const int x=juce::jlimit(0,juce::jmax(0,getWidth()-wheel->getWidth()),anchor.getRight()-wheel->getWidth());
+    const int y=juce::jlimit(0,juce::jmax(0,getHeight()-wheel->getHeight()),anchor.getY()-wheel->getHeight()-6);
+    wheel->setBounds(x,y,wheel->getWidth(),wheel->getHeight());
+    customCallout_=std::move(wheel);
+    addAndMakeVisible(*customCallout_);
+    customCallout_->toFront(false);
 }
 void BandsEditor::chooseOpticalCompanion(int slot,bool on){
     // Primary selection is independent of dimensional projection.
@@ -2069,7 +2088,7 @@ thresholdLabel_.setText("COMP THRESHOLD",
     graph_.setOpticalMode(optical);
     const bool rawHeat=pval(processor_.apvts,"aura_color")>=.5f;
     const auto companion=scalpel::optics::resolveCompanion(false,rawHeat,blood,optical);
-    if(companion.selected!=3||mode_!=3)if(auto* popup=customCallout_.getComponent())popup->dismiss();
+    if(companion.selected!=3||mode_!=3)closeCustomWheel();
     heatToggle_.setToggleState(companion.heat,juce::dontSendNotification);
     vitalButton_.setToggleState(companion.liquid,juce::dontSendNotification);
     for(int i:{0,1,3})opticalButtons_[(size_t)i].setToggleState(i==companion.selected,juce::dontSendNotification);
@@ -2128,7 +2147,7 @@ void BandsEditor::paint(juce::Graphics& g){
     // cyan/purple JUKE rails are not part of Scalpel's 1980s hardware face.
 }
 void BandsEditor::resized(){
-    if(auto* popup=customCallout_.getComponent())popup->dismiss();
+    closeCustomWheel();
     // Reuse the last raster during a live drag; vectors/hit targets relayout
     // immediately. Rebuild once at the final physical size after 90 ms idle.
     lastResizeMs_=juce::Time::getMillisecondCounterHiRes();resizeRasterPending_=true;
@@ -2147,7 +2166,7 @@ void BandsEditor::paintRack(juce::Graphics& g){
 void BandsEditor::layoutRack(){
     using namespace scalpel::omnis;
     const Layout l(getWidth(),getHeight());
-    for(auto* child:getChildren())if(child!=customCallout_.getComponent())child->setTransform(l.transform());
+    for(auto* child:getChildren())if(child!=customCallout_.get())child->setTransform(l.transform());
     // C01 is authored in the protected 1120-wide grid. Keep its native bounds
     // and scale; only vertically register the strip to OMNIS. No resampling redesign.
     const float cs=l.scale*1280.f/1120.f;
@@ -2215,7 +2234,7 @@ juce::Image BandsEditor::captureLower(){
     auto image=makeLowerRaster();const float raster=image.getWidth()/content.getWidth();
     juce::Graphics g(image);
     g.addTransform(juce::AffineTransform::translation(-content.getX(),-content.getY()).scaled(image.getWidth()/content.getWidth(),image.getHeight()/content.getHeight()));
-    for(auto* c:getChildren())if(c!=&transitionShield_&&c!=customCallout_.getComponent()&&c->isVisible()&&c->getY()>=537){
+    for(auto* c:getChildren())if(c!=&transitionShield_&&c!=customCallout_.get()&&c->isVisible()&&c->getY()>=537){
         const auto snap=c->createComponentSnapshot(c->getLocalBounds(),true,raster);
         const auto logical=c->getBounds().toFloat().transformedBy(c->getTransform()).transformedBy(layout.transform().inverted());
         g.drawImage(snap,logical);

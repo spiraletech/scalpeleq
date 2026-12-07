@@ -476,6 +476,8 @@ private:
     void showCustomWheel();
     void finishCustomGesture();
     bool customGestureActive_=false;
-    juce::Component::SafePointer<juce::CallOutBox> customCallout_;
+    std::unique_ptr<juce::Component> customCallout_;
+    void closeCustomWheel();
+    void mouseDown(const juce::MouseEvent&) override;
 };
 

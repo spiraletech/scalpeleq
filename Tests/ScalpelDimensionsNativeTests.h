@@ -25,16 +25,24 @@ inline bool verifyScalpelDimensions(){
     if(!constraint||std::abs(constraint->getFixedAspectRatio()-editorAspect)>1.e-9||constraint->getMinimumHeight()!=524||constraint->getMaximumHeight()!=1048)return fail(__LINE__);
     e->addToDesktop(0);e->setVisible(true);pump(30);
     auto button=[&](const juce::String& text)->juce::Button*{for(auto* c:e->getChildren())if(auto* b=dynamic_cast<juce::Button*>(c);b&&b->getButtonText()==text&&b->isVisible())return b;return nullptr;};
-    auto callout=[&]()->juce::CallOutBox*{
-        for(auto* child:e->getChildren())if(child->getComponentID()=="analyze-custom-callout")
-            return dynamic_cast<juce::CallOutBox*>(child);
+    auto callout=[&]()->juce::Component*{
+        for(auto* child:e->getChildren())if(child->getComponentID()=="analyze-custom-wheel"&&child->isVisible())
+            return child;
         return nullptr;
     };
+    auto outside=[&]{
+        const juce::Point<float> point{10,10};
+        const auto now=juce::Time::getCurrentTime();
+        juce::MouseEvent event(juce::Desktop::getInstance().getMainMouseSource(),point,
+            juce::ModifierKeys::leftButtonModifier,1,0,0,0,0,e.get(),e.get(),now,point,now,1,false);
+        static_cast<juce::Component&>(*e).mouseDown(event);pump(5);
+        return callout()==nullptr;
+    };
     auto click=[&](const juce::String& text){auto* b=button(text);if(!b||!b->isEnabled())return false;
-        b->triggerClick();pump(5);
+        b->triggerClick();pump(25);
         if(text=="CUSTOM"){
-            auto* popup=callout();if(!popup)return false;
-            popup->dismiss();pump(25);if(callout())return false;
+            if(!callout()){std::cerr<<"CUSTOM click did not show wheel\n";return false;}
+            if(!outside()){std::cerr<<"CUSTOM outside dismissal failed\n";return false;}
         }
         return true;};
     std::ofstream measurements("surgery-et017-measured-bounds.csv");
@@ -119,7 +127,8 @@ inline bool verifyScalpelDimensions(){
     for(int i=0;i<4;++i){
         auto* b=button(opticalLabels[(size_t)i]);
         if(!b||!b->isVisible()||b->getBounds()!=controls::function(i==0?2:i==2?0:i).toNearestInt())return fail(__LINE__);
-        if(!click(opticalLabels[(size_t)i])||!lowerExclusive(i))return fail(__LINE__);
+        if(!click(opticalLabels[(size_t)i])){std::cerr<<"optical click failed: "<<i<<'\n';return fail(__LINE__);}
+        if(!lowerExclusive(i)){std::cerr<<"optical exclusivity failed: "<<i<<'\n';return fail(__LINE__);}
         if(i==2){
             if(p.apvts.getRawParameterValue("black_blood_enabled")->load()<.5f)return fail(__LINE__);
             if(!click("CLOUD")||p.apvts.getRawParameterValue("black_blood_enabled")->load()>=.5f||!lowerExclusive(1))return fail(__LINE__);
@@ -136,10 +145,9 @@ inline bool verifyScalpelDimensions(){
         setHost("black_blood_optics",3.f);if(callout())return fail(__LINE__);
         auto* custom=button("CUSTOM");if(!custom||button("BASIC"))return fail(__LINE__);
         custom->triggerClick();pump(25);
-        auto* popup=callout();if(!popup)return fail(__LINE__);
-        juce::Component* wheel=nullptr;
-        for(auto* c:popup->getChildren())if(c->getComponentID()=="analyze-custom-wheel")wheel=c;
-        if(!wheel||wheel->getWidth()!=164||wheel->getHeight()!=158)return fail(__LINE__);
+        auto* wheel=callout();if(!wheel)return fail(__LINE__);
+        if(wheel->getWidth()!=164||wheel->getHeight()!=158)return fail(__LINE__);
+        if(!e->getLocalBounds().contains(wheel->getBounds()))return fail(__LINE__);
         const auto event=[&](juce::ModifierKeys mods,juce::Point<float> point){
             return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),point,mods,1,0,0,0,0,wheel,wheel,juce::Time::getCurrentTime(),point,juce::Time::getCurrentTime(),1,false);
         };
@@ -147,7 +155,7 @@ inline bool verifyScalpelDimensions(){
         wheel->mouseUp(event(juce::ModifierKeys{},{126,68}));pump(25);
         const auto chosen=p.apvts.getRawParameterValue("analyze_custom_rgb")->load();
         if(chosen==float(0x85878d)||int(chosen)!=0x8d0000)return fail(__LINE__);
-        popup->dismiss();pump(25);if(callout())return fail(__LINE__);
+        if(!outside())return fail(__LINE__);
         juce::MemoryBlock state;p.getStateInformation(state);
         auto restored=std::make_unique<PRISMVSTAudioProcessor>();
         restored->setStateInformation(state.getData(),(int)state.getSize());
