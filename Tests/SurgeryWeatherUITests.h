@@ -24,6 +24,7 @@ inline bool verifyWeatherUI(){
         set(*visual,"black_blood_enabled",(mode/2)%2);
         set(*visual,"analyze_trace_morph",(float)mode*10.f);
         set(*visual,"analyze_display_range",24.f+(float)mode*15.f);
+        set(*visual,"orca_resonance",(float)mode*100.f/7.f);
         juce::AudioBuffer<float> a(2,512),b(2,512);double difference=0;std::size_t allocations=0;
         for(int block=0;block<40;++block){
             for(int ch=0;ch<2;++ch)for(int i=0;i<512;++i){const float v=(float)(.12*std::sin((block*512+i)*juce::MathConstants<double>::twoPi*1000/rate))+(random.nextFloat()*2-1)*.02f;a.setSample(ch,i,v);b.setSample(ch,i,v);}
@@ -60,7 +61,18 @@ inline bool verifyWeatherUI(){
             block.setSample(0,i,(float)value);block.setSample(1,i,(float)right);
         }p->processBlock(block,midi);if(n%4==3){pump(16);if(kind==5&&n%8==7)save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-vessel-motion-"+juce::String(n/8).paddedLeft('0',2)+".png");if(kind==4&&!lightningCaptured&&graph->weatherMeaning().flash>.01f){lightningCaptured=save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-weather-onset.png");}}}pump(90);
     };
-    feed(0,48);if(!graph->spectralMetrics().signalPresent||!graph->weatherActive())return fail("Standard+ default regression");
+    // R06 factory is CUSTOM OMNIS RED, HEAT MAP off. A live spectrum
+    // must exist independently of the optional weather renderer.
+    feed(0,48);
+    if(!graph->spectralMetrics().signalPresent||graph->weatherActive()||
+       p->apvts.getRawParameterValue("aura_color")->load()!=0.f||
+       p->apvts.getRawParameterValue("black_blood_optics")->load()!=3.f||
+       p->apvts.getRawParameterValue("black_blood_enabled")->load()!=0.f||
+       p->apvts.getRawParameterValue("analyze_custom_rgb")->load()!=float(scalpel::visualdefaults::factoryCustomRgb))
+        return fail("CUSTOM factory live spectrum / HEAT MAP off");
+    // Explicitly activate Standard+ before the unchanged weather proofs.
+    set(*p,"aura_color",1);feed(0,48);
+    if(!graph->spectralMetrics().signalPresent||!graph->weatherActive())return fail("Standard+ explicit activation");
     if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-weather-standard.png"))return false;
     set(*p,"sonar_weather_mode",1);set(*p,"aura_memory",.18f);
     feed(0,96);if(!graph->weatherActive()||graph->weatherMeaning().bass<.15||graph->weatherMeaning().flash!=0)return fail("bass/reduced weather response");
