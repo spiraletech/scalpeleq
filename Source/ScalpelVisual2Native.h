@@ -11,12 +11,51 @@ inline RGB customColour(RGB graphite,unsigned selected) noexcept {
 }
 // REACTIVE chemistry updates at most 30 Hz from settled, fresh publications.
 // The native PRISMATICA coverage, lighting and calibrated luma stay authoritative.
+// Low-cost CUSTOM-inspired chromatic material. All 24 pigment anchors
+// remain available; weighted families are evaluated once per spectral column,
+// never by quadrature in every depth cell or per-pixel thermal shading.
 class ReactiveMaterial {
-    Engine engine_;
+    static constexpr int C=97;
+    struct Column {RGB body{},pearl{};float energy=0;};
+    std::array<Column,C> columns_{};
     bool valid_=false,active_=false,wasFrozen_=false;
     std::uint64_t epoch_=0,route_=0,first_=0;
     double last_=-1.;
+    static Column prepareColumn(const Bands& bars,const scalpel::visualfeatures::Frame& f,float u){
+        const float t=unit(sample(f.tonality,u)),m=unit(f.transient),centroid=unit(f.centroid);
+        const float b=.55f*centroid+.45f*u,energy=unit((db(sample(bars,u))+72)/66);
+        const float ep=u*3;const int e=std::min(2,int(ep));
+        const float local=std::lerp(unit(f.energy[e]),unit(f.energy[e+1]),ep-e);
+        auto weights=normalize<4>({.14f+.85f*t*(1-m),.14f+.95f*b*(.35f+.65f*t),
+             .14f+.85f*(1-t)*(1-.45f*m),.14f+.95f*m+.35f*(1-b)});
+        if(f.referencesResolved)for(int r=0;r<9;++r){
+            const float q=std::log2(hz(u)/references[r])/.45f;
+            const float k=unit(f.referenceConfidence[r])*std::exp(-.5f*q*q);
+            for(int j=0;j<4;++j)weights[j]+=k*signature[r][j];
+        }
+        for(auto& w:weights)w=w*w;
+        weights=bounded(weights,.045f,.68f);
+        RGB body{},pearl{};
+        // Local spectrum determines pigment role; all six roles contribute.
+        const auto pigment=normalize<6>({.045f,.07f+.1f*(1-energy),.28f+.18f*t,
+            .22f+.22f*m,.12f+.2f*local,.065f+.1f*energy});
+        for(int k=0;k<4;++k){
+            RGB c{};
+            for(int j=0;j<6;++j)c=c+rgb(palette[k][j])*pigment[j];
+            body=body+c*weights[k];
+            pearl=pearl+rgb(palette[k][5])*weights[k];
+        }
+        // Keep a distinct chromatic body instead of washing every mixture to grey.
+        const float y=luma(body);body=gamut(y,chroma(body)*1.55f);
+        return {body,pearl,energy};
+    }
+    Column at(float u)const{
+        const float p=unit(u)*(C-1);const int i=int(p),j=std::min(C-1,i+1);const float t=p-i;
+        const auto& a=columns_[i];const auto& b=columns_[j];
+        return {mix(a.body,b.body,t),mix(a.pearl,b.pearl,t),std::lerp(a.energy,b.energy,t)};
+    }
 public:
+    static constexpr int materialColumns=C;
     bool update(const Bands& bars,const scalpel::analysis::AnalyzerFrameContext& context,
                 bool selected,bool frozen,bool fresh,bool reduced,double now) {
         const bool old=valid_;
@@ -27,20 +66,41 @@ public:
         if(!fresh||!context.visualFeatures.valid){valid_=false;return old;}
         const bool changed=entered||!valid_||epoch_!=context.epoch||route_!=context.routing.token;
         if(!changed&&(first_==context.first||now-last_<1./30.))return false;
-        Frame f;f.current=true;f.epoch=context.epoch;f.route=context.routing.token;
-        f.sequence=context.first;f.publicationSeconds=context.publicationSeconds;
-        f.measured=bars;f.display=bars;
-        const auto& a=context.visualFeatures;f.tonality=a.tonality;f.energy=a.energy;
-        f.referenceConfidence=a.referencesResolved?a.referenceConfidence:std::array<float,9>{};
-        f.centroid=a.centroid;f.transient=a.transient;f.rms=a.rms;
-        Settings s;s.mode=Mode::Reactive;s.reducedMotion=reduced;
-        engine_.update(f,s,now);
+        auto f=context.visualFeatures;if(reduced)f.transient=0;
+        const float blend=changed?1.f:.38f;
+        for(int i=0;i<C;++i){
+            const auto target=prepareColumn(bars,f,float(i)/(C-1));
+            auto& a=columns_[i];
+            a={mix(a.body,target.body,blend),mix(a.pearl,target.pearl,blend),std::lerp(a.energy,target.energy,blend)};
+        }
         epoch_=context.epoch;route_=context.routing.token;first_=context.first;last_=now;
         valid_=true;return true;
     }
     bool valid()const noexcept{return valid_;}
-    RGB chromaAt(float u,float d)const{return engine_.preparedChroma(u,d);}
+    RGB chromaAt(float u,float d)const{
+        const auto a=at(u);return chroma(mix(a.body,a.pearl,.12f*std::sin(std::numbers::pi_v<float>*unit(d))));
+    }
+    RGB shade(float u,float depth,float graphV,float graphiteLuma)const{
+        const auto a=at(u);
+        const float d=unit(depth),arch=4*d*(1-d);
+        const float y=std::min(.66f,unit(graphiteLuma)*(.62f+.18f*a.energy)+.025f*arch);
+        // Restrained champagne reflection is an optical accent, not yellow paint.
+        const auto c=chroma(mix(a.body,a.pearl,.14f*arch));
+        const auto champagne=chroma(RGB{1,.955f,.95f});
+        const float presence=1.f-.20f*smooth((graphV-.78f)/.22f);
+        return gamut(y,(c*1.20f+champagne*(.10f*arch*a.energy))*presence);
+    }
 };
+inline constexpr double decayBaseline=.18;
+inline double decayReadout(double raw) noexcept {return raw-decayBaseline;}
+inline double decayRaw(double relative) noexcept {return std::clamp(relative+decayBaseline,0.,10.);}
+// ORCA CREST / ABYSS: optical-only contrast from a real contour valley.
+// No modification to threshold dB, palette anchor values or lower floor.
+inline float orcaGain(float centre,float left,float right,float depth)noexcept{
+    const float valley=unit((.5f*(left+right)-centre)/18.f);
+    const float interior=smooth(depth/.15f)*(1.f-smooth((depth-.50f)/.22f));
+    return 1.f-.07f*valley*interior;
+}
 // Presentation-only. No transport or FFT ownership and no contour deformation.
 class PhantomMotion {
     Bands motion_{},ignition_{},short_{};
@@ -90,7 +150,9 @@ public:
         const float chamber=unit(.35f+.65f*local);
         const float t=unit(.23f+.27f*local+.61f*q*chamber+.09f*flow*arch+.07f*flash*arch);
         auto c=mix(ramp(phantom,t),rgb(phantom[3]),.115f*q2*(.55f+.45f*arch));
-        return c*std::lerp(.90f+.10f*(.5f+.5f*q2)*arch*arch,1.f,smooth((d-.66f)/.24f));
+        // Exposure is independent of pigment: preserve six anchors, prevent neon washout.
+        const float exposure=.56f+.12f*flash*arch;
+        return c*(exposure*std::lerp(.90f+.10f*(.5f+.5f*q2)*arch*arch,1.f,smooth((d-.66f)/.24f)));
     }
 };
 }

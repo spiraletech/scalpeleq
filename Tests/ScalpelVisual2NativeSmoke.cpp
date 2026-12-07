@@ -16,5 +16,13 @@ int main(){
     check(m.motion(0)<a*.4f);
     m.update(b,true,false,true,true,1,1,5.,0);check(m.motion(0)==0);
     auto shade=m.shade(.5f,.5f,-12);check(shade.r>=0&&shade.r<=1&&shade.g>=0&&shade.g<=1&&shade.b>=0&&shade.b<=1);
+    check(std::abs(native::decayReadout(.18))<1.e-12&&std::abs(native::decayRaw(0)-.18)<1.e-12);
+    check(std::abs(native::decayRaw(-.18))<1.e-12&&std::abs(native::decayReadout(.32)-.14)<1.e-12);
+    check(native::orcaGain(-40,-10,-10,.35f)<1.f);
+    check(native::orcaGain(-40,-10,-10,.75f)==1.f&&native::orcaGain(-20,-20,-20,.35f)==1.f);
+    for(int i=0;i<=100;++i)for(int j=0;j<=100;++j){
+        const auto q=m.shade(i/100.f,j/100.f,-12);
+        check(q.r<=.69f&&q.g<=.69f&&q.b<=.69f);
+    }
     std::cout<<"native adapter smoke PASS\n";
 }

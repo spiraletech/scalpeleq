@@ -356,7 +356,9 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     // Retain local context even when the optical toggle is off; never advance on paint.
     if(temporalAnatomy_.advance(temporalInput_,elapsed,reduced)&&bloodActive_)repaint();
     const auto companion=scalpel::optics::resolveCompanion(false,pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
-    if(companion.liquid||companion.selected==1){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
+    // Native R05 materials no longer consume the legacy blood field in paint.
+    // Keep CLOUD anatomy state available; avoid redundant REACTIVE simulation.
+    if(companion.liquid){blood_.advance(scalpel::blood::Field::columns(bands_),elapsed,reduced);repaint();}
     if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
     if(!active){
         weatherInterpretation_.update(elapsed,memory,true);
@@ -584,7 +586,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     materialContext.prepare(companion.selected,weatherInterpretation_.state());
     // CLOUD and REACTIVE share PRISMATICA geometry, not pigment.
     // HEAT MAP remains an absolute calibrated planar thermal presentation.
-    const bool dimensionalFamily=cloudFamily||reactiveOn;
+    const bool dimensionalFamily=cloudFamily; // REACTIVE uses CUSTOM-style planar material, not a second volumetric renderer.
     juce::Path spectrumPath,filledPath,peakPath;
     const int N=PRISMVSTAudioProcessor::labBars;
     for(int i=0;i<N;++i){
@@ -619,8 +621,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const std::array<float,7> opticalKey{rangeDb,morph,float(heatOn),float(liquidOn),float(material),float(mode_),float(customRgb)};
     // Equal raster capability for CLOUD and REACTIVE; other modes unchanged.
     // Bound UI allocations at large host DPI.
-    const int materialWidth=dimensionalFamily?juce::jlimit(1,2048,juce::roundToInt(r.getWidth()*frameScale)):720;
-    const int materialHeight=dimensionalFamily?juce::jlimit(1,1024,juce::roundToInt(r.getHeight()*frameScale)):144;
+    const int materialWidth=dimensionalFamily?juce::jlimit(1,960,juce::roundToInt(r.getWidth()*frameScale)):720;
+    const int materialHeight=dimensionalFamily?juce::jlimit(1,256,juce::roundToInt(r.getHeight()*frameScale)):144;
     if(mercuryMaterial_.getWidth()!=materialWidth||mercuryMaterial_.getHeight()!=materialHeight){
         mercuryMaterial_=juce::Image(juce::Image::ARGB,materialWidth,materialHeight,true,juce::SoftwareImageType{});
         mercuryPaintCount_=0;
@@ -643,65 +645,51 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 for(int x=0;x<pixels.width;++x){
                     const double top=opticalFrame.top[x];
                     if(top>=1.)continue;
-                    if(reactiveOn){
-                        const float u=(x+.5f)/pixels.width;
-                        const float rawDb=sampleContour(temporalInput_,u);
-                        const auto hue=materialContext.fusionAt(u);
-                        for(int y=juce::jmax(0,int(std::floor(top*pixels.height)));y<pixels.height;++y){
-                            const float v=(y+.5f)/pixels.height;
-                            const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
-                            const auto p=opticalFrame.renderWith(x,y,[&](const auto& s){
-                                // Existing REACTIVE transfer caps illumination to [.70,1].
-                                // The underlying absolute thermal pigment remains untouched.
-                                const auto pigment=sacredPrepared_.shade(u,float(s.depth),float(s.light),scalpel::blood::Field::sample(blood_.optics(),u,float(s.depth)));
-                                const auto base=scalpel::optics::displayReactiveThermal(threshold,float(s.depth),hue,float(s.light));
-                                const float l=.2126f*base.r+.7152f*base.g+.0722f*base.b;
-                                if(reactiveMaterial_.valid()){
-                                    const auto chroma=reactiveMaterial_.chromaAt(u,float(s.depth));
-                                    const auto c=scalpel::visual2::gamut(l,chroma);
-                                    return scalpel::optics::RGB{c.r,c.g,c.b};
-                                }
-                                const float q=.2126f*pigment.r+.7152f*pigment.g+.0722f*pigment.b;
-                                const float dr=pigment.r-q,dg=pigment.g-q,db=pigment.b-q;
-                                float scale=1.f;
-                                for(float d:{dr,dg,db}) if(d>0.f)scale=std::min(scale,(1.f-l)/d);else if(d<0.f)scale=std::min(scale,-l/d);
-                                return scalpel::optics::RGB{l+scale*dr,l+scale*dg,l+scale*db};
-                            });
-                            if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
-                        }
-                    }else{
-                        for(int y=juce::jmax(0,int(std::floor(top*pixels.height)));y<pixels.height;++y){
-                            const auto p=opticalFrame.render(x,y);
-                            if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
-                        }
+                    for(int y=juce::jmax(0,int(std::floor(top*pixels.height)));y<pixels.height;++y){
+                        const auto p=opticalFrame.renderClean(x,y);
+                        if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
                     }
                 }
             }else{
                 for(int x=0;x<pixels.width;++x){
                     const float u=(x+.5f)/pixels.width;
                     const float level=scalpel::blood::unit((sampleContour(displayBands,u)+rangeDb)/rangeDb);
-                    const float measured=sampleContour(bands_,u);
                     const float rawDb=sampleContour(temporalInput_,u);
-                    const float energy=prism::bands::visual::heatmapStrength(measured);
-                    const float illumination=materialContext.lightAt(u);
+                    const float left=sampleContour(temporalInput_,std::max(0.f,u-2.f/N));
+                    const float right=sampleContour(temporalInput_,std::min(1.f,u+2.f/N));
                     const float top=1.f-level;
                     if(level<=0.f)continue;
+                    const float alpha=scalpel::blood::smooth(level/.035f);
                     for(int y=0;y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=(v-top)/level;
-                        auto rgb=material==3&&!heatOn?scalpel::basic::surface(u,v):
-                            scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
-                        const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
-                        if(!heatOn&&material==3){
-                            const auto c=scalpel::visual2::native::customColour({rgb.r,rgb.g,rgb.b},customRgb);
-                            rgb={c.r,c.g,c.b};
-                        }else if(!heatOn&&companion.selected==0){
-                            const auto c=phantomMotion_.shade(u,depth,rawDb);
-                            rgb={c.r,c.g,c.b};
+                        scalpel::optics::RGB lit{};
+                        if(heatOn){
+                            const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
+                            lit=scalpel::optics::displayCalibratedThermal(threshold,depth);
+                            const float gain=scalpel::visual2::native::orcaGain(rawDb,left,right,depth);
+                            lit={lit.r*gain,lit.g*gain,lit.b*gain};
+                        }else if(reactiveOn){
+                            const auto base=scalpel::basic::surface(u,v);
+                            const float luma=.2126f*base.r+.7152f*base.g+.0722f*base.b;
+                            if(reactiveMaterial_.valid()){
+                                const auto q=reactiveMaterial_.shade(u,depth,v,luma);
+                                lit={q.r,q.g,q.b};
+                            }else{
+                                const auto q=sacredPrepared_.shade(u,depth,1.f,0.f);
+                                const auto colour=scalpel::visual2::gamut(.70f*luma,scalpel::visual2::chroma({q.r,q.g,q.b}));
+                                lit={colour.r,colour.g,colour.b};
+                            }
+                        }else if(material==3){
+                            const auto base=scalpel::basic::surface(u,v);
+                            const auto q=scalpel::visual2::native::customColour({base.r,base.g,base.b},customRgb);
+                            lit={q.r,q.g,q.b};
+                        }else{
+                            const auto q=phantomMotion_.shade(u,depth,rawDb);
+                            lit={q.r,q.g,q.b};
                         }
-                        const auto lit=heatOn?scalpel::optics::displayCalibratedThermal(threshold,depth):rgb;
-                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
+                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,alpha));
                     }
                 }
             }
@@ -733,7 +721,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         for(int i=1;i<N;++i){
             const float u=(i+.5f)/N;
             const float threshold=scalpel::optics::thermalThresholdDb(temporalInput_[(size_t)i],displayBands[(size_t)i]);
-            const auto col=reactiveOn?scalpel::optics::displayReactivePigment(threshold,materialContext.fusionAt(u)):
+            const auto col=reactiveOn&&reactiveMaterial_.valid()?([&]{
+                const auto q=reactiveMaterial_.shade(u,0.f,0.f,.70f);return scalpel::optics::RGB{q.r,q.g,q.b};}()):
+                reactiveOn?scalpel::optics::displayReactivePigment(threshold,materialContext.fusionAt(u)):
                 heatOn?scalpel::optics::displayThermalPigment(threshold):
                 companion.selected==0?scalpel::optics::rgb(0xc0a5e5):
                 scalpel::optics::rim(u,prism::bands::visual::heatmapStrength(bands_[(size_t)i]),material,false,false,&materialContext);
@@ -1590,7 +1580,15 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     analyzerMemoryA_=std::make_unique<SliderA>(processor_.apvts,"aura_memory",analyzerMemory_);
     analyzerMemory_.setNumDecimalPlacesToDisplay(2);
     // Preserve the established two-decimal OLED readout; units in tooltip.
-    analyzerMemory_.setTooltip("Visual spectrum release time in seconds. 0.00 disables persistence.");
+    analyzerMemory_.textFromValueFunction=[](double raw){
+        const auto v=scalpel::visual2::native::decayReadout(raw);
+        return juce::String(std::abs(v)<.005?0.:v,2);
+    };
+    analyzerMemory_.valueFromTextFunction=[](const juce::String& text){
+        return scalpel::visual2::native::decayRaw(text.getDoubleValue());
+    };
+    analyzerMemory_.updateText();
+    analyzerMemory_.setTooltip("Relative visual decay in seconds. 0.00 = 0.18 s factory release; -0.18 = no GUI persistence. Host values and presets are unchanged.");
     analyzerMemory_.setDoubleClickReturnValue(true,.18);
     traceMorphLabel_.setText("TRACE MORPH",juce::dontSendNotification);
     displayRangeLabel_.setText("DISPLAY RANGE",juce::dontSendNotification);

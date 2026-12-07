@@ -66,6 +66,22 @@ struct Frame {
         auto c=[&](int k){return float(unit((.2*channel(px,py,k)+.8*channel(qx,qy,k))*light/255.));};
         return {c(0),c(1),c(2),s.alpha};
     }
+    // R05 candidate: remove joined-cell smudging and lower optical shadow
+    // without repainting the native pigment or changing measured coverage.
+    Pixel renderClean(int x,int y) const noexcept {
+        const auto s=sample(x,y);
+        if(s.alpha<=0.f)return {};
+        const double lower=smooth((s.depth-.50)/.22);
+        const double px=s.u*96,py=s.depth*16;
+        const double light=std::lerp(std::clamp(s.light,.92,1.12),1.,lower);
+        auto c=[&](int k){
+            const double base=channel(px,py,k);
+            // Smooth local pigment variations only in the lower body.
+            const double neighbors=(channel(px-1.5,py,k)+2*base+channel(px+1.5,py,k))*.25;
+            return float(unit(std::lerp(base,neighbors,.60*lower)*light/255.));
+        };
+        return {c(0),c(1),c(2),s.alpha};
+    }
     // REACTIVE consumes the same surface geometry but supplies its own pigment.
     // The shade callback receives depth and illumination; it cannot move coverage.
     template<class Shade> Pixel renderWith(int x,int y,Shade shade) const noexcept {
