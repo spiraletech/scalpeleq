@@ -1,0 +1,28 @@
+PASS Legacy optical ordinals unchanged
+PASS Flag priority matches native resolver
+PASS Threshold clamps to raw measured dBFS
+PASS Five absolute thermal anchors
+PASS Approved 50-72 percent shadow gate
+PASS 10,000 bounded concentration trials
+PASS ARCANA 528 retained beside stronger 550 Hz (offline fixture)
+PASS 550 Hz off-target rejected
+PASS Silence no reference detections
+PASS -18 dB attenuation measurement
+PASS All 25 fixture-mode combinations preserve measured display coverage
+PASS All rendered material channels finite and in gamut
+PASS Local chemical and optical family bounds across all fixtures
+PASS PHANTOM acoustic pressure drives motion
+PASS FREEZE holds optical state
+PASS Resume rebases motion state
+PASS Viscous release dissipates with silence
+PASS Silence generates no visible material
+PASS Expired frame cannot generate material
+PASS Reduced motion disables circulation
+PASS CUSTOM hue changes pigment not coverage
+PASS Non-finite FFT rejected
+PASS CUSTOM popup opens with recalled color
+PASS Color wheel hue and brightness
+PASS Dismiss preserves selected color
+PASS CUSTOM graphite reset exact RGB code
+PASS Absolute 30 dB thermal anchor independent of projection range
+RESULT 27/27 PASS
