@@ -39,6 +39,19 @@ struct Meter {
     std::array<DynamicsMeter,kTerritories> dynamics{};
 };
 
+// Experimental TRACK adapter seam. The production processor supplies no
+// source until its worker, parameters and lifecycle have been certified.
+// A source is audio-thread owned and must be allocation/lock free.
+struct TrackDelta {
+    double normalMid=0.,normalSide=0.,soloMid=0.,soloSide=0.;
+};
+struct TrackDeltaSource {
+    virtual ~TrackDeltaSource()=default;
+    virtual void beginSample() noexcept=0;
+    virtual TrackDelta delta(int band, const Config& config, double dryMid, double drySide,
+                             double auditionMid, double auditionSide) noexcept=0;
+};
+
 class Filter {
 public:
     void peak(double sr,const Config& c) noexcept {
@@ -225,7 +238,7 @@ public:
     }
     Meter meter() const noexcept {return meter_;}
     int soloTransitionSamplesRemaining() const noexcept {return soloFadeLeft_;}
-    void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr) noexcept {
+    void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr, TrackDeltaSource* track=nullptr) noexcept {
         if(!l||!r||count==0)return;
         if(carves)carves->beginBlock();
         const unsigned requestedMask=bandSoloMask_;
@@ -249,6 +262,7 @@ public:
             const double dryM=((double)l[i]+(double)r[i])*0.5;
             const double dryS=((double)l[i]-(double)r[i])*0.5;
             double m=dryM,s=dryS;
+            if(track)track->beginSample();
             double carveMid=dryM,carveSide=dryS;
             // One DSP state per BAND; each pair of handles is ONLY the
             // boundary definition. One stereo/dynamics profile per BAND.
@@ -270,6 +284,21 @@ public:
                 double fm=shapedMid,fs=shapedSide;
                 applyBandTerritoryEffects(bandOrdinal,shapedMid,shapedSide,fm,fs,greatestGr);
                 m+=fm-bandMid;s+=fs-bandSide;
+                // Apply the full-mix delta after local dynamics, before
+                // territory gain. The SOLO delta uses its own audition tap;
+                // never subtract the full dry correction from that tap.
+                if(track){
+                    const auto d=track->delta(bandOrdinal,node.config,dryM,dryS,fm,fs);
+                    const double active=node.presenceMix*node.enableMix*(1.0-node.muteMix);
+                    if(active>0.0){
+                        if(node.config.domain!=Domain::side){
+                            m+=active*d.normalMid;fm+=active*d.soloMid;
+                        }
+                        if(node.config.domain!=Domain::mid){
+                            s+=active*d.normalSide;fs+=active*d.soloSide;
+                        }
+                    }
+                }
                 auto& gain=gainBands_[(size_t)bandOrdinal];
                 if(gain.db!=0.0){
                     if(node.config.domain!=Domain::side)fm=gain.filters[2].sample(fm);
