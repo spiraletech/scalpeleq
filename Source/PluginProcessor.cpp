@@ -331,6 +331,8 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
             apvts.addParameterListener(magneticStateParameterIds[index],this);
         }
     }
+    for(auto& value:magneticReleased_)value.store(-1);
+    for(auto& value:magneticFormer_)value.store(-1);
     if(const auto initial=readMagneticBandModel();initial.valid())
         lastValidBandModel_=initial;
     apvts.state.setProperty("magneticFactoryLinks",2,nullptr);
@@ -421,9 +423,9 @@ scalpel::bands::Model PRISMVSTAudioProcessor::readMagneticBandModel() const noex
             const int encoded=juce::roundToInt(read(apvts,bandTerritoryControlId(bandOrdinal,suffix)));
             band.links[(size_t)anchor]=encoded>=0&&encoded<14
                 ?Link{encoded/2,encoded%2?Anchor::right:Anchor::left}:Link{};
-            const auto suffixId=juce::String(bandOrdinal*2+anchor);
-            band.released[(size_t)anchor]=juce::jlimit(-1,count-1,(int)apvts.state.getProperty(juce::Identifier("magnetReleased"+suffixId),-1));
-            band.former[(size_t)anchor]=juce::jlimit(-1,count-1,(int)apvts.state.getProperty(juce::Identifier("magnetFormer"+suffixId),-1));
+            const auto node=(size_t)(bandOrdinal*2+anchor);
+            band.released[(size_t)anchor]=magneticReleased_[node].load();
+            band.former[(size_t)anchor]=magneticFormer_[node].load();
         }
     }
     return model;
@@ -463,17 +465,14 @@ void PRISMVSTAudioProcessor::setMagneticBandModel(const scalpel::bands::Model& m
             const float encoded=connection.band<0?-1.f:
                 (float)(connection.band*2+(connection.anchor==Anchor::right));
             assign(magneticStateParameterIds[(size_t)(bandOrdinal*4+2+anchor)],encoded);
-            const auto suffixId=juce::String(bandOrdinal*2+anchor);
-            const auto storeMeta=[&](const juce::Identifier& key,int value){
-                if((int)apvts.state.getProperty(key,-1)!=value)apvts.state.setProperty(key,value,nullptr);
-            };
-            storeMeta(juce::Identifier("magnetReleased"+suffixId),band.released[(size_t)anchor]);
-            storeMeta(juce::Identifier("magnetFormer"+suffixId),band.former[(size_t)anchor]);
+            const auto node=(size_t)(bandOrdinal*2+anchor);
+            magneticReleased_[node].store(band.released[(size_t)anchor]);
+            magneticFormer_[node].store(band.former[(size_t)anchor]);
         }
     }
     magneticEditSequence.fetch_add(1);
     const auto committed=readMagneticBandModel();
-    if(committed.valid()) lastValidBandModel_=committed;
+    if(committed.valid())lastValidBandModel_=committed;
 }
 
 void PRISMVSTAudioProcessor::sanitizeMagneticBandState()
@@ -540,6 +539,9 @@ void PRISMVSTAudioProcessor::sanitizeMagneticBandState()
             const float encoded=connection.band<0?-1.f:
                 (float)(connection.band*2+(connection.anchor==Anchor::right?1:0));
             assign(bandTerritoryControlId(bandOrdinal,anchor==0?"left_link":"right_link"),encoded);
+            const auto node=(size_t)(bandOrdinal*2+anchor);
+            magneticReleased_[node].store(band.released[(size_t)anchor]);
+            magneticFormer_[node].store(band.former[(size_t)anchor]);
         }
     }
     sanitizingMagneticState_=false;
@@ -1679,10 +1681,28 @@ void PRISMVSTAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     updateMeters(buffer, bandPeakEpoch);
 }
 
+void PRISMVSTAudioProcessor::writeMagneticMetadata(juce::XmlElement& xml) const
+{
+    for(int node=0;node<14;++node){
+        const auto suffix=juce::String(node);
+        xml.setAttribute("magnetReleased"+suffix,magneticReleased_[(size_t)node].load());
+        xml.setAttribute("magnetFormer"+suffix,magneticFormer_[(size_t)node].load());
+    }
+}
+void PRISMVSTAudioProcessor::readMagneticMetadata(const juce::XmlElement& xml) noexcept
+{
+    for(int node=0;node<14;++node){
+        const auto suffix=juce::String(node);
+        magneticReleased_[(size_t)node].store(juce::jlimit(-1,numSections-1,xml.getIntAttribute("magnetReleased"+suffix,-1)));
+        magneticFormer_[(size_t)node].store(juce::jlimit(-1,numSections-1,xml.getIntAttribute("magnetFormer"+suffix,-1)));
+    }
+}
 void PRISMVSTAudioProcessor::getStateInformation(juce::MemoryBlock& dest)
 {
-    if (auto xml = apvts.copyState().createXml())
+    if (auto xml = apvts.copyState().createXml()){
+        writeMagneticMetadata(*xml);
         copyXmlToBinary(*xml, dest);
+    }
 }
 
 void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
@@ -1840,7 +1860,14 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             // Missing color in historical sessions remains graphite, not new factory red.
             addDefault("aura_color",1.0);
             addDefault("analyze_custom_rgb",scalpel::visualdefaults::legacyGraphite);
+            // Treat geometry and metadata as a single recalled transaction.
+            magneticEditSequence.fetch_add(1);
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            readMagneticMetadata(*xml);
+            magneticEditSequence.fetch_add(1);
+            // A valid recalled state is the new recovery baseline, rather
+            // than the previous preset whose domains and metadata are stale.
+            if(const auto recalled=readMagneticBandModel();recalled.valid())lastValidBandModel_=recalled;
             sanitizeCrossovers();
             // Resolve old sessions that persisted more than one SOLO flag.
             triggerAsyncUpdate();
@@ -1850,6 +1877,7 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
 bool PRISMVSTAudioProcessor::savePreset(const juce::File& file)
 {
     if (auto xml = apvts.copyState().createXml()) {
+        writeMagneticMetadata(*xml);
         juce::TemporaryFile temporary(file);
         return xml->writeTo(temporary.getFile())&&temporary.overwriteTargetFileWithTemporary();
     }

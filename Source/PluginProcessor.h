@@ -247,6 +247,11 @@ private:
     scalpel::bands::Model realtimeBandModel_; // audio thread only
     std::atomic<unsigned> magneticEditSequence { 0 };
     scalpel::bands::Model lastValidBandModel_;
+    // Non-automatable editor metadata has an explicit owner and XML codec.
+    // Atomic slots also allow host state recall outside the message thread.
+    std::array<std::atomic<int>,14> magneticReleased_ {},magneticFormer_ {};
+    void writeMagneticMetadata(juce::XmlElement&) const;
+    void readMagneticMetadata(const juce::XmlElement&) noexcept;
     bool sanitizingMagneticState_ = false; // message thread only
     std::atomic<int> latestSoloSection { -1 };
 

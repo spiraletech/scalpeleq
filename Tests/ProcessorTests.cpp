@@ -606,9 +606,32 @@ int main(int argc,char** argv)
         std::cerr<<"MAGNET STATE: removed-band provenance recall\n";
         auto removed=Model::linkedFactory();removed.remove(5);
         if(!removed.moveMagnet(4,Anchor::right,6000.)){std::cerr<<"pre-recall contact rejected\n";return 76;}
-        auto recalledRemoved=recall(removed,false);
+        if(removed.bands[5].former[0]!=4||removed.bands[5].former[1]!=6){std::cerr<<"remove operation lost provenance\n";return 76;}
+        source->setMagneticBandModel(removed);
+        const auto liveRemoved=source->magneticBandModel();
+        if(liveRemoved.bands[5].former[0]!=4||liveRemoved.bands[5].former[1]!=6||liveRemoved.bands[5].present){
+            std::cerr<<"live commit lost provenance: "<<liveRemoved.bands[5].former[0]<<"/"<<liveRemoved.bands[5].former[1]
+                     <<" present="<<liveRemoved.bands[5].present<<" seam="<<liveRemoved.bands[4].right<<"/"<<liveRemoved.bands[6].left
+                     <<" link="<<liveRemoved.link(4,Anchor::right).band<<"\n";return 76;
+        }
+        juce::MemoryBlock removedData;source->getStateInformation(removedData);
+        const auto removedXml=juce::AudioProcessor::getXmlFromBinary(removedData.getData(),(int)removedData.getSize());
+        if(!removedXml||removedXml->getIntAttribute("magnetFormer10",-1)!=4||removedXml->getIntAttribute("magnetFormer11",-1)!=6){
+            std::cerr<<"serialized XML lost removed provenance\n";return 76;
+        }
+        target->setStateInformation(removedData.getData(),(int)removedData.getSize());
+        auto recalledRemoved=target->magneticBandModel();
         if(recalledRemoved.bands[5].former[0]!=4||recalledRemoved.bands[5].former[1]!=6){
-            std::cerr<<"former neighbor IDs "<<recalledRemoved.bands[5].former[0]<<"/"<<recalledRemoved.bands[5].former[1]<<"\n";return 76;
+            std::cerr<<"former neighbor IDs "<<recalledRemoved.bands[5].former[0]<<"/"<<recalledRemoved.bands[5].former[1]
+                     <<" present="<<recalledRemoved.bands[5].present<<" seam="<<recalledRemoved.bands[4].right<<"/"<<recalledRemoved.bands[6].left
+                     <<" link="<<recalledRemoved.link(4,Anchor::right).band<<"\n";
+            for(int b=0;b<count;++b){
+                const auto raw=[&](const juce::String& id){return target->apvts.getRawParameterValue(id)->load();};
+                std::cerr<<"raw band "<<b<<" present="<<raw(PRISMVSTAudioProcessor::bandTerritoryControlId(b,"present"))
+                         <<" Hz="<<raw(PRISMVSTAudioProcessor::bandNodeId(2*b,"hz"))<<"/"<<raw(PRISMVSTAudioProcessor::bandNodeId(2*b+1,"hz"))
+                         <<" links="<<raw(PRISMVSTAudioProcessor::bandTerritoryControlId(b,"left_link"))<<"/"<<raw(PRISMVSTAudioProcessor::bandTerritoryControlId(b,"right_link"))<<"\n";
+            }
+            return 76;
         }
         if(!recalledRemoved.restore(5)||recalledRemoved.link(4,Anchor::right).band!=5
            ||recalledRemoved.link(5,Anchor::right).band!=6){
