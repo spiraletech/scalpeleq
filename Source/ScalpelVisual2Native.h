@@ -101,6 +101,32 @@ inline float orcaGain(float centre,float left,float right,float depth)noexcept{
     const float interior=smooth(depth/.15f)*(1.f-smooth((depth-.50f)/.22f));
     return 1.f-.07f*valley*interior;
 }
+// Shared ORCA SONIC field: prepare once per display column from measured
+// spectrum and its existing release envelope. No FFT, simulation, allocation,
+// fabricated frequency or additional audio processing.
+struct OrcaSonic {
+    float crest=0,abyss=0,current=0;
+    static OrcaSonic measure(float raw,float left,float right,float held) noexcept {
+        const float center=db(raw),average=.5f*(db(left)+db(right));
+        const float presence=smooth((center+120.f)/48.f);
+        return {presence*unit((center-average)/18.f),
+                presence*unit((average-center)/18.f),
+                presence*unit((db(held)-center)/24.f)};
+    }
+    RGB shade(RGB c,float depth,float amount,int material,bool thermal)const noexcept {
+        const float a=unit(amount);
+        if(a==0.f)return c; // bit-identical native material at zero
+        const float d=unit(depth),arch=4.f*d*(1.f-d);
+        const float gate=smooth(d/.12f)*(1.f-smooth((d-.50f)/.22f));
+        const float intensity=thermal?.10f:material==3?.08f:material==1?.15f:material==0?.16f:.18f;
+        const float gain=1.f+a*intensity*(crest*arch-.65f*abyss*gate+.45f*current*arch);
+        const float y=luma(c);
+        // Thermal hues and anchors protected: scalar gain, no chroma remapping.
+        if(thermal)return c*std::min(gain,1.f/std::max({c.r,c.g,c.b,1.e-6f}));
+        const float saturation=1.f+a*(material==1?.22f:.08f)*crest*arch;
+        return gamut(unit(y*gain),chroma(c)*saturation);
+    }
+};
 // Presentation-only. No transport or FFT ownership and no contour deformation.
 class PhantomMotion {
     Bands motion_{},ignition_{},short_{};

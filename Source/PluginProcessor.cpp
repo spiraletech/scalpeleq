@@ -881,6 +881,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     // Visual-only append. Existing choice ordinals and parameter indices remain unchanged.
     p.push_back(std::make_unique<juce::AudioParameterInt>(
         juce::ParameterID{"analyze_custom_rgb",1},"CUSTOM Colour",0,16777215,int(scalpel::visualdefaults::factoryCustomRgb)));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{"orca_resonance",1},"RESONANCE (Visual)",
+        juce::NormalisableRange<float>(0.f,100.f,1.f),0.f));
     return { p.begin(), p.end() };
 }
 
@@ -1779,6 +1782,7 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             addDefault("black_blood_enabled",0.0);
             addDefault("analyze_trace_morph",0.0);
             addDefault("analyze_display_range",60.0);
+            addDefault("orca_resonance",0.0);
             // Missing color in historical sessions remains graphite, not new factory red.
             addDefault("aura_color",1.0);
             addDefault("analyze_custom_rgb",scalpel::visualdefaults::legacyGraphite);

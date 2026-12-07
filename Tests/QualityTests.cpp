@@ -202,8 +202,12 @@ bool verifyMagneticGraphGesture(){
         if(auto* slider=dynamic_cast<juce::Slider*>(child);slider&&slider->isVisible()
             &&slider->getMaximum()==10.0){
             slider->setValue(0.0,juce::sendNotificationSync);
+            if(slider->getTextFromValue(slider->getValue())!="-0.18"
+                ||processor->apvts.getRawParameterValue("aura_memory")->load()!=0.f)return false;
+            slider->setValue(.18,juce::sendNotificationSync);
             return slider->getTextFromValue(slider->getValue())=="0.00"
-                &&processor->apvts.getRawParameterValue("aura_memory")->load()==0.f;
+                &&std::abs(processor->apvts.getRawParameterValue("aura_memory")->load()-.18f)<.0001f
+                &&std::abs(slider->getValueFromText("0.00")-.18)<.0001;
         }
     return false;
 }

@@ -240,7 +240,7 @@ void BandsGraph::updateAnalyzer(
     // The production timer supplies the domain paired with these bars.
     // Legacy standalone graph fixtures may omit it.
     if(measuredDomain<0)measuredDomain=processor_.getAnalyzerDomain();
-    const std::array<float,6> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range"),pval(processor_.apvts,"analyze_custom_rgb")};
+    const std::array<float,7> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range"),pval(processor_.apvts,"analyze_custom_rgb"),pval(processor_.apvts,"orca_resonance")};
     if(options!=paintOptions_){paintOptions_=options;mercuryPaintCount_=0;repaint();}
     const unsigned soloMask=processor_.getBandSoloMask();
     if(lastSoloGraphMask_!=soloMask){
@@ -618,7 +618,13 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     // X-RAY TRACE is a post-material contour only. It is deliberately
     // absent from the material cache, renderer and weather inputs.
     const auto customRgb=static_cast<unsigned>(juce::roundToInt(pval(processor_.apvts,"analyze_custom_rgb")));
-    const std::array<float,7> opticalKey{rangeDb,morph,float(heatOn),float(liquidOn),float(material),float(mode_),float(customRgb)};
+    const float orcaAmount=juce::jlimit(0.f,1.f,pval(processor_.apvts,"orca_resonance")*.01f);
+    const std::array<float,8> opticalKey{rangeDb,morph,float(heatOn),float(liquidOn),float(material),float(mode_),float(customRgb),orcaAmount};
+    const auto orcaAt=[&](float u){
+        return scalpel::visual2::native::OrcaSonic::measure(
+            sampleContour(temporalInput_,u),sampleContour(temporalInput_,std::max(0.f,u-2.f/N)),
+            sampleContour(temporalInput_,std::min(1.f,u+2.f/N)),sampleContour(bands_,u));
+    };
     // Equal raster capability for CLOUD and REACTIVE; other modes unchanged.
     // Bound UI allocations at large host DPI.
     const int materialWidth=dimensionalFamily?juce::jlimit(1,960,juce::roundToInt(r.getWidth()*frameScale)):720;
@@ -645,9 +651,12 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 for(int x=0;x<pixels.width;++x){
                     const double top=opticalFrame.top[x];
                     if(top>=1.)continue;
+                    const auto orca=orcaAmount>0.f?orcaAt((x+.5f)/pixels.width):scalpel::visual2::native::OrcaSonic{};
                     for(int y=juce::jmax(0,int(std::floor(top*pixels.height)));y<pixels.height;++y){
                         const auto p=opticalFrame.renderClean(x,y);
-                        if(p.alpha>0.f)pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(p.r,p.g,p.b,p.alpha));
+                        if(p.alpha<=0.f)continue;
+                        const auto c=orca.shade({p.r,p.g,p.b},float(((y+.5)/pixels.height-top)/(1.-top)),orcaAmount,2,false);
+                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(c.r,c.g,c.b,p.alpha));
                     }
                 }
             }else{
@@ -660,6 +669,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const float top=1.f-level;
                     if(level<=0.f)continue;
                     const float alpha=scalpel::blood::smooth(level/.035f);
+                    const auto orca=orcaAmount>0.f?orcaAt(u):scalpel::visual2::native::OrcaSonic{};
                     for(int y=0;y<pixels.height;++y){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
@@ -689,7 +699,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                             const auto q=phantomMotion_.shade(u,depth,rawDb);
                             lit={q.r,q.g,q.b};
                         }
-                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,alpha));
+                        const auto c=orca.shade({lit.r,lit.g,lit.b},depth,orcaAmount,material,heatOn);
+                        pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(c.r,c.g,c.b,alpha));
                     }
                 }
             }
@@ -1117,6 +1128,33 @@ int BandsGraph::hitCarveNode(juce::Point<float> point) const {
 }
 void BandsGraph::mouseDown(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
+    // ANALYZE context menu owns range. BAND/CARVE context menus are untouched.
+    if(e.mods.isPopupMenu()&&mode_==2){
+        juce::PopupMenu menu,range;
+        menu.setLookAndFeel(&getLookAndFeel());range.setLookAndFeel(&getLookAndFeel());
+        const int current=juce::roundToInt(pval(processor_.apvts,"analyze_display_range"));
+        // Keep every legacy 1 dB setting accessible in grouped submenus.
+        for(int start=24;start<=144;start+=12){
+            juce::PopupMenu group;group.setLookAndFeel(&getLookAndFeel());
+            const int end=std::min(start+11,144);
+            for(int v=start;v<=end;++v)group.addItem(1000+v,juce::String(v)+" dB",true,current==v);
+            range.addSubMenu(juce::String(start)+"–"+juce::String(end)+" dB",group);
+        }
+        menu.addItem(2060,"60 dB — Factory",true,current==60);
+        menu.addItem(2120,"120 dB — Deep",true,current==120);
+        menu.addItem(2144,"144 dB — Forensic",true,current==144);
+        menu.addSubMenu("DISPLAY RANGE: "+juce::String(current)+" dB",range);
+        juce::Component::SafePointer<BandsGraph> safe(this);
+        const auto screen=e.getScreenPosition();
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
+            .withTargetScreenArea({screen.x,screen.y,1,1}),[safe](int id){
+                if(safe==nullptr)return;
+                if(id==2060||id==2120||id==2144)id-=1000;
+                if(id<1024||id>1144)return;
+                change(safe->processor_,"analyze_display_range",float(id-1000));safe->repaint();
+            });
+        return;
+    }
     if(!e.mods.isPopupMenu()&&mode_==1){
         const int tab=hitCarveTab(e.position);
         if(tab>=0){
@@ -1591,21 +1629,22 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     analyzerMemory_.setTooltip("Relative visual decay in seconds. 0.00 = 0.18 s factory release; -0.18 = no GUI persistence. Host values and presets are unchanged.");
     analyzerMemory_.setDoubleClickReturnValue(true,.18);
     traceMorphLabel_.setText("TRACE MORPH",juce::dontSendNotification);
-    displayRangeLabel_.setText("DISPLAY RANGE",juce::dontSendNotification);
+    displayRangeLabel_.setText("RESONANCE",juce::dontSendNotification);
     for(auto* label:{&traceMorphLabel_,&displayRangeLabel_}){
         addAndMakeVisible(*label);
         label->setColour(juce::Label::textColourId,scalpel::finish::text);
         label->setJustificationType(juce::Justification::centred);
     }
-    rotary(traceMorph_," %",0.0);rotary(displayRange_," dB",60.0);
+    rotary(traceMorph_," %",0.0);rotary(displayRange_," %",0.0);
     traceMorph_.setComponentID("analyze-trace-morph");
-    displayRange_.setComponentID("analyze-display-range");
+    displayRange_.setComponentID("analyze-resonance");
     analyzerMemory_.setComponentID("analyze-visual-decay");
     traceMorph_.setTooltip("Visual-only frequency smoothing. 0% preserves the measured trace.");
-    displayRange_.setTooltip("Vertical spectrum projection range. Does not alter FFT or DSP.");
+    displayRange_.setTooltip("ORCA SONIC: visual acoustic expression, 0% native material. No EQ Q, FFT or DSP changes. Right-click ANALYZE graph for display range.");
     addAndMakeVisible(traceMorph_);addAndMakeVisible(displayRange_);
     traceMorphA_=std::make_unique<SliderA>(processor_.apvts,"analyze_trace_morph",traceMorph_);
-    displayRangeA_=std::make_unique<SliderA>(processor_.apvts,"analyze_display_range",displayRange_);
+    displayRangeA_=std::make_unique<SliderA>(processor_.apvts,"orca_resonance",displayRange_);
+    displayRange_.setDoubleClickReturnValue(true,0.0);
     traceMorph_.setNumDecimalPlacesToDisplay(0);
     displayRange_.setNumDecimalPlacesToDisplay(0);
     heatToggle_.setClickingTogglesState(true);

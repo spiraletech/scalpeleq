@@ -237,10 +237,10 @@ inline bool verifyScalpelDimensions(){
     setHost("scalpel_xray",0.f);
     // All three dials must control live host parameters bidirectionally,
     // not merely draw an approved ring. Verify centers and reopen recall.
-    const std::array<const char*,3> ids{"analyze-visual-decay","analyze-trace-morph","analyze-display-range"};
-    const std::array<const char*,3> params{"aura_memory","analyze_trace_morph","analyze_display_range"};
+    const std::array<const char*,3> ids{"analyze-visual-decay","analyze-trace-morph","analyze-resonance"};
+    const std::array<const char*,3> params{"aura_memory","analyze_trace_morph","orca_resonance"};
     const std::array<int,3> centers{340,568,796};
-    const std::array<float,3> targets{.39f,27.f,96.f};
+    const std::array<float,3> targets{.39f,27.f,76.f};
     for(size_t i=0;i<ids.size();++i){
         juce::Slider* slider=nullptr;
         for(auto* child:e->getChildren())if(child->getComponentID()==ids[i])slider=dynamic_cast<juce::Slider*>(child);
@@ -259,10 +259,13 @@ inline bool verifyScalpelDimensions(){
         auto* parameter=p.apvts.getParameter("analyze_display_range");
         const float previous=p.apvts.getRawParameterValue("analyze_display_range")->load();
         parameter->setValueNotifyingHost(parameter->convertTo0to1(96.f));
+        setHost("orca_resonance",76.f);
         p.getStateInformation(state);
         auto restored=std::make_unique<PRISMVSTAudioProcessor>();
         restored->setStateInformation(state.getData(),(int)state.getSize());
-        if(std::abs(restored->apvts.getRawParameterValue("analyze_display_range")->load()-96.f)>.01f)return fail(__LINE__);
+        if(std::abs(restored->apvts.getRawParameterValue("analyze_display_range")->load()-96.f)>.01f||
+           std::abs(restored->apvts.getRawParameterValue("orca_resonance")->load()-76.f)>.01f)return fail(__LINE__);
+        setHost("orca_resonance",0.f);
         parameter->setValueNotifyingHost(parameter->convertTo0to1(previous));pump(20);
     }
     auto* heat=button("HEAT MAP");auto* freeze=button("FREEZE");if(!heat||!freeze)return fail(__LINE__);

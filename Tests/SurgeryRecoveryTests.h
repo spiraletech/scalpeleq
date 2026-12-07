@@ -406,7 +406,7 @@ inline bool verifySonarRecovery(){
     auto reference=std::make_unique<PRISMVSTAudioProcessor>();auto visual=std::make_unique<PRISMVSTAudioProcessor>();
     reference->prepareToPlay(48000,512);visual->prepareToPlay(48000,512);juce::AudioBuffer<float> a(2,512),b(2,512);
     for(int n=0;n<80;++n){
-        for(const auto* id:{"aura_color","aura_memory","analyzer_depth","analyzer_slope","analyze_trace_morph","analyze_display_range","black_blood_enabled","black_blood_optics"}){
+        for(const auto* id:{"aura_color","aura_memory","analyzer_depth","analyzer_slope","analyze_trace_morph","analyze_display_range","black_blood_enabled","black_blood_optics","orca_resonance"}){
             auto* parameter=visual->apvts.getParameter(id);parameter->setValueNotifyingHost((n%17)/16.f);
         }
         for(int ch=0;ch<2;++ch)for(int i=0;i<512;++i){const float v=(random.nextFloat()*2-1)*.12f;a.setSample(ch,i,v);b.setSample(ch,i,v);}

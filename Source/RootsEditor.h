@@ -319,7 +319,7 @@ private:
     juce::Image spectralHeat_{juce::Image::ARGB,PRISMVSTAudioProcessor::labBars,224,true};
     std::array<float,PRISMVSTAudioProcessor::labBars> heatLevels_{};
     bool heatValid_=false;
-    std::array<float,6> paintOptions_{};
+    std::array<float,7> paintOptions_{};
     surgery::weather::Interpretation weatherInterpretation_;
     surgery::weather::Field weatherField_;
     juce::Image weatherImage_{juce::Image::RGB,128,64,true};
@@ -342,7 +342,7 @@ private:
     scalpel::xray::FluidVolume3D mercury3D_;
     double mercuryElapsed_=1.0/60.0;
     unsigned mercuryPaintCount_=0;
-    std::array<float,7> opticalCacheKey_{};
+    std::array<float,8> opticalCacheKey_{};
     scalpel::visual2::native::PhantomMotion phantomMotion_;
     scalpel::visual2::native::ReactiveMaterial reactiveMaterial_;
     float mercuryPhase_=0;
