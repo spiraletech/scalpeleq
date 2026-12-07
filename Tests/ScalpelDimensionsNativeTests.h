@@ -12,6 +12,10 @@ inline bool verifyScalpelDimensions(){
         return juce::PNGImageFormat{}.writeImageToStream(im,f);
     };
     PRISMVSTAudioProcessor p;p.prepareToPlay(48000,512);
+    if(p.apvts.getRawParameterValue("aura_color")->load()!=0.f||
+       p.apvts.getRawParameterValue("black_blood_enabled")->load()!=0.f||
+       p.apvts.getRawParameterValue("black_blood_optics")->load()!=3.f||
+       p.apvts.getRawParameterValue("analyze_custom_rgb")->load()!=float(scalpel::visualdefaults::dialRed))return fail(__LINE__);
     std::unique_ptr<juce::AudioProcessorEditor> e(p.createEditor());
     if(e->getWidth()!=defaultWidth||e->getHeight()!=defaultHeight)return fail(__LINE__);
     juce::Button* vital=nullptr;juce::Button* xray=nullptr;
@@ -141,7 +145,7 @@ inline bool verifyScalpelDimensions(){
     // grouped mouse gestures, popup lifetime and packed RGB preset migration.
     {
         auto* parameter=p.apvts.getParameter("analyze_custom_rgb");
-        if(!parameter||p.apvts.getRawParameterValue("analyze_custom_rgb")->load()!=float(0x85878d))return fail(__LINE__);
+        if(!parameter||p.apvts.getRawParameterValue("analyze_custom_rgb")->load()!=float(scalpel::visualdefaults::factoryCustomRgb))return fail(__LINE__);
         setHost("black_blood_optics",3.f);if(callout())return fail(__LINE__);
         auto* custom=button("CUSTOM");if(!custom||button("BASIC"))return fail(__LINE__);
         custom->triggerClick();pump(25);
@@ -154,7 +158,7 @@ inline bool verifyScalpelDimensions(){
         wheel->mouseDown(event(juce::ModifierKeys::leftButtonModifier,{126,68}));
         wheel->mouseUp(event(juce::ModifierKeys{},{126,68}));pump(25);
         const auto chosen=p.apvts.getRawParameterValue("analyze_custom_rgb")->load();
-        if(chosen==float(0x85878d)||int(chosen)!=0x8d0000)return fail(__LINE__);
+        if(chosen==float(scalpel::visualdefaults::factoryCustomRgb)||int(chosen)!=0xb70000)return fail(__LINE__);
         if(!outside())return fail(__LINE__);
         juce::MemoryBlock state;p.getStateInformation(state);
         auto restored=std::make_unique<PRISMVSTAudioProcessor>();
@@ -168,7 +172,11 @@ inline bool verifyScalpelDimensions(){
         juce::AudioProcessor::copyXmlToBinary(*xml,legacy);
         restored->setStateInformation(legacy.getData(),(int)legacy.getSize());
         if(restored->apvts.getRawParameterValue("analyze_custom_rgb")->load()!=float(0x85878d))return fail(__LINE__);
-        setHost("analyze_custom_rgb",float(0x85878d));
+        custom->triggerClick();pump(25);wheel=callout();if(!wheel)return fail(__LINE__);
+        wheel->mouseDown(event(juce::ModifierKeys::leftButtonModifier,{142,145}));
+        wheel->mouseUp(event(juce::ModifierKeys{},{142,145}));pump(25);
+        if(p.apvts.getRawParameterValue("analyze_custom_rgb")->load()!=float(scalpel::visualdefaults::factoryCustomRgb))return fail(__LINE__);
+        if(!outside())return fail(__LINE__);
         if(!click("PHANTOM")||callout())return fail(__LINE__);
     }
     // Reproduce the Captain's exact PHANTOM/LIQUID conflict and both

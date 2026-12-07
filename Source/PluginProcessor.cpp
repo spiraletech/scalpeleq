@@ -1,3 +1,4 @@
+#include "ScalpelVisualDefaults.h"
 #include "PluginProcessor.h"
 #include "RootsEditor.h"
 #include "PluginEditor.h"
@@ -767,7 +768,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
         auraMemoryRange, 0.18f));
 
     p.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID { "aura_color", 1 }, "Measured Spectral Energy Fill", true));
+        juce::ParameterID { "aura_color", 1 }, "Measured Spectral Energy Fill", false));
     p.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID { "surgery_heat_view", 1 }, "Legacy Spectrum View (Retired)", false));
 
@@ -868,7 +869,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     // Appended visual-only parameter; preserve every previous ID and index.
     p.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{"black_blood_optics",1},"BLACK BLOOD Optical Mode",
-        juce::StringArray{"ONYX","FUSION","HEATMAP","BASIC"},0));
+        juce::StringArray{"ONYX","FUSION","HEATMAP","BASIC"},scalpel::visualdefaults::factoryOpticalMode));
     p.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID{"black_blood_enabled",1},"BLACK BLOOD Material",false));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -879,7 +880,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
         juce::NormalisableRange<float>(24.f,144.f,1.f),60.f));
     // Visual-only append. Existing choice ordinals and parameter indices remain unchanged.
     p.push_back(std::make_unique<juce::AudioParameterInt>(
-        juce::ParameterID{"analyze_custom_rgb",1},"CUSTOM Colour",0,16777215,0x85878d));
+        juce::ParameterID{"analyze_custom_rgb",1},"CUSTOM Colour",0,16777215,int(scalpel::visualdefaults::factoryCustomRgb)));
     return { p.begin(), p.end() };
 }
 
@@ -1778,7 +1779,9 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             addDefault("black_blood_enabled",0.0);
             addDefault("analyze_trace_morph",0.0);
             addDefault("analyze_display_range",60.0);
-            addDefault("analyze_custom_rgb",0x85878d);
+            // Missing color in historical sessions remains graphite, not new factory red.
+            addDefault("aura_color",1.0);
+            addDefault("analyze_custom_rgb",scalpel::visualdefaults::legacyGraphite);
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             sanitizeCrossovers();
             // Resolve old sessions that persisted more than one SOLO flag.

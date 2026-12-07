@@ -1,4 +1,5 @@
 #pragma once
+#include "ScalpelVisualDefaults.h"
 #include <JuceHeader.h>
 #include "ScalpelOmnisModel.h"
 #include "ScalpelAnalyzeGlyphs.h"
@@ -95,7 +96,7 @@ inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double va
     const float s=radius/RotaryGeometry::outer;const int lit=litSegments(value);
     juce::Graphics::ScopedSaveState saved(g);g.addTransform(juce::AffineTransform::scale(s).translated(c.x,c.y));
     for(int i=0;i<33;++i){const auto a=angle(i/32.);const float x=(float)std::cos(a),y=(float)std::sin(a);
-        g.setColour((i<lit?juce::Colour(0xffb72835).withAlpha(.86f):juce::Colour(0xff36373a)).withMultipliedAlpha(enabled?1.f:.35f));
+        g.setColour((i<lit?juce::Colour(0xff000000u|scalpel::visualdefaults::dialRed).withAlpha(.86f):juce::Colour(0xff36373a)).withMultipliedAlpha(enabled?1.f:.35f));
         g.drawLine(x*RotaryGeometry::inner,y*RotaryGeometry::inner,x*RotaryGeometry::outer,y*RotaryGeometry::outer,RotaryGeometry::thickness);
         // HALO: bounded inner edge accents, no outer silhouette or radius change.
         const float dim=enabled?1.f:.35f;

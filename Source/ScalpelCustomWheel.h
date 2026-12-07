@@ -1,4 +1,5 @@
 #pragma once
+#include "ScalpelVisualDefaults.h"
 // Optional JUCE 8 UI adapter. Not part of the portable executable build.
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "../Research/SCALPEL_PLUS_2_VISUAL_ENGINE_R01/CustomPickerModel.h"
@@ -25,6 +26,6 @@ public:
 private:
  CustomPickerModel model_;Change onChange_;std::function<void(bool)> gesture_;juce::Image wheel_;int drag_=0;bool dragging_=false;
  void buildWheel(){for(int y=0;y<120;++y)for(int x=0;x<120;++x){float dx=(x+.5f-60)/58,dy=(y+.5f-60)/58;float r=std::hypot(dx,dy);if(r>1){wheel_.setPixelAt(x,y,juce::Colour(0xff141519));continue;}float h=std::atan2(dy,dx)/(2*std::numbers::pi_v<float>);if(h<0)h+=1;wheel_.setPixelAt(x,y,juce::Colour::fromHSV(h,r,1,1));}}
- void apply(juce::Point<float> p){if(drag_==3)model_.reset();else if(drag_==2)model_.brightness(1-(p.y-8)/120);else model_.wheel((p.x-68)/58,(p.y-68)/58);if(onChange_)onChange_(model_.selected);repaint();}
+ void apply(juce::Point<float> p){if(drag_==3)model_.recall(scalpel::visualdefaults::factoryCustomRgb);else if(drag_==2)model_.brightness(1-(p.y-8)/120);else model_.wheel((p.x-68)/58,(p.y-68)/58);if(onChange_)onChange_(model_.selected);repaint();}
 };
 } // namespace
