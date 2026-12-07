@@ -298,6 +298,26 @@ int main(){
     if(!reordered.moveMagnet(5,Anchor::right,400.)||!reordered.restore(1)||!reordered.valid()
        ||reordered.link(5,Anchor::right).band!=1||reordered.link(1,Anchor::right).band!=3
        ||reordered.bands[1].domain!=Domain::mid)return 61;
+    // Host recall can represent the same declared 0.01 Hz boundary with
+    // adjacent IEEE floats. Canonicalize only at ingress, never relax valid().
+    auto hostRecall=Model::linkedFactory();
+    hostRecall.remove(5);
+    if(!hostRecall.moveMagnet(4,Anchor::right,6000.))return 64;
+    const auto upper=std::nextafter(6000.f,20000.f);
+    const auto lower=std::nextafter(6000.f,20.f);
+    hostRecall.bands[4].right=upper;hostRecall.bands[6].left=lower;
+    if(hostRecall.valid())return 65;
+    hostRecall.bands[4].right=hostBoundaryHz(upper);
+    hostRecall.bands[6].left=hostBoundaryHz(lower);
+    if(!hostRecall.valid()||!hostRecall.restore(5)||!allSeams(hostRecall))return 66;
+    // A real one-tick overlap is still rejected by strict geometry.
+    auto actualOverlap=Model::linkedFactory();
+    actualOverlap.bands[4].right=hostBoundaryHz(2000.01f);
+    if(actualOverlap.valid())return 67;
+    for(float boundary:{20.f,60.f,120.f,250.f,500.f,2000.f,6000.f,20000.f}){
+        if(hostBoundaryHz(std::nextafter(boundary,0.f))!=boundary
+           ||hostBoundaryHz(std::nextafter(boundary,30000.f))!=boundary)return 68;
+    }
     std::cout<<"Scalpel magnetic model: seven-band factory, delete/recreate, "
                 "dual anchors, non-intersecting domains, shared resize, group move, "
                 "explicit unlink and deterministic restore PASS\n";

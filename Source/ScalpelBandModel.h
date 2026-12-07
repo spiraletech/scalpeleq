@@ -7,6 +7,12 @@
 namespace scalpel::bands {
 
 constexpr int count = 7;
+// JUCE boundary parameters have a declared 0.01 Hz interval. Decode their
+// float representation back onto that exact decimal grid before validation.
+// The model itself remains strict: no tolerance for intersecting territories.
+inline double hostBoundaryHz(float value) noexcept {
+    return std::round(static_cast<double>(value)*100.0)/100.0;
+}
 enum class Domain : int { stereo = 0, mid = 1, side = 2 };
 enum class Anchor : int { left = 0, right = 1 };
 

@@ -414,8 +414,8 @@ scalpel::bands::Model PRISMVSTAudioProcessor::readMagneticBandModel() const noex
     for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal) {
         auto& band=model.bands[(size_t)bandOrdinal];
         band.present=bandTerritoryParameters[(size_t)bandOrdinal].values[16]->load()>=0.5f;
-        band.left=nodeParameters[(size_t)(bandOrdinal*2)][0]->load();
-        band.right=nodeParameters[(size_t)(bandOrdinal*2+1)][0]->load();
+        band.left=scalpel::bands::hostBoundaryHz(nodeParameters[(size_t)(bandOrdinal*2)][0]->load());
+        band.right=scalpel::bands::hostBoundaryHz(nodeParameters[(size_t)(bandOrdinal*2+1)][0]->load());
         band.domain=(Domain)juce::jlimit(0,2,juce::roundToInt(
             bandTerritoryParameters[(size_t)bandOrdinal].values[3]->load()));
         for(int anchor=0;anchor<2;++anchor) {
@@ -1473,8 +1473,8 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal) {
         auto& band=realtimeModel.bands[(size_t)bandOrdinal];
         band.present=bandTerritoryParameters[(size_t)bandOrdinal].values[16]->load()>=0.5f;
-        band.left=nodeParameters[(size_t)(bandOrdinal*2)][0]->load();
-        band.right=nodeParameters[(size_t)(bandOrdinal*2+1)][0]->load();
+        band.left=scalpel::bands::hostBoundaryHz(nodeParameters[(size_t)(bandOrdinal*2)][0]->load());
+        band.right=scalpel::bands::hostBoundaryHz(nodeParameters[(size_t)(bandOrdinal*2+1)][0]->load());
         band.domain=(scalpel::bands::Domain)juce::jlimit(0,2,juce::roundToInt(
             bandTerritoryParameters[(size_t)bandOrdinal].values[3]->load()));
         band.links={}; // relationships are message-thread state, not DSP data

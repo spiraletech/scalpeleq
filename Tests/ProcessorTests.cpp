@@ -625,12 +625,14 @@ int main(int argc,char** argv)
             std::cerr<<"former neighbor IDs "<<recalledRemoved.bands[5].former[0]<<"/"<<recalledRemoved.bands[5].former[1]
                      <<" present="<<recalledRemoved.bands[5].present<<" seam="<<recalledRemoved.bands[4].right<<"/"<<recalledRemoved.bands[6].left
                      <<" link="<<recalledRemoved.link(4,Anchor::right).band<<"\n";
+            const auto previousPrecision=std::cerr.precision(17);
             for(int b=0;b<count;++b){
                 const auto raw=[&](const juce::String& id){return target->apvts.getRawParameterValue(id)->load();};
                 std::cerr<<"raw band "<<b<<" present="<<raw(PRISMVSTAudioProcessor::bandTerritoryControlId(b,"present"))
                          <<" Hz="<<raw(PRISMVSTAudioProcessor::bandNodeId(2*b,"hz"))<<"/"<<raw(PRISMVSTAudioProcessor::bandNodeId(2*b+1,"hz"))
-                         <<" links="<<raw(PRISMVSTAudioProcessor::bandTerritoryControlId(b,"left_link"))<<"/"<<raw(PRISMVSTAudioProcessor::bandTerritoryControlId(b,"right_link"))<<"\n";
+                         <<" links="<<raw(PRISMVSTAudioProcessor::bandTerritoryControlId(b,"left_link"))<<"/"<<raw(PRISMVSTAudioProcessor::bandTerritoryControlId(b,"right_link"))<<" domain="<<raw(PRISMVSTAudioProcessor::bandTerritoryControlId(b,"domain"))<<"\n";
             }
+            std::cerr.precision(previousPrecision);
             return 76;
         }
         if(!recalledRemoved.restore(5)||recalledRemoved.link(4,Anchor::right).band!=5
