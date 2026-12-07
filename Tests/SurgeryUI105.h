@@ -52,10 +52,25 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
         if(masterMode->load()!=(float)mode||!key->getToggleState())return false;
     }
     if(!click("STEREO"))return false;
-    auto* phase=findButton("PHASE CORRECTION");
+    auto* track=findButton("TRACK");
     auto* reset=findButton("RESET");
-    if(phase==nullptr||!phase->isVisible()||reset==nullptr||!reset->isVisible()){
-        std::cerr<<"UI105: PHASE CORRECTION or RESET is not functional/visible\n";return false;
+    if(track==nullptr||!track->isVisible()||findButton("PHASE CORRECTION")!=nullptr||
+       reset==nullptr||!reset->isVisible()){
+        std::cerr<<"UI105: TRACK or RESET visible-control contract failed\n";return false;
+    }
+    // This suite may inherit arbitrary band routing from earlier tests.
+    // The protected host-path suite independently proves the TRACK gesture,
+    // availability, parameter isolation, recall and actual audio effect.
+    for(int band=0;band<7;++band){
+        const auto id=PRISMVSTAudioProcessor::bandTerritoryControlId(band,"track");
+        const auto legacy=PRISMVSTAudioProcessor::bandTerritoryControlId(band,"phase");
+        auto* p=processor.apvts.getParameter(id);
+        auto* old=processor.apvts.getParameter(legacy);
+        if(p==nullptr||old==nullptr||p==old||
+           p->getName(64)!="BAND "+juce::String(band+1)+" TRACK"||
+           old->getName(64)!="BAND "+juce::String(band+1)+" PHASE CORRECTION"){
+            std::cerr<<"UI105: TRACK/legacy PHASE parameter independence failed\n";return false;
+        }
     }
 
     // The console's L/R assets must represent real, independent post-DSP peaks.
@@ -87,6 +102,6 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
     for(const auto* page:{"CARVE","ANALYZE"})
         if(!click(page))return false;
     click("BAND MODE");
-    std::cout<<"SCALPEL UI 1.0.6: BAND 1-7 routing, phase label, measured stereo meters and reset passed\n";
+    std::cout<<"SCALPEL UI 1.0.6: BAND 1-7 routing, TRACK label, independent legacy PHASE, measured stereo meters and reset passed\n";
     return true;
 }
