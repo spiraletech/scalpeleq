@@ -96,7 +96,7 @@ float BandsGraph::param(int i,const char* suffix)const {
 juce::Point<float> BandsGraph::boundaryPoint(int node,const scalpel::bands::Model& model) const {
     const auto graph=area();
     using scalpel::bands::Anchor;
-    // Approved Scalpel 2.0: a touching same-domain seam is ONE composite
+    // A touching physical seam is ONE composite, independent of EQ domain.
     // magnet, with both logical anchors sharing the same native hit target.
     // Only unrelated close handles are packed to avoid overlap.
     constexpr float radius=10.f,spacing=20.f;
@@ -221,7 +221,6 @@ double BandsGraph::snappedFrequency(double frequency,bool disableSnap,
             scalpel::bands::Anchor::right:scalpel::bands::Anchor::left;
         for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal){
             if(bandOrdinal==movingBand||!model.bands[(size_t)bandOrdinal].present
-                ||model.bands[(size_t)bandOrdinal].domain!=model.bands[(size_t)movingBand].domain
                 ||model.link(bandOrdinal,opposite).band>=0)continue;
             consider(model.frequency(bandOrdinal,opposite));
         }
@@ -732,8 +731,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     // TRACE replaces the native pigment rim with one precise contour.
     // No second stroke, fill, internal wireframe, lighting or geometry change.
     if(xrayActive_){
-        g.setColour(juce::Colour(0xffd5dfe6));
-        g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+        // R15 CLOUD pigments are close to the silver trace. A cloud-only
+        // contrasting plum keyline restores readability without touching the fill.
+        g.setColour(juce::Colour(cloudFamily?0xff654e80u:0xffd5dfe6u));
+        g.strokePath(spectrumPath,juce::PathStrokeType(cloudFamily?1.75f:1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     }else if(suppressOffStrokes||(material==3&&!heatOn&&!cloudFamily)){
         // PHANTOM/CLOUD/BASIC: no independent rim when TRACE is OFF.
     }else if(optical&&(heatOn||material==1||companion.selected==0)){
@@ -1287,8 +1288,10 @@ void BandsGraph::mouseUp(const juce::MouseEvent&){
 }
 void BandsGraph::mouseMove(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
-    setMouseCursor(juce::MouseCursor(area().contains(e.position)?
-        juce::MouseCursor::CrosshairCursor:juce::MouseCursor::NormalCursor));
+    const bool inside=area().contains(e.position);
+    const bool overMagnet=inside&&hitNode(e.position)>=0;
+    setMouseCursor(juce::MouseCursor(overMagnet?juce::MouseCursor::DraggingHandCursor:
+        inside?juce::MouseCursor::CrosshairCursor:juce::MouseCursor::NormalCursor));
     repaint();
 }
 void BandsGraph::mouseEnter(const juce::MouseEvent& e){mouseMove(e);}

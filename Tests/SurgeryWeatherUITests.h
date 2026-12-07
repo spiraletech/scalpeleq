@@ -134,6 +134,14 @@ inline bool verifyWeatherUI(){
         for(int y=0;y<off.getHeight();++y)for(int x=0;x<lensRight;++x)
             changed+=off.getPixelAt(x,y)!=on.getPixelAt(x,y);
         if(changed==0||changed>lensRight*off.getHeight()/12)return fail("TRACE missing or exceeds contour-sized region");
+        if(companion==2){
+            int visible=0;
+            for(int y=0;y<on.getHeight();++y)for(int x=0;x<lensRight;++x){
+                const auto a=off.getPixelAt(x,y),b=on.getPixelAt(x,y);
+                if(std::max({std::abs(a.getRed()-b.getRed()),std::abs(a.getGreen()-b.getGreen()),std::abs(a.getBlue()-b.getBlue())})>=40)++visible;
+            }
+            if(visible<20)return fail("CLOUD TRACE lacks visible contrast");
+        }
         if(!save(off,"surgery-ui-trace-"+juce::String(companion)+"-OFF.png")||
            !save(on,"surgery-ui-trace-"+juce::String(companion)+"-ON.png"))return false;
         if(!save(editor->createComponentSnapshot(editor->getLocalBounds()),"surgery-ui-xray-lab109-companion-"+juce::String(companion)+".png"))return false;

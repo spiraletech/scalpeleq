@@ -155,13 +155,13 @@ int main(){
     if(!linked.connect(1,Anchor::right,2,Anchor::left)
         ||!linked.setDomain(2,Domain::mid)||!linked.valid()
         ||linked.bands[2].left!=movableFactory.bands[2].left
-        ||linked.link(1,Anchor::right).band>=0){ std::cerr<<"magnetic model assertion 29 failed\n"; return 29; }
+        ||linked.link(1,Anchor::right).band!=2||linked.link(2,Anchor::left).band!=1){ std::cerr<<"magnetic model assertion 29 failed\n"; return 29; }
     // An invalid overlapping layout cannot be legitimized by a route edit.
     auto conflict=cross;
     const auto previous=conflict.bands[2];
     if(conflict.setDomain(2,Domain::side)||conflict.bands[2].domain!=previous.domain
        ||conflict.bands[2].left!=previous.left||conflict.bands[2].right!=previous.right){ std::cerr<<"magnetic model assertion 30 failed\n"; return 30; }
-    // Fast overshoot must latch at the nearest opposite same-domain anchor.
+    // Fast overshoot must latch at the nearest opposite physical anchor.
     Model magnets;
     for(int i=0;i<count;++i)magnets.remove(i);
     magnets.bands[0]={true,100,150,Domain::stereo,{}};
@@ -184,9 +184,14 @@ int main(){
         auto recovered=Model::linkedFactory();
         recovered.remove(i);
         if(!recovered.restore(i)||!allSeams(recovered)){ std::cerr<<"magnetic model assertion 38 failed\n"; return 38; }
-        if(!recovered.setDomain(i,Domain::mid)||!recovered.valid()
-           ||recovered.link(i,Anchor::left).band>=0||recovered.link(i,Anchor::right).band>=0
-           ||!recovered.setDomain(i,Domain::stereo)||!allSeams(recovered)){ std::cerr<<"magnetic model assertion 39 failed\n"; return 39; }
+        for(auto route:{Domain::mid,Domain::side,Domain::stereo}){
+            const auto before=recovered;
+            if(!recovered.setDomain(i,route)||!allSeams(recovered))return 39;
+            for(int j=0;j<count;++j){
+                const auto& a=recovered.bands[(size_t)j];const auto& b=before.bands[(size_t)j];
+                if(a.left!=b.left||a.right!=b.right||a.present!=b.present||a.domain!=(j==i?route:b.domain))return 39;
+            }
+        }
     }
     auto orphan=Model::linkedFactory();
     orphan.unlink(1,Anchor::right);
@@ -243,6 +248,18 @@ int main(){
         for(int i=0;i<count-1;++i)
             if(stopped.link(i,Anchor::right).band!=i+1)return 50;
     }
+    // Mixed-route seams resize from either side without rerouting neighbors.
+    auto mixed=Model::linkedFactory();
+    if(!mixed.setDomain(2,Domain::mid)||!mixed.setDomain(3,Domain::side)||!allSeams(mixed)
+       ||!mixed.moveMagnet(2,Anchor::right,270.)||!allSeams(mixed)
+       ||mixed.bands[3].left!=270.||!mixed.moveMagnet(3,Anchor::left,240.)
+       ||mixed.bands[2].right!=240.||mixed.bands[2].domain!=Domain::mid||mixed.bands[3].domain!=Domain::side)return 51;
+    // Route-independent new contact, including pointer overshoot.
+    Model mixedContact;for(int i=0;i<count;++i)mixedContact.remove(i);
+    mixedContact.bands[0]={true,100.,150.,Domain::mid,{}};
+    mixedContact.bands[1]={true,200.,400.,Domain::side,{}};
+    if(!mixedContact.moveMagnet(0,Anchor::right,350.)||!mixedContact.valid()
+       ||mixedContact.link(0,Anchor::right).band!=1||mixedContact.bands[0].right!=200.)return 52;
     std::cout<<"Scalpel magnetic model: seven-band factory, delete/recreate, "
                 "dual anchors, non-intersecting domains, shared resize, group move, "
                 "explicit unlink and deterministic restore PASS\n";

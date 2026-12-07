@@ -472,13 +472,12 @@ void PRISMVSTAudioProcessor::sanitizeMagneticBandState()
     using namespace scalpel::bands;
     if(sanitizingMagneticState_)return;
     auto candidate=readMagneticBandModel();
-    // Direct host presence/domain changes may invalidate reciprocal links.
-    // Release only the incompatible pair; preserve every accepted frequency.
+    // Direct host removal can invalidate reciprocal links. Routing cannot.
+    // Release only absent endpoints; preserve every accepted frequency.
     for(int i=0;i<count;++i)for(auto anchor:{Anchor::left,Anchor::right}){
         const auto connection=candidate.link(i,anchor);
         if(connection.band<0||connection.band>=count)continue;
-        if(!candidate.bands[(size_t)i].present||!candidate.bands[(size_t)connection.band].present
-           ||candidate.bands[(size_t)i].domain!=candidate.bands[(size_t)connection.band].domain)
+        if(!candidate.bands[(size_t)i].present||!candidate.bands[(size_t)connection.band].present)
             candidate.unlink(i,anchor);
     }
     // A single host frequency edit on a reciprocal pair must move its peer.

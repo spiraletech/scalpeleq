@@ -79,8 +79,7 @@ struct Model {
         if (connection.band < 0) return true;
         if (connection.band >= count || connection.band == band
             || !bands[(size_t)connection.band].present
-            || connection.anchor == anchor
-            || bands[(size_t)connection.band].domain != bands[(size_t)band].domain)
+            || connection.anchor == anchor)
             return false;
         const auto reverse = link(connection.band, connection.anchor);
         return reverse.band == band && reverse.anchor == anchor
@@ -127,8 +126,7 @@ struct Model {
         if (first < 0 || first >= count || second < 0 || second >= count
             || first == second || firstAnchor == secondAnchor
             || link(first, firstAnchor).band >= 0 || link(second, secondAnchor).band >= 0
-            || !bands[(size_t)first].present || !bands[(size_t)second].present
-            || bands[(size_t)first].domain != bands[(size_t)second].domain)
+            || !bands[(size_t)first].present || !bands[(size_t)second].present)
             return false;
         auto candidate = *this;
         const double shared = candidate.frequency(second, secondAnchor);
@@ -140,8 +138,8 @@ struct Model {
         return true;
     }
 
-    // Recover only coincident, unclaimed, opposite same-domain anchors.
-    // No snapping distance, no frequency movement, no cross-domain links.
+    // Recover only coincident, unclaimed, opposite physical anchors.
+    // Routing is independent; no snapping distance or frequency movement.
     bool relinkTouching(int slot=-1) noexcept {
         if(!valid())return false;
         bool changed=false;
@@ -159,14 +157,12 @@ struct Model {
 
     // Domain selection is a transactional EQ routing edit, never a
     // geometry edit. All bands share one non-intersecting physical rail.
-    // A cross-domain link cannot persist, but coordinates never move.
+    // Reciprocal seam identities and coordinates survive every route.
     bool setDomain(int band,Domain target) noexcept {
         if(band<0||band>=count||!bands[(size_t)band].present
            ||(int)target<0||(int)target>2)return false;
         if(bands[(size_t)band].domain==target)return valid();
         auto candidate=*this;
-        candidate.unlink(band,Anchor::left);
-        candidate.unlink(band,Anchor::right);
         candidate.bands[(size_t)band].domain=target;
         if(!candidate.valid())return false;
         candidate.relinkTouching(band);
@@ -268,10 +264,9 @@ struct Model {
     }
 
     Link touchingNeighbor(int band, Anchor anchor) const noexcept {
-        const auto& source=bands[(size_t)band];
         const auto opposite=anchor==Anchor::left?Anchor::right:Anchor::left;
         for (int i=0; i<count; ++i)
-            if (i!=band && bands[(size_t)i].present && bands[(size_t)i].domain==source.domain
+            if (i!=band && bands[(size_t)i].present
                 && frequency(i,opposite)==frequency(band,anchor))
                 return {i,opposite};
         return {};
@@ -288,7 +283,7 @@ struct Model {
     }
 
     // Sweep the entire requested motion, not only its final pointer position.
-    // First same-domain contact becomes an exact reciprocal persistent link.
+    // First physical contact becomes an exact reciprocal persistent link.
     // Existing touching seams latch on ordinary magnet contact as well.
     bool moveMagnet(int band,Anchor anchor,double hz) noexcept {
         if(band<0||band>=count||!bands[(size_t)band].present||!std::isfinite(hz))return false;
@@ -306,7 +301,7 @@ struct Model {
             const auto opposite=anchor==Anchor::right?Anchor::left:Anchor::right;
             int nearest=-1;double seam=hz;
             for(int i=0;i<count;++i){
-                if(i==band||!bands[(size_t)i].present||bands[(size_t)i].domain!=bands[(size_t)band].domain)continue;
+                if(i==band||!bands[(size_t)i].present)continue;
                 const double edge=frequency(i,opposite);
                 if(anchor==Anchor::right?edge>start&&edge<=seam:edge<start&&edge>=seam){
                     nearest=i;seam=edge;

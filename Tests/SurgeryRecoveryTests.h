@@ -95,6 +95,15 @@ inline bool verifySonarRecovery(){
         const auto event=[&](int flags){return juce::MouseEvent(
             juce::Desktop::getInstance().getMainMouseSource(),point,juce::ModifierKeys(flags),
             1.f,0,0,0,0,graph,graph,now,point,now,1,false);};
+        graph->mouseMove(event(0));
+        if(graph->getMouseCursor()!=juce::MouseCursor(juce::MouseCursor::DraggingHandCursor))return false;
+        const auto gridPoint=juce::Point<float>(plot.getCentreX(),plot.getY()+25.f);
+        const auto gridEvent=juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),gridPoint,juce::ModifierKeys(0),
+            1.f,0,0,0,0,graph,graph,now,gridPoint,now,1,false);
+        graph->mouseMove(gridEvent);
+        if(graph->getMouseCursor()!=juce::MouseCursor(juce::MouseCursor::CrosshairCursor))return false;
+        graph->mouseExit(gridEvent);
+        if(graph->getMouseCursor()!=juce::MouseCursor(juce::MouseCursor::NormalCursor))return false;
         graph->mouseDown(event(juce::ModifierKeys::leftButtonModifier));graph->mouseUp(event(0));
         // A linked seam may select either adjacent band; it must not leave
         // the original, distant band selected.
@@ -183,6 +192,11 @@ inline bool verifySonarRecovery(){
                 if(a.left!=b.left||a.right!=b.right||a.present!=b.present||
                     (int)a.domain!=(j==bandOrdinal?domain:0))return false;
             }
+            for(int seam=0;seam<6;++seam){
+                using scalpel::bands::Anchor;
+                if(routed.link(seam,Anchor::right).band!=seam+1||routed.link(seam+1,Anchor::left).band!=seam
+                   ||graph->magnetDisplayPoint(2*seam+1)!=graph->magnetDisplayPoint(2*seam+2))return false;
+            }
             if(processor->getMasterDomain()!=0)return false;
         }
         if(!graph->setBandDomainFromMenu(4,2))return false;
@@ -197,6 +211,10 @@ inline bool verifySonarRecovery(){
         restored->setStateInformation(state.getData(),(int)state.getSize());
         if((int)restored->magneticBandModel().bands[4].domain!=2||
            restored->getMasterDomain()!=0||restored->getBandSoloMask()!=((1u<<1)|(1u<<4)))return false;
+        const auto recalled=restored->magneticBandModel();
+        for(int seam=0;seam<6;++seam)
+            if(recalled.link(seam,scalpel::bands::Anchor::right).band!=seam+1
+               ||recalled.link(seam+1,scalpel::bands::Anchor::left).band!=seam)return false;
         solo(1,false);solo(4,false);
         if(!graph->setBandDomainFromMenu(4,0))return false;
         graph->selectNode(0);pump(40);
