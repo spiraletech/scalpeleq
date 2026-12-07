@@ -1,0 +1,4 @@
+# TRACK R10 — adaptive native seam
+Parent: 1c335ec3ec424b24be022ef4c8eaa1f9f4ed8963, R09 51/51 Windows + pluginval 8 passed. R09B dual-path detector/bridge adapted into Experimental headers. Bounded streak counter; unused standalone detector push removed. NativeTrack implements the already certified delta interface, using one detector and separate normal/solo SVFs per active lane. Existing production callers still use nullptr. No PHASE, UI, APVTS, material or analyzer changes.
+
+New 168-case test: 4 rates × 3 domains × 2 fundamentals (55/70 Hz) × 7 states. Measured audio plus actual detector telemetry checked. Same R09 numeric gates, not loosened. Offline scheduled servicing only, deterministic test path. Live worker lifecycle, real-time overhead, active domain transitions, full-mix intent and GUI remain open. No delivery as a functional TRACK plugin until those gates pass.
