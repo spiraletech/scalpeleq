@@ -5,6 +5,7 @@
 #include "ScalpelIcePsiR05.h"
 #include "ScalpelPsionicR04.h"
 #include "RootsEditor.h"
+#include "ScalpelCustomWheel.h"
 #include <optional>
 #include "RootsSpectrumColours.h"
 #include "ScalpelOpticalLens.h"
@@ -239,7 +240,7 @@ void BandsGraph::updateAnalyzer(
     // The production timer supplies the domain paired with these bars.
     // Legacy standalone graph fixtures may omit it.
     if(measuredDomain<0)measuredDomain=processor_.getAnalyzerDomain();
-    const std::array<float,5> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range")};
+    const std::array<float,6> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range"),pval(processor_.apvts,"analyze_custom_rgb")};
     if(options!=paintOptions_){paintOptions_=options;mercuryPaintCount_=0;repaint();}
     const unsigned soloMask=processor_.getBandSoloMask();
     if(lastSoloGraphMask_!=soloMask){
@@ -322,6 +323,16 @@ void BandsGraph::updateAnalyzer(
     const bool dynamicsChanged=dynamics!=dynamicsReadout_;
     dynamicsReadout_=dynamics;
     if(previous!=bands_||previousPeaks!=peaks_||peakChanged||dynamicsChanged)repaint();
+}
+void BandsGraph::updatePhantomMotion(const std::array<float,PRISMVSTAudioProcessor::labBars>& bars,
+    const scalpel::analysis::AnalyzerFrameContext& context,bool selected,bool reduced,float transient){
+    const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const bool fresh=context.current&&context.layoutKnown&&context.validity==scalpel::analysis::RoutingValidity::settled
+        &&context.routing.soloMask()==processor_.getBandSoloMask()&&context.layout==scalpel::analysis::AnalyzerLayout::from(loadBandModel())
+        &&now>=context.publicationSeconds&&now-context.publicationSeconds<=.25;
+    if(phantomMotion_.update(bars,selected,frozen_,reduced,fresh,context.epoch,context.routing.token,now,transient)){
+        if(selected&&!frozen_){mercuryPaintCount_=0;repaint();}
+    }
 }
 void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double elapsed,bool active,bool reduced,double memory,int style){
     style=style>0?7:0; // All retained legacy values resolve to Standard+.
@@ -594,7 +605,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     if(soloMask!=0)g.reduceClipRegion(audition);
     // X-RAY TRACE is a post-material contour only. It is deliberately
     // absent from the material cache, renderer and weather inputs.
-    const std::array<float,6> opticalKey{rangeDb,morph,float(heatOn),float(liquidOn),float(material),float(mode_)};
+    const auto customRgb=static_cast<unsigned>(juce::roundToInt(pval(processor_.apvts,"analyze_custom_rgb")));
+    const std::array<float,7> opticalKey{rangeDb,morph,float(heatOn),float(liquidOn),float(material),float(mode_),float(customRgb)};
     // Equal raster capability for CLOUD and REACTIVE; other modes unchanged.
     // Bound UI allocations at large host DPI.
     const int materialWidth=dimensionalFamily?juce::jlimit(1,2048,juce::roundToInt(r.getWidth()*frameScale)):720;
@@ -663,9 +675,16 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         const float v=(y+.5f)/pixels.height;
                         if(v<top)continue;
                         const float depth=(v-top)/level;
-                        const auto rgb=material==3&&!heatOn?scalpel::basic::surface(u,v):
+                        auto rgb=material==3&&!heatOn?scalpel::basic::surface(u,v):
                             scalpel::optics::surface(u,depth,energy,material,heatOn,liquidOn,blood_,liquidOn?&temporalAnatomy_:nullptr,&materialContext);
                         const float threshold=scalpel::optics::thermalThresholdDb(rawDb,-v*rangeDb);
+                        if(!heatOn&&material==3){
+                            const auto c=scalpel::visual2::native::customColour({rgb.r,rgb.g,rgb.b},customRgb);
+                            rgb={c.r,c.g,c.b};
+                        }else if(!heatOn&&companion.selected==0){
+                            const auto c=phantomMotion_.shade(u,depth,rawDb);
+                            rgb={c.r,c.g,c.b};
+                        }
                         const auto lit=heatOn?scalpel::optics::displayCalibratedThermal(threshold,depth):rgb;
                         pixels.setPixelColour(x,y,juce::Colour::fromFloatRGBA(lit.r,lit.g,lit.b,scalpel::blood::smooth(level/.035f)));
                     }
@@ -1581,13 +1600,13 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     heatToggle_.onClick=[this]{chooseOpticalCompanion(4,heatToggle_.getToggleState());};
     xrayButton_.setClickingTogglesState(true);
     // Optical modes inherit the protected lower 2x2 control block.
-    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","HEATMAP","BASIC"};
+    const std::array<const char*,4> opticalLabels{"PHANTOM","REACTIVE","HEATMAP","CUSTOM"};
     for(int i=0;i<4;++i){
         if(i==2)continue; // legacy optical HEATMAP remains host-automatable.
         auto& b=opticalButtons_[(size_t)i];
         b.setButtonText(opticalLabels[(size_t)i]);
         b.setClickingTogglesState(false);
-        b.onClick=[this,i]{chooseOpticalCompanion(i);};
+        b.onClick=[this,i]{chooseOpticalCompanion(i);if(i==3)showCustomWheel();};
         addAndMakeVisible(b);
     }
     vitalButton_.setComponentID("black-blood-vital");
@@ -1660,7 +1679,9 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     timerCallback();startTimerHz(60);
 }
 BandsEditor::~BandsEditor(){
+    finishCustomGesture();
     closing_=true;
+    if(auto* popup=customCallout_.getComponent())popup->dismiss();
     stopTimer();
     presetChooser_.reset();
     graph_.onSelectNode=nullptr;
@@ -1890,6 +1911,36 @@ void BandsEditor::setOpticalHostValue(const char* id,float value){
         if(p->getValue()!=normalized){p->beginChangeGesture();p->setValueNotifyingHost(normalized);p->endChangeGesture();}
     }
 }
+void BandsEditor::finishCustomGesture(){
+    if(customGestureActive_){
+        customGestureActive_=false;
+        if(auto* p=processor_.apvts.getParameter("analyze_custom_rgb"))p->endChangeGesture();
+    }
+}
+void BandsEditor::showCustomWheel(){
+    if(customCallout_.getComponent()!=nullptr)return;
+    const auto initial=static_cast<unsigned>(juce::roundToInt(pval(processor_.apvts,"analyze_custom_rgb")));
+    juce::Component::SafePointer<BandsEditor> safe(this);
+    auto wheel=std::make_unique<scalpel::visual2::CustomWheelComponent>(initial,
+        [safe](unsigned colour){
+            if(safe==nullptr||safe->closing_)return;
+            if(auto* p=safe->processor_.apvts.getParameter("analyze_custom_rgb")){
+                const float normalized=p->convertTo0to1(float(colour));
+                if(p->getValue()!=normalized)p->setValueNotifyingHost(normalized);
+            }
+            safe->graph_.repaint();
+        },[safe](bool begin){
+            if(safe==nullptr||safe->closing_)return;
+            if(!begin){safe->finishCustomGesture();return;}
+            safe->finishCustomGesture();
+            if(auto* p=safe->processor_.apvts.getParameter("analyze_custom_rgb")){
+                p->beginChangeGesture();safe->customGestureActive_=true;
+            }
+        });
+    auto& popup=juce::CallOutBox::launchAsynchronously(std::move(wheel),opticalButtons_[3].getBounds(),this);
+    popup.setDismissalMouseClicksAreAlwaysConsumed(true);
+    customCallout_=&popup;
+}
 void BandsEditor::chooseOpticalCompanion(int slot,bool on){
     // Primary selection is independent of dimensional projection.
     // Explicit clicks replace the previous mode in either X-RAY state.
@@ -2016,6 +2067,8 @@ thresholdLabel_.setText("COMP THRESHOLD",
     const int juke=juce::roundToInt(pval(processor_.apvts,"juke_mode"));
     const bool sonar=pval(processor_.apvts,"aura_color")>=.5f,reduced=pval(processor_.apvts,"sonar_reduced_motion")>=.5f;
     if(weatherMode_.getSelectedId()!=style+1)weatherMode_.setSelectedId(style+1,juce::dontSendNotification);
+    graph_.updatePhantomMotion(bars,frameContext,companion.selected==0,reduced,
+        newWeather&&weatherSnapshot.analyzerFirst==frameContext.first?weatherSnapshot.transient:0.f);
     graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||blood||companion.selected==1||companion.selected==3,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
     // The old Surgery JUKE exterior is retired. TRACE is independent of weather.
     const auto state=processor_.getBandsMeter();

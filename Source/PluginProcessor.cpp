@@ -877,6 +877,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"analyze_display_range",1},"DISPLAY RANGE",
         juce::NormalisableRange<float>(24.f,144.f,1.f),60.f));
+    // Visual-only append. Existing choice ordinals and parameter indices remain unchanged.
+    p.push_back(std::make_unique<juce::AudioParameterInt>(
+        juce::ParameterID{"analyze_custom_rgb",1},"CUSTOM Colour",0,16777215,0x85878d));
     return { p.begin(), p.end() };
 }
 
@@ -1753,6 +1756,7 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             addDefault("black_blood_enabled",0.0);
             addDefault("analyze_trace_morph",0.0);
             addDefault("analyze_display_range",60.0);
+            addDefault("analyze_custom_rgb",0x85878d);
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             sanitizeCrossovers();
             // Resolve old sessions that persisted more than one SOLO flag.

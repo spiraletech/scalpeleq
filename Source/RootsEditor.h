@@ -1,5 +1,6 @@
 #pragma once
 #include "ScalpelSacredPrepared.h"
+#include "ScalpelVisual2Native.h"
 #include "ScalpelHeartbeat.h"
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
@@ -222,6 +223,7 @@ public:
                         int measuredDomain=-1,
                         const scalpel::analysis::AnalyzerFrameContext* context=nullptr);
     void updateWeather(const surgery::weather::Snapshot*,double elapsed,bool active,bool reduced,double memory,int style=1);
+    void updatePhantomMotion(const std::array<float,PRISMVSTAudioProcessor::labBars>&,const scalpel::analysis::AnalyzerFrameContext&,bool selected,bool reduced,float transient);
     const surgery::weather::Meaning& weatherMeaning() const noexcept {return weatherInterpretation_.state();}
     const surgery::weather::Snapshot& weatherMeasured() const noexcept {return weatherInterpretation_.measured();}
     // The parameter is authoritative even before the next UI timer tick.
@@ -316,7 +318,7 @@ private:
     juce::Image spectralHeat_{juce::Image::ARGB,PRISMVSTAudioProcessor::labBars,224,true};
     std::array<float,PRISMVSTAudioProcessor::labBars> heatLevels_{};
     bool heatValid_=false;
-    std::array<float,5> paintOptions_{};
+    std::array<float,6> paintOptions_{};
     surgery::weather::Interpretation weatherInterpretation_;
     surgery::weather::Field weatherField_;
     juce::Image weatherImage_{juce::Image::RGB,128,64,true};
@@ -339,7 +341,8 @@ private:
     scalpel::xray::FluidVolume3D mercury3D_;
     double mercuryElapsed_=1.0/60.0;
     unsigned mercuryPaintCount_=0;
-    std::array<float,6> opticalCacheKey_{};
+    std::array<float,7> opticalCacheKey_{};
+    scalpel::visual2::native::PhantomMotion phantomMotion_;
     float mercuryPhase_=0;
     scalpel::xray::LiquidSurface<> mercurySurface_;
     juce::Image responseOverlay_;
@@ -468,5 +471,9 @@ private:
     void timerCallback() override;
     void setOpticalHostValue(const char* id,float value);
     void chooseOpticalCompanion(int slot,bool on=true);
+    void showCustomWheel();
+    void finishCustomGesture();
+    bool customGestureActive_=false;
+    juce::Component::SafePointer<juce::CallOutBox> customCallout_;
 };
 
