@@ -256,6 +256,8 @@ struct Model {
             &&bands[(size_t)i].left>=a.right&&bands[(size_t)i].right<=b.left)return false;
         const double low=a.left*minimumRatio,high=b.right/minimumRatio;
         if(high<low*minimumRatio)return false;
+        if(!std::isfinite(previous.left)||!std::isfinite(previous.right)
+           ||previous.left<20.||previous.right>20000.||previous.right<previous.left*minimumRatio)return false;
         const double desired=std::max(minimumRatio,previous.right/previous.left);
         const double gap=b.left/a.right;
         auto candidate=*this;
@@ -394,6 +396,7 @@ struct Model {
             *this=candidate;return true;
         }
         const double start=frequency(band,anchor);
+        if(hz==start)return true;
         const bool towardNeighbor=anchor==Anchor::right?hz>start:hz<start;
         if(towardNeighbor){
             const auto opposite=anchor==Anchor::right?Anchor::left:Anchor::right;

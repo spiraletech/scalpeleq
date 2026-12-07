@@ -282,6 +282,13 @@ int main(){
        ||release.bands[5].left!=2000.||release.link(4,Anchor::right).band>=0)return 59;
     if(!release.moveMagnet(4,Anchor::right,2100.)||!allSeams(release)
        ||release.bands[4].right!=2000.||release.bands[4].domain!=Domain::mid)return 60;
+    // A removed slot with non-factory geometry retains its own ratio/domain.
+    auto custom=Model::linkedFactory();
+    if(!custom.moveMagnet(4,Anchor::right,2300.)||!custom.moveMagnet(5,Anchor::right,7100.)
+       ||!custom.setDomain(5,Domain::side))return 62;
+    custom.remove(5);
+    if(!custom.moveMagnet(4,Anchor::right,7100.)||!custom.restore(5)||!allSeams(custom)
+       ||custom.bands[5].domain!=Domain::side||custom.bands[5].left!=2300.||custom.bands[5].right!=7100.)return 63;
     // Identity order follows former physical neighbors, not slot numbers.
     Model reordered;for(int i=0;i<count;++i)reordered.remove(i);
     reordered.bands[5]={true,100.,200.,Domain::side,{}};

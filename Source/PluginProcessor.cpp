@@ -450,13 +450,13 @@ void PRISMVSTAudioProcessor::setMagneticBandModel(const scalpel::bands::Model& m
     };
     for(int bandOrdinal=0;bandOrdinal<count;++bandOrdinal) {
         const auto& band=model.bands[(size_t)bandOrdinal];
-        if(band.present){
-            assign(magneticFrequencyParameterIds[(size_t)(bandOrdinal*2)],(float)band.left);
-            assign(magneticFrequencyParameterIds[(size_t)(bandOrdinal*2+1)],(float)band.right);
-            assign(magneticStateParameterIds[(size_t)(bandOrdinal*4+1)],(float)band.domain);
-        }else{
-            assign(bandSoloParameterIds[(size_t)bandOrdinal],0.f);
-        }
+        // Removed slots must retain their own saved geometry/domain, not
+        // whichever values happened to be in the destination processor.
+        // The presence bit still excludes them from DSP.
+        assign(magneticFrequencyParameterIds[(size_t)(bandOrdinal*2)],(float)band.left);
+        assign(magneticFrequencyParameterIds[(size_t)(bandOrdinal*2+1)],(float)band.right);
+        assign(magneticStateParameterIds[(size_t)(bandOrdinal*4+1)],(float)band.domain);
+        if(!band.present)assign(bandSoloParameterIds[(size_t)bandOrdinal],0.f);
         assign(magneticStateParameterIds[(size_t)(bandOrdinal*4)],band.present?1.f:0.f);
         for(int anchor=0;anchor<2;++anchor){
             const auto connection=band.links[(size_t)anchor];
@@ -1790,6 +1790,9 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
                     band.left=value(bandNodeId(i*2,"hz"),20.);
                     band.right=value(bandNodeId(i*2+1,"hz"),20000.);
                     for(auto anchor:{Anchor::left,Anchor::right}){
+                        const auto suffix=juce::String(i*2+(int)anchor);
+                        band.released[(size_t)anchor]=juce::jlimit(-1,count-1,xml->getIntAttribute("magnetReleased"+suffix,-1));
+                        band.former[(size_t)anchor]=juce::jlimit(-1,count-1,xml->getIntAttribute("magnetFormer"+suffix,-1));
                         const int code=(int)value(bandTerritoryControlId(i,anchor==Anchor::left?"left_link":"right_link"),-1.);
                         if(code>=0&&code<14){restored.link(i,anchor)={code/2,code%2?Anchor::right:Anchor::left};anyLink=true;}
                     }

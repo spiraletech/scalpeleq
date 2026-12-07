@@ -557,6 +557,7 @@ int main(int argc,char** argv)
         };
         auto source=std::make_unique<PRISMVSTAudioProcessor>();
         auto target=std::make_unique<PRISMVSTAudioProcessor>();
+        std::cerr<<"MAGNET STATE: fresh factory\n";
         const auto fresh=source->magneticBandModel();
         for(int i=0;i<count-1;++i)
             if(fresh.link(i,Anchor::right).band!=i+1||fresh.link(i+1,Anchor::left).band!=i)return 71;
@@ -574,9 +575,11 @@ int main(int argc,char** argv)
             target->setStateInformation(data.getData(),(int)data.getSize());
             return target->magneticBandModel();
         };
+        std::cerr<<"MAGNET STATE: legacy migration\n";
         const auto factory=recall(old);
         if(factory.bands[0].right!=60.0||factory.bands[1].left!=60.0)return 71;
         for(int i=0;i<count-1;++i)if(factory.link(i,Anchor::right).band!=i+1)return 71;
+        std::cerr<<"MAGNET STATE: intentional legacy unlink\n";
         const auto intentional=recall(Model{},false);
         if(intentional.link(0,Anchor::right).band!=-1)return 71;
         auto orphan=Model::linkedFactory();orphan.unlink(1,Anchor::right);
@@ -586,25 +589,38 @@ int main(int argc,char** argv)
         partialXml->setAttribute("magneticFactoryLinks",1);
         juce::AudioProcessor::copyXmlToBinary(*partialXml,partial);
         target->setStateInformation(partial.getData(),(int)partial.getSize());
+        std::cerr<<"MAGNET STATE: orphan recovery\n";
         const auto fixed=target->magneticBandModel();
         if(fixed.link(1,Anchor::right).band!=2||fixed.link(2,Anchor::left).band!=1
            ||fixed.bands[1].right!=120.||fixed.bands[2].left!=120.)return 73;
         // A schema-2 explicitly unlinked saved layout is not overwritten.
         if(recall(orphan,false).link(1,Anchor::right).band!=-1)return 74;
+        std::cerr<<"MAGNET STATE: explicit release recall\n";
         auto released=Model::linkedFactory();
-        if(!released.releaseMagnet(4,Anchor::right))return 75;
+        if(!released.releaseMagnet(4,Anchor::right)){std::cerr<<"release command rejected\n";return 75;}
         const auto remembered=recall(released,false);
-        if(!remembered.isReleased(4,Anchor::right)||remembered.link(4,Anchor::right).band>=0)return 75;
+        if(!remembered.isReleased(4,Anchor::right)||remembered.link(4,Anchor::right).band>=0){
+            std::cerr<<"release recall: left="<<remembered.bands[4].released[1]<<" right="<<remembered.bands[5].released[0]
+                     <<" link="<<remembered.link(4,Anchor::right).band<<" hz="<<remembered.bands[4].right<<"/"<<remembered.bands[5].left<<"\n";return 75;
+        }
+        std::cerr<<"MAGNET STATE: removed-band provenance recall\n";
         auto removed=Model::linkedFactory();removed.remove(5);
-        if(!removed.moveMagnet(4,Anchor::right,6000.))return 76;
+        if(!removed.moveMagnet(4,Anchor::right,6000.)){std::cerr<<"pre-recall contact rejected\n";return 76;}
         auto recalledRemoved=recall(removed,false);
-        if(recalledRemoved.bands[5].former[0]!=4||recalledRemoved.bands[5].former[1]!=6
-           ||!recalledRemoved.restore(5)||recalledRemoved.link(4,Anchor::right).band!=5
-           ||recalledRemoved.link(5,Anchor::right).band!=6)return 76;
+        if(recalledRemoved.bands[5].former[0]!=4||recalledRemoved.bands[5].former[1]!=6){
+            std::cerr<<"former neighbor IDs "<<recalledRemoved.bands[5].former[0]<<"/"<<recalledRemoved.bands[5].former[1]<<"\n";return 76;
+        }
+        if(!recalledRemoved.restore(5)||recalledRemoved.link(4,Anchor::right).band!=5
+           ||recalledRemoved.link(5,Anchor::right).band!=6){
+            std::cerr<<"restore failed, present="<<recalledRemoved.bands[5].present<<" stored Hz="<<recalledRemoved.bands[5].left<<"/"<<recalledRemoved.bands[5].right
+                     <<" links="<<recalledRemoved.link(4,Anchor::right).band<<"/"<<recalledRemoved.link(5,Anchor::right).band<<"\n";return 76;
+        }
+        std::cerr<<"MAGNET STATE: edited removed-slot round trip\n";
         old.bands[0].right=52.0;
         old.remove(2);
         const auto edited=recall(old);
-        if(edited.bands[0].right!=52.0||edited.bands[2].present)return 72;
+        if(edited.bands[0].right!=52.0||edited.bands[2].present){std::cerr<<"edited recall: "<<edited.bands[0].right<<" present="<<edited.bands[2].present<<"\n";return 72;}
+        std::cerr<<"MAGNET STATE: all migration and recall assertions PASS\n";
     }
 
     // Double-click reset actions route through these host-aware processor methods.
