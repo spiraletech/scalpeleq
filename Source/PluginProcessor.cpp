@@ -421,6 +421,9 @@ scalpel::bands::Model PRISMVSTAudioProcessor::readMagneticBandModel() const noex
             const int encoded=juce::roundToInt(read(apvts,bandTerritoryControlId(bandOrdinal,suffix)));
             band.links[(size_t)anchor]=encoded>=0&&encoded<14
                 ?Link{encoded/2,encoded%2?Anchor::right:Anchor::left}:Link{};
+            const auto suffixId=juce::String(bandOrdinal*2+anchor);
+            band.released[(size_t)anchor]=juce::jlimit(-1,count-1,(int)apvts.state.getProperty(juce::Identifier("magnetReleased"+suffixId),-1));
+            band.former[(size_t)anchor]=juce::jlimit(-1,count-1,(int)apvts.state.getProperty(juce::Identifier("magnetFormer"+suffixId),-1));
         }
     }
     return model;
@@ -460,6 +463,12 @@ void PRISMVSTAudioProcessor::setMagneticBandModel(const scalpel::bands::Model& m
             const float encoded=connection.band<0?-1.f:
                 (float)(connection.band*2+(connection.anchor==Anchor::right));
             assign(magneticStateParameterIds[(size_t)(bandOrdinal*4+2+anchor)],encoded);
+            const auto suffixId=juce::String(bandOrdinal*2+anchor);
+            const auto storeMeta=[&](const juce::Identifier& key,int value){
+                if((int)apvts.state.getProperty(key,-1)!=value)apvts.state.setProperty(key,value,nullptr);
+            };
+            storeMeta(juce::Identifier("magnetReleased"+suffixId),band.released[(size_t)anchor]);
+            storeMeta(juce::Identifier("magnetFormer"+suffixId),band.former[(size_t)anchor]);
         }
     }
     magneticEditSequence.fetch_add(1);
@@ -498,7 +507,7 @@ void PRISMVSTAudioProcessor::sanitizeMagneticBandState()
     // Host routing/presence edits need the same recovery as the UI.
     // Explicit link-only automation is not relinked here.
     if(candidate.valid()){
-        bool recovered=false;
+        bool recovered=candidate.clearSeparatedReleases();
         for(int i=0;i<count;++i){
             const auto& now=candidate.bands[(size_t)i];
             const auto& before=lastValidBandModel_.bands[(size_t)i];

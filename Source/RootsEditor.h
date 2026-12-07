@@ -373,7 +373,7 @@ private:
                             scalpel::bands::Anchor movingAnchor);
     int hitCarveNode(juce::Point<float>) const;
     int hitCarveTab(juce::Point<float>) const;
-    void popup(juce::Component* bandButton=nullptr,juce::Point<int> screenPoint={});
+    void popup(juce::Component* bandButton=nullptr,juce::Point<int> screenPoint={},int magnetNode=-1);
     void clampCarvesToBandTerritory(int bandOrdinal);
     juce::Colour colour(int territory) const;
 };

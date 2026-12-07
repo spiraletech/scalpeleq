@@ -21,6 +21,9 @@ struct Band {
     double right = 60.0;
     Domain domain = Domain::stereo;
     std::array<Link, 2> links {};
+    // UI-only metadata; never part of DSP routing.
+    std::array<int,2> released{-1,-1};
+    std::array<int,2> former{-1,-1};
 };
 
 // Fixed-size band layout shared by the editor and the audio processor.
@@ -121,6 +124,31 @@ struct Model {
         }
     }
 
+    // Explicit release is different from internal unlink/repair. Keep the
+    // endpoints detached while coincident, until they physically separate.
+    bool releaseMagnet(int band,Anchor anchor) noexcept {
+        if(band<0||band>=count||!bands[(size_t)band].present)return false;
+        const auto peer=touchingNeighbor(band,anchor);
+        if(peer.band<0)return false;
+        unlink(band,anchor);
+        bands[(size_t)band].released[(size_t)anchor]=peer.band;
+        bands[(size_t)peer.band].released[(size_t)peer.anchor]=band;
+        return valid();
+    }
+    bool clearSeparatedReleases() noexcept {
+        bool changed=false;
+        for(int i=0;i<count;++i)for(auto a:{Anchor::left,Anchor::right}){
+            auto& release=bands[(size_t)i].released[(size_t)a];
+            if(release>=0&&physicalNeighbor(i,a).band!=release){release=-1;changed=true;}
+        }
+        return changed;
+    }
+    bool isReleased(int band,Anchor a) const noexcept {
+        const auto peer=physicalNeighbor(band,a);
+        return peer.band>=0&&(bands[(size_t)band].released[(size_t)a]==peer.band
+            ||bands[(size_t)peer.band].released[(size_t)peer.anchor]==band);
+    }
+
     bool connect(int first, Anchor firstAnchor,
                  int second, Anchor secondAnchor) noexcept {
         if (first < 0 || first >= count || second < 0 || second >= count
@@ -131,6 +159,8 @@ struct Model {
         auto candidate = *this;
         const double shared = candidate.frequency(second, secondAnchor);
         if (!candidate.moveAnchor(first, firstAnchor, shared)) return false;
+        candidate.bands[(size_t)first].released[(size_t)firstAnchor]=-1;
+        candidate.bands[(size_t)second].released[(size_t)secondAnchor]=-1;
         candidate.link(first, firstAnchor) = { second, secondAnchor };
         candidate.link(second, secondAnchor) = { first, firstAnchor };
         if (!candidate.valid()) return false;
@@ -142,6 +172,7 @@ struct Model {
     // Routing is independent; no snapping distance or frequency movement.
     bool relinkTouching(int slot=-1) noexcept {
         if(!valid())return false;
+        clearSeparatedReleases();
         bool changed=false;
         for(int i=0;i<count;++i){
             if(!bands[(size_t)i].present||(slot>=0&&i!=slot))continue;
@@ -171,10 +202,20 @@ struct Model {
     }
 
     void remove(int band) noexcept {
-        if (band < 0 || band >= count) return;
+        if (band < 0 || band >= count || !bands[(size_t)band].present) return;
+        auto& removed=bands[(size_t)band];
+        removed.former={-1,-1};
+        double nearestLeft=0.,nearestRight=20001.;
+        for(int i=0;i<count;++i){
+            if(i==band||!bands[(size_t)i].present)continue;
+            const auto& other=bands[(size_t)i];
+            if(other.right<=removed.left&&other.right>nearestLeft){nearestLeft=other.right;removed.former[0]=i;}
+            if(other.left>=removed.right&&other.left<nearestRight){nearestRight=other.left;removed.former[1]=i;}
+        }
         unlink(band, Anchor::left);
         unlink(band, Anchor::right);
-        bands[(size_t)band].present = false;
+        removed.present = false;
+        clearSeparatedReleases();
     }
 
     int addAt(int slot, double center, Domain domain = Domain::stereo) noexcept {
@@ -201,75 +242,131 @@ struct Model {
         return -1;
     }
 
-    bool restore(int slot) noexcept {
-        if (slot < 0 || slot >= count || bands[(size_t)slot].present) return false;
+    // Restore within the two remembered physical neighbors, never renumber.
+    // If the gap has closed, borrow only their inside edges. Outer edges,
+    // other bands, domain and every unrelated link remain unchanged.
+    bool restoreBetween(int slot,int left,int right) noexcept {
+        if(slot<0||slot>=count||left<0||left>=count||right<0||right>=count
+           ||slot==left||slot==right||left==right||bands[(size_t)slot].present
+           ||!bands[(size_t)left].present||!bands[(size_t)right].present||!valid())return false;
         const auto previous=bands[(size_t)slot];
+        const auto& a=bands[(size_t)left];const auto& b=bands[(size_t)right];
+        if(a.right>b.left)return false;
+        for(int i=0;i<count;++i)if(i!=left&&i!=right&&bands[(size_t)i].present
+            &&bands[(size_t)i].left>=a.right&&bands[(size_t)i].right<=b.left)return false;
+        const double low=a.left*minimumRatio,high=b.right/minimumRatio;
+        if(high<low*minimumRatio)return false;
+        const double desired=std::max(minimumRatio,previous.right/previous.left);
+        const double gap=b.left/a.right;
         auto candidate=*this;
-        candidate.bands[(size_t)slot].present=true;
-        if (!candidate.valid()) {
-            double bestDistance=100.0;
-            int restored=-1;
-            // Free intervals start at 20 Hz or at the right edge of a present band.
-            for (int i=-1; i<count; ++i) {
-                double low=20.0;
-                if (i>=0) {
-                    const auto& band=bands[(size_t)i];
-                    if (!band.present) continue;
-                    low=band.right;
-                }
-                double high=20000.0;
-                for (const auto& band:bands)
-                    if (band.present && band.left>=low)
-                        high=std::min(high,band.left);
-                if (high<low*minimumRatio) continue;
-                const double width=std::min(previous.right/previous.left, high/low);
-                const double left=std::clamp(previous.left,low,std::max(low,high/width));
-                const double right=std::min(high,left*width);
-                const double distance=std::abs(std::log(left/previous.left));
-                if (distance>=bestDistance) continue;
-                candidate.bands[(size_t)slot]={true,left,right,previous.domain,{}};
-                bestDistance=distance;
-                restored=slot;
-            }
-            if (restored<0) {
-                // The vacancy may have been covered by a later drag. Make
-                // space at the nearest editable seam by shortening one band.
-                for (int i=0; i<count; ++i) {
-                    const auto& band=bands[(size_t)i];
-                    if (!band.present) continue;
-                    const double available=std::sqrt(band.right/band.left);
-                    if (available<minimumRatio+0.001) continue;
-                    const double ratio=std::min(previous.right/previous.left,available);
-                    for (const auto anchor:{Anchor::left,Anchor::right}) {
-                        if (link(i,anchor).band>=0) continue;
-                        const double edge=frequency(i,anchor);
-                        const double distance=std::abs(std::log(
-                            edge/std::sqrt(previous.left*previous.right)));
-                        if (distance>=bestDistance) continue;
-                        const double seam=anchor==Anchor::left?edge*ratio:edge/ratio;
-                        candidate=*this;
-                        candidate.frequency(i,anchor)=seam;
-                        candidate.bands[(size_t)slot]={true,std::min(edge,seam),
-                            std::max(edge,seam),previous.domain,{}};
-                        bestDistance=distance;
-                        restored=slot;
-                    }
-                }
-            }
-            if (restored<0 || !candidate.valid()) return false;
+        double lo=0.,hi=0.;
+        if(gap>=minimumRatio){
+            const double ratio=std::min(desired,gap);
+            if(gap<=desired){lo=a.right;hi=b.left;}
+            else {lo=std::clamp(previous.left,a.right,b.left/ratio);hi=lo*ratio;}
+        }else{
+            const double ratio=std::min(desired,high/low);
+            const double minStart=std::max(low,b.left/ratio);
+            const double maxStart=std::min(a.right,high/ratio);
+            if(minStart>maxStart)return false;
+            lo=std::clamp(previous.left,minStart,maxStart);hi=lo*ratio;
+            if(hi<b.left)hi=b.left;
+            if(lo>a.right)lo=a.right;
+            // Preserve untouched outer seams; only dismantle the seam we split.
+            candidate.unlink(left,Anchor::right);candidate.unlink(right,Anchor::left);
+            candidate.bands[(size_t)left].released[1]=-1;
+            candidate.bands[(size_t)right].released[0]=-1;
+            candidate.bands[(size_t)left].right=lo;
+            candidate.bands[(size_t)right].left=hi;
         }
+        candidate.bands[(size_t)slot]={true,lo,hi,previous.domain,{}};
+        candidate.clearSeparatedReleases();
+        if(!candidate.valid())return false;
         candidate.relinkTouching(slot);
-        *this=candidate;
-        return true;
+        if(!candidate.valid())return false;
+        *this=candidate;return true;
     }
 
-    Link touchingNeighbor(int band, Anchor anchor) const noexcept {
+    bool insertAtSeam(int slot,int band,Anchor anchor) noexcept {
+        if(slot<0||slot>=count||band<0||band>=count||bands[(size_t)slot].present)return false;
+        const auto peer=link(band,anchor);
+        if(peer.band<0)return false;
+        const int left=anchor==Anchor::right?band:peer.band;
+        const int right=anchor==Anchor::right?peer.band:band;
+        const auto& old=bands[(size_t)slot];
+        if(old.former[0]>=0||old.former[1]>=0){
+            if(old.former[0]!=left||old.former[1]!=right)return false;
+        }else{
+            const double seam=frequency(band,anchor);
+            if(seam<old.left||seam>old.right)return false;
+        }
+        return restoreBetween(slot,left,right);
+    }
+
+    bool restore(int slot) noexcept {
+        if(slot<0||slot>=count||bands[(size_t)slot].present||!valid())return false;
+        const auto previous=bands[(size_t)slot];
+        const int left=previous.former[0],right=previous.former[1];
+        // Both surviving remembered neighbors are authoritative. Never fall
+        // through to an unrelated free interval if the local insert fails.
+        if(left>=0&&left<count&&right>=0&&right<count
+           &&bands[(size_t)left].present&&bands[(size_t)right].present)
+            return restoreBetween(slot,left,right);
+        auto candidate=*this;
+        candidate.bands[(size_t)slot]={true,previous.left,previous.right,previous.domain,{}};
+        if(candidate.valid()){
+            candidate.relinkTouching(slot);*this=candidate;return true;
+        }
+        // Legacy states without provenance: only recover a seam inside
+        // the former territory. Never silently teleport to a distant gap.
+        int bestLeft=-1,bestRight=-1;double distance=1.e9;
+        const double center=std::sqrt(previous.left*previous.right);
+        for(int i=0;i<count;++i)if(bands[(size_t)i].present){
+            const auto peer=physicalNeighbor(i,Anchor::right);
+            if(peer.band<0)continue;
+            const double seam=bands[(size_t)i].right;
+            if(seam<previous.left||seam>previous.right)continue;
+            if(left>=0&&bands[(size_t)left].present&&i!=left)continue;
+            if(right>=0&&bands[(size_t)right].present&&peer.band!=right)continue;
+            auto trial=*this;
+            if(!trial.restoreBetween(slot,i,peer.band))continue;
+            const double d=std::abs(std::log(seam/center));
+            if(d<distance){distance=d;bestLeft=i;bestRight=peer.band;}
+        }
+        if(bestLeft>=0)return restoreBetween(slot,bestLeft,bestRight);
+        // One surviving neighbor (including either end of the rail).
+        // Give back only the original interval if that neighbor covered it.
+        for(int i=0;i<count;++i)if(bands[(size_t)i].present){
+            const auto& other=bands[(size_t)i];
+            for(auto a:{Anchor::left,Anchor::right}){
+                if(link(i,a).band>=0)continue;
+                if(a==Anchor::right&&right>=0&&bands[(size_t)right].present)continue;
+                if(a==Anchor::left&&left>=0&&bands[(size_t)left].present)continue;
+                if(a==Anchor::right&&left>=0&&bands[(size_t)left].present&&i!=left)continue;
+                if(a==Anchor::left&&right>=0&&bands[(size_t)right].present&&i!=right)continue;
+                if(a==Anchor::right&&!(other.left<previous.left&&other.right>=previous.right))continue;
+                if(a==Anchor::left&&!(other.right>previous.right&&other.left<=previous.left))continue;
+                auto trial=*this;
+                trial.frequency(i,a)=a==Anchor::right?previous.left:previous.right;
+                trial.bands[(size_t)slot]={true,previous.left,previous.right,previous.domain,{}};
+                trial.clearSeparatedReleases();
+                if(trial.valid()){trial.relinkTouching(slot);*this=trial;return true;}
+            }
+        }
+        return false; // explicit graph placement remains available
+    }
+
+    Link physicalNeighbor(int band, Anchor anchor) const noexcept {
+        if(band<0||band>=count||!bands[(size_t)band].present)return {};
         const auto opposite=anchor==Anchor::left?Anchor::right:Anchor::left;
-        for (int i=0; i<count; ++i)
+        for (int i=0;i<count;++i)
             if (i!=band && bands[(size_t)i].present
                 && frequency(i,opposite)==frequency(band,anchor))
                 return {i,opposite};
         return {};
+    }
+    Link touchingNeighbor(int band, Anchor anchor) const noexcept {
+        return isReleased(band,anchor)?Link{}:physicalNeighbor(band,anchor);
     }
 
     bool moveSeam(int band, Anchor anchor, double hz) noexcept {
@@ -277,6 +374,7 @@ struct Model {
         if (neighbor.band<0 || link(band,anchor).band>=0) return moveAnchor(band,anchor,hz);
         auto candidate=*this;
         candidate.frequency(band,anchor)=candidate.frequency(neighbor.band,neighbor.anchor)=clampHz(hz);
+        candidate.clearSeparatedReleases();
         if (!candidate.valid()) return false;
         *this=candidate;
         return true;
@@ -459,6 +557,7 @@ struct Model {
         const double next=std::clamp(hz,low,high);
         candidate.frequency(band,anchor)=next;
         if(peer.band>=0)candidate.frequency(peer.band,peer.anchor)=next;
+        candidate.clearSeparatedReleases();
         if(!candidate.valid())return false;
         *this=candidate;
         return next==hz;
@@ -472,6 +571,7 @@ struct Model {
         const auto connected = candidate.link(band, anchor);
         if (connected.band >= 0)
             candidate.frequency(connected.band, connected.anchor) = hz;
+        candidate.clearSeparatedReleases();
         if (!candidate.valid()) return false;
         *this = candidate;
         return true;

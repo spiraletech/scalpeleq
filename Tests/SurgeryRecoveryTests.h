@@ -67,6 +67,20 @@ inline bool verifySonarRecovery(){
             processor->setMagneticBandModel(live);pump(60);
             live=processor->magneticBandModel();
             if(live.bands[1].right!=live.bands[2].left||std::abs(live.bands[1].right-108.)>.02)return false;
+            auto detached=model;
+            if(!detached.releaseMagnet(4,Anchor::right))return false;
+            processor->setMagneticBandModel(detached);pump(60);
+            if(graph->magnetDisplayPoint(9)==graph->magnetDisplayPoint(10))return false;
+            if(!graph->setBandDomainFromMenu(4,1))return false;
+            auto unlinked=processor->magneticBandModel();
+            if(!unlinked.isReleased(4,Anchor::right)||unlinked.link(4,Anchor::right).band>=0)return false;
+            if(!unlinked.moveMagnet(4,Anchor::right,1800.))return false;
+            processor->setMagneticBandModel(unlinked);pump(60);
+            unlinked=processor->magneticBandModel();
+            if(unlinked.isReleased(4,Anchor::right)||unlinked.bands[5].left!=2000.)return false;
+            if(!unlinked.moveMagnet(4,Anchor::right,2100.))return false;
+            processor->setMagneticBandModel(unlinked);pump(60);
+            if(graph->magnetDisplayPoint(9)!=graph->magnetDisplayPoint(10))return false;
             processor->setMagneticBandModel(model);pump(60);
             std::cout<<"MAGNET SEAM RECOVERY: all six native hit targets, BAND 2/3 bidirectional drag PASS\\n";
         }

@@ -195,6 +195,9 @@ double BandsGraph::snappedFrequency(double frequency,bool disableSnap,
     if(disableSnap){snapTargetHz_=0.0;return frequency;}
     static constexpr double grid[]{20,40,80,160,315,630,1250,2500,5000,10000,20000};
     const auto model=loadBandModel();
+    // An explicitly detached seam must escape the magnetic capture radius
+    // without immediately snapping back to the same frequency.
+    if(model.isReleased(movingBand,movingAnchor)){snapTargetHz_=0.;return frequency;}
     const auto seam=model.touchingNeighbor(movingBand,movingAnchor);
     const auto pixelDistance=[this,frequency](double candidate){
         return std::abs(freqToX((float)candidate)-freqToX((float)frequency));
@@ -731,10 +734,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     // TRACE replaces the native pigment rim with one precise contour.
     // No second stroke, fill, internal wireframe, lighting or geometry change.
     if(xrayActive_){
-        // R15 CLOUD pigments are close to the silver trace. A cloud-only
-        // contrasting plum keyline restores readability without touching the fill.
-        g.setColour(juce::Colour(cloudFamily?0xff654e80u:0xffd5dfe6u));
-        g.strokePath(spectrumPath,juce::PathStrokeType(cloudFamily?1.75f:1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+        // CLOUD is composited later, above territory glass and response.
+        if(!cloudFamily){
+            g.setColour(juce::Colour(0xffd5dfe6));
+            g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+        }
     }else if(suppressOffStrokes||(material==3&&!heatOn&&!cloudFamily)){
         // PHANTOM/CLOUD/BASIC: no independent rim when TRACE is OFF.
     }else if(optical&&(heatOn||material==1||companion.selected==0)){
@@ -930,6 +934,19 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             if(hi-lo>=36.f)
                 scalpel::omnis::text(g,"MUTE",{lo,floor-19.f,hi-lo,15.f},10,.95f,true);
         }
+    }
+    // CLOUD TRACE is a final vector overlay, independent of the raster and
+    // band tint. Keep a single measured contour with a dark keyline and
+    // silver-white core for contrast on either side of the membrane edge.
+    if(xrayActive_&&cloudFamily){
+        juce::Graphics::ScopedSaveState traceClip(g);
+        g.reduceClipRegion(r.toNearestInt());
+        if(soloMask!=0)g.reduceClipRegion(audition);
+        g.setOpacity(1.f);
+        g.setColour(juce::Colour(0xff30243f));
+        g.strokePath(spectrumPath,juce::PathStrokeType(3.f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+        g.setColour(juce::Colour(0xfff5f7ff));
+        g.strokePath(spectrumPath,juce::PathStrokeType(1.35f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     }
     // Both boundary handles always live on one horizontal rail.
     g.setColour(scalpel::finish::text.withAlpha(.65f));
@@ -1130,7 +1147,12 @@ int BandsGraph::hitCarveNode(juce::Point<float> point) const {
 }
 void BandsGraph::mouseDown(const juce::MouseEvent& e){
     mouse_=e.position;hover_=true;
-    // ANALYZE context menu owns range. BAND/CARVE context menus are untouched.
+    // Magnet context takes priority on the actual magnet across all shelves.
+    // Empty ANALYZE graph keeps the display-range menu.
+    if(e.mods.isPopupMenu()){
+        const int magnet=hitNode(e.position);
+        if(magnet>=0){selectNode(magnet);popup(nullptr,e.getScreenPosition(),magnet);return;}
+    }
     if(e.mods.isPopupMenu()&&mode_==2){
         juce::PopupMenu menu,range;
         menu.setLookAndFeel(&getLookAndFeel());range.setLookAndFeel(&getLookAndFeel());
@@ -1380,7 +1402,7 @@ void BandsGraph::clampCarvesToBandTerritory(int bandOrdinal){
         if(std::abs(raw-bound)>0.005f)change(processor_,id,bound);
     }
 }
-void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint){
+void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,int magnetNode){
     const int bandOrdinal=selected_/2;
     auto model=loadBandModel();
     juce::PopupMenu menu;
@@ -1398,12 +1420,23 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
             routing.addItem(10+domain,label,available,(int)model.bands[(size_t)bandOrdinal].domain==domain);
         }
         menu.addSubMenu("BAND EQ DOMAIN: "+juce::String(domains[(int)model.bands[(size_t)bandOrdinal].domain]),routing);
+        if(magnetNode>=0){
+            const auto anchor=magnetNode%2?scalpel::bands::Anchor::right:scalpel::bands::Anchor::left;
+            if(model.touchingNeighbor(bandOrdinal,anchor).band>=0){
+                menu.addSeparator();menu.addItem(40,"UNLINK MAGNET");
+                for(int slot=0;slot<scalpel::bands::count;++slot){
+                    auto trial=model;
+                    if(trial.insertAtSeam(slot,bandOrdinal,anchor))menu.addItem(50+slot,"INSERT BAND "+juce::String(slot+1));
+                }
+            }
+        }
         menu.addSeparator();
         menu.addItem(3,"REMOVE BAND");
         menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))>=.5f);
     }else{
         if(bandButton==nullptr)return;
-        menu.addItem(6,"ADD BAND",model.restore(bandOrdinal));
+        auto trial=model;
+        menu.addItem(6,"ADD BAND",trial.restore(bandOrdinal));
     }
     const juce::Component::SafePointer<BandsGraph> safe(this);
     auto options=juce::PopupMenu::Options().withTargetComponent(
@@ -1416,16 +1449,26 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint)
                 ?juce::PopupMenu::Options::PopupDirection::upwards
                 :juce::PopupMenu::Options::PopupDirection::downwards);
     }
-    menu.showMenuAsync(options,[safe,bandOrdinal](int id){
+    const auto menuPeer=magnetNode>=0?model.touchingNeighbor(bandOrdinal,magnetNode%2?scalpel::bands::Anchor::right:scalpel::bands::Anchor::left):scalpel::bands::Link{};
+    menu.showMenuAsync(options,[safe,bandOrdinal,magnetNode,menuPeer](int id){
             if(safe==nullptr||id<=0)return;
             auto& graph=*safe;
             if(id==30){graph.toggleBandMuteFromMenu(bandOrdinal);return;}
             if(id>=10 && id<=12){graph.setBandDomainFromMenu(bandOrdinal,id-10);return;}
             auto layout=graph.loadBandModel();
-            if(id==3)layout.remove(bandOrdinal);
-            if(id==6&&!layout.restore(bandOrdinal))return;
+            if(id==40||(id>=50&&id<57)){
+                if(magnetNode<0)return;
+                const auto anchor=magnetNode%2?scalpel::bands::Anchor::right:scalpel::bands::Anchor::left;
+                const auto peer=layout.touchingNeighbor(bandOrdinal,anchor);
+                if(peer.band<0||peer.band!=menuPeer.band||peer.anchor!=menuPeer.anchor)return;
+                if(id==40){if(!layout.releaseMagnet(bandOrdinal,anchor))return;}
+                else if(!layout.insertAtSeam(id-50,bandOrdinal,anchor))return;
+            }else if(id==3)layout.remove(bandOrdinal);
+            else if(id==6){if(!layout.restore(bandOrdinal))return;}
+            else return;
             graph.storeBandModel(layout);
             if(id==6)graph.selectNode(bandOrdinal*2);
+            if(id>=50&&id<57)graph.selectNode((id-50)*2);
             graph.repaint();
         });
 }

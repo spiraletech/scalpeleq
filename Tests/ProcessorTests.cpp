@@ -591,6 +591,16 @@ int main(int argc,char** argv)
            ||fixed.bands[1].right!=120.||fixed.bands[2].left!=120.)return 73;
         // A schema-2 explicitly unlinked saved layout is not overwritten.
         if(recall(orphan,false).link(1,Anchor::right).band!=-1)return 74;
+        auto released=Model::linkedFactory();
+        if(!released.releaseMagnet(4,Anchor::right))return 75;
+        const auto remembered=recall(released,false);
+        if(!remembered.isReleased(4,Anchor::right)||remembered.link(4,Anchor::right).band>=0)return 75;
+        auto removed=Model::linkedFactory();removed.remove(5);
+        if(!removed.moveMagnet(4,Anchor::right,6000.))return 76;
+        auto recalledRemoved=recall(removed,false);
+        if(recalledRemoved.bands[5].former[0]!=4||recalledRemoved.bands[5].former[1]!=6
+           ||!recalledRemoved.restore(5)||recalledRemoved.link(4,Anchor::right).band!=5
+           ||recalledRemoved.link(5,Anchor::right).band!=6)return 76;
         old.bands[0].right=52.0;
         old.remove(2);
         const auto edited=recall(old);

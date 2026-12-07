@@ -260,6 +260,37 @@ int main(){
     mixedContact.bands[1]={true,200.,400.,Domain::side,{}};
     if(!mixedContact.moveMagnet(0,Anchor::right,350.)||!mixedContact.valid()
        ||mixedContact.link(0,Anchor::right).band!=1||mixedContact.bands[0].right!=200.)return 52;
+    // User's exact 5/6/7 reproduction, including a relocated former seam.
+    auto reinsertion=Model::linkedFactory();
+    reinsertion.remove(5);
+    if(!reinsertion.moveMagnet(4,Anchor::right,6000.)||reinsertion.link(4,Anchor::right).band!=6)return 53;
+    if(!reinsertion.moveMagnet(4,Anchor::right,8000.))return 54;
+    const auto beforeInsert=reinsertion;
+    auto menuInsert=reinsertion;
+    if(!menuInsert.insertAtSeam(5,4,Anchor::right)||!reinsertion.restore(5)||!allSeams(reinsertion)||!allSeams(menuInsert))return 55;
+    if(reinsertion.bands[4].left!=beforeInsert.bands[4].left||reinsertion.bands[6].right!=beforeInsert.bands[6].right
+       ||reinsertion.bands[5].left!=menuInsert.bands[5].left||reinsertion.bands[5].right!=menuInsert.bands[5].right)return 56;
+    // Explicitly detached magnets remain independent on domain changes,
+    // group updates and ordinary drags, then latch on genuine recontact.
+    auto release=Model::linkedFactory();
+    if(!release.releaseMagnet(4,Anchor::right)||!release.isReleased(4,Anchor::right)
+       ||release.touchingNeighbor(4,Anchor::right).band>=0||release.relinkTouching()
+       ||!release.setDomain(4,Domain::mid)||release.link(4,Anchor::right).band>=0)return 57;
+    auto blocked=release;
+    if(blocked.moveMagnet(4,Anchor::right,2100.)||!blocked.isReleased(4,Anchor::right))return 58;
+    if(!release.moveMagnet(4,Anchor::right,1800.)||release.isReleased(4,Anchor::right)
+       ||release.bands[5].left!=2000.||release.link(4,Anchor::right).band>=0)return 59;
+    if(!release.moveMagnet(4,Anchor::right,2100.)||!allSeams(release)
+       ||release.bands[4].right!=2000.||release.bands[4].domain!=Domain::mid)return 60;
+    // Identity order follows former physical neighbors, not slot numbers.
+    Model reordered;for(int i=0;i<count;++i)reordered.remove(i);
+    reordered.bands[5]={true,100.,200.,Domain::side,{}};
+    reordered.bands[1]={true,200.,400.,Domain::mid,{}};
+    reordered.bands[3]={true,400.,800.,Domain::stereo,{}};
+    reordered.relinkTouching();reordered.remove(1);
+    if(!reordered.moveMagnet(5,Anchor::right,400.)||!reordered.restore(1)||!reordered.valid()
+       ||reordered.link(5,Anchor::right).band!=1||reordered.link(1,Anchor::right).band!=3
+       ||reordered.bands[1].domain!=Domain::mid)return 61;
     std::cout<<"Scalpel magnetic model: seven-band factory, delete/recreate, "
                 "dual anchors, non-intersecting domains, shared resize, group move, "
                 "explicit unlink and deterministic restore PASS\n";
