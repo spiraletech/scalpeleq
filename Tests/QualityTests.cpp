@@ -294,6 +294,81 @@ bool verifyCarveGraphSync(){
     return true;
 }
 
+// PHASE real button -> APVTS -> production stereo processor proof.
+// Standalone coherent-tone tests remain unchanged. Real mixes are not
+// assumed to have one correct phase angle; their A/B is diagnostic only.
+static bool verifyPhaseHostPath(){
+    using Processor=PRISMVSTAudioProcessor;
+    constexpr int band=3,blockSize=512;
+    auto fail=[](const char* reason){std::cerr<<"PHASE HOST FAIL: "<<reason<<'\n';return false;};
+    auto set=[](Processor& p,const juce::String& id,float value){
+        auto* param=p.apvts.getParameter(id);
+        if(!param)throw std::runtime_error(id.toStdString());
+        param->setValueNotifyingHost(param->convertTo0to1(value));
+    };
+    auto make=[](double rate){auto p=std::make_unique<Processor>();p->prepareToPlay(rate,blockSize);return p;};
+    const auto phaseId=Processor::bandTerritoryControlId(band,"phase");
+    for(double rate:{44100.,48000.,96000.,192000.}){
+        auto dry=make(rate),wet=make(rate);
+        for(auto* p:{dry.get(),wet.get()}){
+            set(*p,"roots_engine_mode",1.f);
+            set(*p,Processor::bandTerritoryControlId(band,"on"),1.f);
+        }
+        auto editor=std::unique_ptr<juce::AudioProcessorEditor>(wet->createEditor());
+        BandsGraph* graph=nullptr;
+        juce::Button* phase=nullptr;
+        for(auto* c:editor->getChildren()){
+            if(auto* g=dynamic_cast<BandsGraph*>(c))graph=g;
+            if(auto* b=dynamic_cast<juce::Button*>(c);b&&b->getButtonText()=="PHASE CORRECTION")phase=b;
+        }
+        if(!graph||!phase)return fail("native control missing");
+        graph->selectNode(band*2);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(35);
+        if(!phase->isEnabled()||phase->getToggleState())return fail("stereo availability/default");
+        phase->triggerClick();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(40);
+        if(!phase->getToggleState()||wet->apvts.getRawParameterValue(phaseId)->load()!=1.f)
+            return fail("native click did not arm selected host parameter");
+        for(int i=0;i<7;++i)if(i!=band&&wet->apvts.getRawParameterValue(Processor::bandTerritoryControlId(i,"phase"))->load()!=0.f)
+            return fail("neighbor phase parameter changed");
+        const auto territory=wet->magneticBandModel().bands[(size_t)band];
+        const double hz=std::sqrt(territory.left*territory.right);
+        struct Measure{double ls=0,lc=0,rs=0,rc=0,ll=0,rr=0,lr=0;};
+        Measure a,b;double difference=0.;juce::MidiBuffer midi;
+        juce::AudioBuffer<float> x(2,blockSize),y(2,blockSize);
+        const int blocks=(int)(2.*rate/blockSize);
+        for(int n=0;n<blocks;++n){
+            for(int i=0;i<blockSize;++i){
+                const double angle=juce::MathConstants<double>::twoPi*hz*(n*blockSize+i)/rate;
+                const float l=(float)(.18*std::sin(angle)),r=(float)(.18*std::sin(angle-1.10));
+                x.setSample(0,i,l);x.setSample(1,i,r);y.setSample(0,i,l);y.setSample(1,i,r);
+            }
+            dry->processBlock(x,midi);wet->processBlock(y,midi);
+            if(n<blocks/2)continue;
+            for(int i=0;i<blockSize;++i){
+                const double angle=juce::MathConstants<double>::twoPi*hz*(n*blockSize+i)/rate;
+                const double sn=std::sin(angle),cs=std::cos(angle);
+                auto accumulate=[&](Measure& m,const juce::AudioBuffer<float>& buffer){
+                    const double l=buffer.getSample(0,i),r=buffer.getSample(1,i);
+                    m.ls+=l*sn;m.lc+=l*cs;m.rs+=r*sn;m.rc+=r*cs;m.ll+=l*l;m.rr+=r*r;m.lr+=l*r;
+                };
+                accumulate(a,x);accumulate(b,y);
+                difference=std::max({difference,std::abs(double(x.getSample(0,i))-y.getSample(0,i)),std::abs(double(x.getSample(1,i))-y.getSample(1,i))});
+            }
+        }
+        auto error=[](const Measure& m){return std::abs(std::remainder(std::atan2(m.rc,m.rs)-std::atan2(m.lc,m.ls),juce::MathConstants<double>::twoPi));};
+        const double e0=error(a),e1=error(b),ratio=std::sqrt((b.ll+b.rr)/std::max(1.e-16,a.ll+a.rr));
+        std::cout<<"PHASE HOST rate="<<rate<<" hz="<<hz<<" dry_rad="<<e0<<" wet_rad="<<e1<<" rms_ratio="<<ratio<<" max_delta="<<difference<<'\n';
+        if(!std::isfinite(e1)||!std::isfinite(ratio)||e0<.8||e1>e0*.65||ratio<.8||ratio>1.2||difference<1.e-4)
+            return fail("coherent stereo correction did not reach output");
+        phase->triggerClick();juce::MessageManager::getInstance()->runDispatchLoopUntil(40);
+        if(phase->getToggleState()||wet->apvts.getRawParameterValue(phaseId)->load()!=0.f)
+            return fail("native click did not disarm");
+    }
+    std::cout<<"PHASE HOST four rates, real click, selected parameter isolation and measured audio output PASS\n";
+    return true;
+}
+
 bool runQualityTests(){
     if(!scalpel::xray::FluidVolume3D::validateShaderSource()){
         std::cerr<<"X-RAY: GPU shader compilation failed\\n";
@@ -305,6 +380,7 @@ bool runQualityTests(){
         return false;
     }
     if(!verifyDualKnobCalibration())return false;
+    if(!verifyPhaseHostPath())return false;
     if(!verifyScalpelFinish()){std::cerr<<"AAA finish validation failed\n";return false;}
     {
         PRISMVSTAudioProcessor p;
