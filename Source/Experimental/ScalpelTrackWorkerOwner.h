@@ -16,8 +16,8 @@ public:
     explicit TrackWorkerOwner(double rate,bool offline):adapter_(rate,offline){
         if(!offline)worker_=std::thread([this]{
             while(!exit_.load(std::memory_order_acquire)){
-                adapter_.serviceWorker(); // bounded per-lane queue budget
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                const auto serviced=adapter_.serviceWorker(); // bounded per-lane queue budget
+                std::this_thread::sleep_for(std::chrono::milliseconds(serviced?1:3));
             }
         });
     }

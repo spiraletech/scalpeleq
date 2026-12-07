@@ -5,6 +5,11 @@
 #include "ScalpelTrackBridge.h"
 #include <memory>
 namespace implant {
+// Research detector can correct second harmonics of 40..80 Hz only.
+// A center must fit inside the current territory with the detector guard.
+inline bool supportsTerritory(double lo,double hi) noexcept {
+    return std::isfinite(lo)&&std::isfinite(hi)&&std::max(lo+5.,2*fMin)<std::min(hi-5.,2*fMax);
+}
 class NativeTrack final:public prism::bands::v2::TrackDeltaSource {
  std::array<std::unique_ptr<Bridge>,7> lanes;
  const bool offline;
@@ -16,8 +21,10 @@ public:
  void configure(int band,double lo,double hi,int domain,bool enabled,bool present,bool muted,bool request) noexcept {
     if(band<0||band>=7)return;
     auto& x=*lanes[size_t(band)];x.route(domain);x.bounds(lo,hi);
-    x.setEnabled(enabled&&present&&!muted&&request);
+    x.setEnabled(enabled&&present&&!muted&&request&&supportsTerritory(lo,hi));
  }
+ void suspendAudio() noexcept {for(auto& x:lanes)x->suspendAudio();}
+ bool needsProcessing() const noexcept {for(const auto& x:lanes)if(x->on||x->mix>0.)return true;return false;}
  void beginSample() noexcept override {
     if(offline&&(index&63u)==0)for(auto& x:lanes){x->service();x->poll();}
     ++index;

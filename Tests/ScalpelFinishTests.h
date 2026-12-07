@@ -134,20 +134,28 @@ inline bool verifyScalpelFinish(){
     p->setMagneticBandModel(original);
     graph->selectNode(4);
     const auto phaseId=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"phase");
+    const auto trackId=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"track");
     auto* phaseParam=p->apvts.getParameter(phaseId);
-    auto* phaseButton=button("PHASE CORRECTION");
-    if(!phaseParam||!phaseButton)return fail(__LINE__);
-    phaseParam->setValueNotifyingHost(1.f);
+    auto* trackParam=p->apvts.getParameter(trackId);
+    auto* trackButton=button("TRACK");
+    if(!phaseParam||!trackParam||!trackButton||button("PHASE CORRECTION"))return fail(__LINE__);
+    phaseParam->setValueNotifyingHost(1.f); // legacy automation is independent
+    trackParam->setValueNotifyingHost(1.f);
     const auto pump=[](){juce::MessageManager::getInstance()->runDispatchLoopUntil(80);};
     pump();
-    if(!phaseButton->isEnabled()||!phaseButton->getToggleState())return fail(__LINE__);
+    if(!trackButton->isEnabled()||!trackButton->getToggleState())return fail(__LINE__);
     for(int domain:{1,2,0}){
         if(!graph->setBandDomainFromMenu(2,domain))return fail(__LINE__);
         pump();
-        if(phaseButton->isEnabled()!=(domain==0)||phaseButton->getToggleState()!=(domain==0)
-            ||phaseParam->getValue()!=1.f)return fail(__LINE__);
+        if(!trackButton->isEnabled()||!trackButton->getToggleState()
+            ||trackParam->getValue()!=1.f||phaseParam->getValue()!=1.f)return fail(__LINE__);
     }
+    graph->selectNode(0);pump();
+    if(trackButton->isEnabled()||trackButton->getToggleState())return fail(__LINE__);
+    graph->selectNode(4);pump();
+    if(!trackButton->isEnabled()||!trackButton->getToggleState())return fail(__LINE__);
     phaseParam->setValueNotifyingHost(0.f);
+    trackParam->setValueNotifyingHost(0.f);
     pump();
     // A fixed cell must not move when the FFT envelope changes.
     using scalpel::optics::planarMatrixGrid;

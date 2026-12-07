@@ -10,6 +10,7 @@
 #include "ScalpelAnalyzerHealth.h"
 #include "ScalpelLoudness.h"
 #include "RootsAudioEngine.h"
+#include "Experimental/ScalpelTrackWorkerOwner.h"
 #include "ScalpelBandModel.h"
 #include "SurgeryCarveEngine.h"
 
@@ -233,6 +234,10 @@ private:
     juce::SmoothedValue<float> outputTrimSmoother, bypassMix, masterMidGain_, masterSideGain_;
     juce::AudioBuffer<float> dryScratch;
     prism::bands::v2::Engine bandTerritoriesEngine;
+    std::array<std::atomic<float>*,numSections> trackParameters_{};
+    std::unique_ptr<implant::TrackWorkerOwner> trackLive_,trackOffline_;
+    implant::NativeTrack* trackCurrent_=nullptr; // audio producer only; lifetime at prepare/release
+    void resetTrackOwners() noexcept;
     surgery::CarveEngine carveEngine, signedCarveEngine;
     std::array<std::atomic<float>, numSections> stereoActivity {};
     std::array<juce::String, numSections> soloParameterIds {};

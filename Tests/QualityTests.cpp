@@ -294,6 +294,65 @@ bool verifyCarveGraphSync(){
     return true;
 }
 
+// Real UI attachment -> host parameter -> native audio. Offline mode
+// makes this deterministic; the live worker has its own R11 gate.
+static bool verifyTrackHostPath(){
+    using P=PRISMVSTAudioProcessor;
+    constexpr int band=1,rate=48000,block=512;
+    auto fail=[](const char* reason){std::cerr<<"TRACK HOST FAIL: "<<reason<<'\n';return false;};
+    auto make=[](){auto p=std::make_unique<P>();p->setNonRealtime(true);p->prepareToPlay(rate,block);return p;};
+    auto dry=make(),wet=make();
+    auto ui=std::unique_ptr<juce::AudioProcessorEditor>(wet->createEditor());
+    BandsGraph* graph=nullptr;juce::Button* control=nullptr;
+    for(auto* c:ui->getChildren()){
+        if(auto* g=dynamic_cast<BandsGraph*>(c))graph=g;
+        if(auto* b=dynamic_cast<juce::Button*>(c);b&&b->getButtonText()=="TRACK")control=b;
+    }
+    if(!graph||!control)return fail("control");
+    graph->selectNode(2);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(80);
+    const auto id=P::bandTerritoryControlId(band,"track");
+    const auto phaseId=P::bandTerritoryControlId(band,"phase");
+    if(!control->isEnabled()||control->getToggleState())return fail("factory state");
+    control->triggerClick();juce::MessageManager::getInstance()->runDispatchLoopUntil(80);
+    if(!control->getToggleState()||wet->apvts.getRawParameterValue(id)->load()!=1.f||
+       wet->apvts.getRawParameterValue(phaseId)->load()!=0.f)return fail("independent native gesture");
+    for(int i=0;i<7;++i)if(i!=band&&wet->apvts.getRawParameterValue(P::bandTerritoryControlId(i,"track"))->load()!=0.f)
+        return fail("neighbor request");
+    juce::MemoryBlock state;wet->getStateInformation(state);
+    auto recalled=std::make_unique<P>();recalled->setStateInformation(state.getData(),(int)state.getSize());
+    if(recalled->apvts.getRawParameterValue(id)->load()!=1.f)return fail("state recall");
+    auto xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),(int)state.getSize());
+    if(!xml)return fail("state xml");
+    for(int i=0;i<7;++i)if(auto* c=xml->getChildByAttribute("id",P::bandTerritoryControlId(i,"track")))xml->removeChildElement(c,true);
+    juce::MemoryBlock legacy;juce::AudioProcessor::copyXmlToBinary(*xml,legacy);
+    recalled->setStateInformation(legacy.getData(),(int)legacy.getSize());
+    if(recalled->apvts.getRawParameterValue(id)->load()!=0.f)return fail("old state opt-in");
+    ui.reset(); // audio must not depend on editor lifetime
+    juce::AudioBuffer<float> a(2,block),b(2,block);juce::MidiBuffer midi;
+    double dfSin=0,dfCos=0,wfSin=0,wfCos=0,dhSin=0,dhCos=0,whSin=0,whCos=0;
+    for(int n=0;n<2*rate/block;++n){
+        for(int i=0;i<block;++i){
+            const double t=juce::MathConstants<double>::twoPi*55.*(n*block+i)/rate;
+            const float v=float(.12*std::sin(t)+.18*std::sin(2*t));
+            for(int c=0;c<2;++c){a.setSample(c,i,v);b.setSample(c,i,v);}
+        }
+        dry->processBlock(a,midi);wet->processBlock(b,midi);
+        if(n*block<rate)continue;
+        for(int i=0;i<block;++i){
+            const double t=juce::MathConstants<double>::twoPi*55.*(n*block+i)/rate;
+            const double d=a.getSample(0,i),w=b.getSample(0,i);
+            dfSin+=d*std::sin(t);dfCos+=d*std::cos(t);wfSin+=w*std::sin(t);wfCos+=w*std::cos(t);
+            dhSin+=d*std::sin(2*t);dhCos+=d*std::cos(2*t);whSin+=w*std::sin(2*t);whCos+=w*std::cos(2*t);
+        }
+    }
+    const double f=20*std::log10(std::hypot(wfSin,wfCos)/std::hypot(dfSin,dfCos));
+    const double h=20*std::log10(std::hypot(whSin,whCos)/std::hypot(dhSin,dhCos));
+    std::cout<<"TRACK HOST fundamental_db="<<f<<" harmonic_db="<<h<<'\n';
+    if(!std::isfinite(f)||!std::isfinite(h)||std::abs(f)>.15||h< -3.1||h> -2.7)return fail("audio output");
+    return true;
+}
+
 bool runQualityTests(){
     if(!scalpel::xray::FluidVolume3D::validateShaderSource()){
         std::cerr<<"X-RAY: GPU shader compilation failed\\n";
@@ -306,6 +365,7 @@ bool runQualityTests(){
     }
     if(!verifyDualKnobCalibration())return false;
     if(!verifyScalpelFinish()){std::cerr<<"AAA finish validation failed\n";return false;}
+    if(!verifyTrackHostPath())return false;
     {
         PRISMVSTAudioProcessor p;
         auto* parameter=p.apvts.getParameter(PRISMVSTAudioProcessor::carveId(0,0,"hz"));
@@ -475,16 +535,16 @@ bool runQualityTests(){
                 }
             }
         }
-        if(!click(*ui,"BAND 1")||!click(*ui,"BAND MODE"))return false;
+        if(!click(*ui,"BAND 2")||!click(*ui,"BAND MODE"))return false;
         for(const auto& item:std::array<std::pair<const char*,const char*>,3>{{
-                {"MONO","mono"},{"PHASE CORRECTION","phase"},{"LIMIT","limit_on"}}}){
+                {"MONO","mono"},{"TRACK","track"},{"LIMIT","limit_on"}}}){
             juce::TextButton* control=nullptr;
             for(auto* child:ui->getChildren())if(auto* b=dynamic_cast<juce::TextButton*>(child))
                 if(b->getButtonText()==item.first&&b->isVisible())control=b;
             if(!control)return false;
             control->setToggleState(true,juce::sendNotificationSync);
             if(fresh->apvts.getRawParameterValue(
-                   PRISMVSTAudioProcessor::bandTerritoryControlId(0,item.second))->load()<0.5f)
+                   PRISMVSTAudioProcessor::bandTerritoryControlId(1,item.second))->load()<0.5f)
                 return false;
             control->setToggleState(false,juce::sendNotificationSync);
         }

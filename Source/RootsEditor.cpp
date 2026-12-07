@@ -1781,7 +1781,7 @@ void BandsEditor::bindNode(int n){
     threshold_.setTextValueSuffix(" dB");
     threshold_.updateText();
     limitAmountA_=std::make_unique<SliderA>(processor_.apvts,rid("limit_amount"),limitAmount_);
-    phaseA_=std::make_unique<ButtonA>(processor_.apvts,rid("phase"),phase_);
+    phaseA_=std::make_unique<ButtonA>(processor_.apvts,rid("track"),phase_);
     limitA_=std::make_unique<ButtonA>(processor_.apvts,rid("limit_on"),limit_);
     monoA_=std::make_unique<ButtonA>(processor_.apvts,rid("mono"),mono_);
     // ON/OFF issue explicit parameter commands; a ButtonAttachment would
@@ -2066,16 +2066,17 @@ void BandsEditor::timerCallback(){
         label->setColour(juce::Label::textColourId,labelColour);
     // Threshold remains editable while OFF without activating compression.
     threshold_.setEnabled(true);
-    // The saved PHASE request is retained through routing changes, but
-    // display the effective processing state, not a disabled lit switch.
+    // TRACK is a bass-focused research candidate: unsupported territories
+    // remain visibly unavailable, rather than claiming broadband action.
     const auto layout=processor_.magneticBandModel();
     const auto& phaseBand=layout.bands[(size_t)(node_/2)];
-    const bool phaseAvailable=phaseBand.present&&phaseBand.domain==scalpel::bands::Domain::stereo
+    const bool trackAvailable=phaseBand.present&&implant::supportsTerritory(phaseBand.left,phaseBand.right)
+        &&pval(processor_.apvts,"roots_engine_mode")>=.5f
         &&pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"on"))>=.5f;
-    const bool phaseRequested=pval(processor_.apvts,
-        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"phase"))>=.5f;
-    phase_.setEnabled(phaseAvailable);
-    phase_.setToggleState(phaseAvailable&&phaseRequested,juce::dontSendNotification);
+    const bool trackRequested=pval(processor_.apvts,
+        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"track"))>=.5f;
+    phase_.setEnabled(trackAvailable);
+    phase_.setToggleState(trackAvailable&&trackRequested,juce::dontSendNotification);
     // Button hover remains empty under the protected no-tooltip contract.
 thresholdLabel_.setText("COMP THRESHOLD",
                             juce::dontSendNotification);

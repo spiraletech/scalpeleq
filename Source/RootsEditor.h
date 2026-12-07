@@ -426,7 +426,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reducedMotionA_;
     OmnisClackButton heatToggle_{"SONAR ON"},freezeButton_{"FREEZE"};
     OmnisClackButton mono_{"MONO"},on_{"ON"},off_{"OFF"},solo_{"SOLO"},
-        phase_{"PHASE CORRECTION"},limit_{"LIMIT"};
+        phase_{"TRACK"},limit_{"LIMIT"};
     int mode_=0,carveSlot_=0;
     std::array<OmnisClackButton,3> modeButtons_;
     std::array<OmnisClackButton,3> masterButtons_;

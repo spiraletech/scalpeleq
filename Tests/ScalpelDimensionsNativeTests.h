@@ -131,7 +131,7 @@ inline bool verifyScalpelDimensions(){
                     if(std::abs(r.getCentreX()-135.f)>.002f||std::abs(r.getCentreY()-(bottom?676.142857f:610.142857f))>.002f)return fail(__LINE__);
                 }else{
                     const bool right=t=="SOLO"||t=="LIMIT"||t=="C2"||t=="C4"||t=="REACTIVE"||t=="CUSTOM";
-                    const bool bottom=t.startsWith("PHASE")||t=="LIMIT"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="CUSTOM";
+                    const bool bottom=(t.startsWith("PHASE")||t=="TRACK")||t=="LIMIT"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="CUSTOM";
                     if(std::abs(r.getCentreX()-(right?1166.f:991.f))>.002f||std::abs(r.getCentreY()-(bottom?665.142857f:598.142857f))>.002f)return fail(__LINE__);
                 }
                 const auto actual=b->getBounds().toFloat().transformedBy(b->getTransform()).getCentre();

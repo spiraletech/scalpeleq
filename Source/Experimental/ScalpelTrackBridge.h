@@ -39,6 +39,7 @@ public:
  uint64_t sampleIndex=0,dropped=0;
  Frame frame{};
  Bridge(double rate,int dom,bool enabled,bool gate=true):worker(rate),alpha(1-std::exp(-2*pi*500/rate)),dec(std::max(1,int(std::round(rate/2400)))),sm(1-std::exp(-1/(.035*rate))),fs(1-std::exp(-1/(.020*rate))),envAlpha(1-std::exp(-1/(.05*rate))),fastRelease(1-std::exp(-1/(.001*rate))),transientGate(gate),sr(rate),domain(dom),on(enabled){worker.prepare();g=std::tan(pi*center/sr);}
+ void suspendAudio() noexcept {on=false;++epoch;target={};frame={};lp={};sub=0;hold=0;slow=0;mix=0;mf={};sf={};soloMf={};soloSf={};dropping=false;}
  void route(int d) noexcept {if(d<0||d>2||d==domain)return;domain=d;++epoch;target={};frame={};lp={};sub=0;hold=0;slow=0;mix=0;mf={};sf={};soloMf={};soloSf={};}
  void bounds(double l,double h) noexcept {if(!std::isfinite(l)||!std::isfinite(h)||l<20||h>20000||l>=h||(l==lo&&h==hi))return;lo=l;hi=h;++epoch;target={};frame={};}
  void setEnabled(bool enabled) noexcept {if(enabled==on)return;on=enabled;++epoch;target={};frame={};lp={};sub=0;hold=0;slow=0;}
