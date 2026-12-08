@@ -41,6 +41,36 @@ struct BlackoutTrajectory : Trajectory {
         from=sample(now);to=v;started=now;duration=rising?220.:320.;
     }
 };
+struct PowerScreenFrame {
+    bool brandVisible=false;
+    double brandProgress=0.;
+    double graphVisibility=1.;
+};
+// Dedicated, testable UI lifecycle. Intentionally independent of analyzer
+// reduced-motion preferences: hardware power must visibly boot and shut down.
+struct PowerScreenLifecycle {
+    static constexpr double brandDurationMs=560.;
+    BlackoutTrajectory trajectory{};
+    double bootStartedMs=-1.;
+    void reset(bool powered,double now) noexcept {
+        bootStartedMs=-1.;
+        trajectory.target(powered?1.:0.,now,true);
+    }
+    void beginBoot(double now) noexcept {
+        bootStartedMs=now;
+        trajectory.target(0.,now,true);
+    }
+    PowerScreenFrame update(double now,bool powered) noexcept {
+        if(bootStartedMs>=0.){
+            const double elapsed=std::max(0.,now-bootStartedMs);
+            if(powered&&elapsed<brandDurationMs)
+                return {true,unit(elapsed/brandDurationMs),0.};
+            bootStartedMs=-1.;
+        }
+        trajectory.target(powered?1.:0.,now,false);
+        return {false,0.,unit(trajectory.sample(now))};
+    }
+};
 // A short click completes its 45 ms engagement before the 100 ms release.
 // No command, parameter, or selection state is owned by this model.
 struct ClackMotion {
