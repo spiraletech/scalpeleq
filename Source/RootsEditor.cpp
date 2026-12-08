@@ -498,10 +498,7 @@ void BandsGraph::paint(juce::Graphics& g){
             g.drawLine(r.getCentreX()-width*.5f,r.getCentreY(),r.getCentreX()+width*.5f,r.getCentreY(),.8f);
         }else{
             const float alpha=smooth((p-.24f)/.16f)*(1.f-smooth((p-.76f)/.24f));
-            const auto centre=r.getCentre();
             scalpel::omnis::text(g,"SCALPEL +",r.withSizeKeepingCentre(r.getWidth()*.9f,64.f),45.f,.75f*alpha,true,4.f,0,true,1.0148f);
-            g.setColour(juce::Colours::white.withAlpha(.18f*alpha));
-            g.drawLine(centre.x-88.f,centre.y+39.f,centre.x+88.f,centre.y+39.f,.65f);
         }
     }
     else if(displayVisible_>=1.)paintSignal(g);
