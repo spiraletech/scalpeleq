@@ -499,10 +499,9 @@ void BandsGraph::paint(juce::Graphics& g){
         }else{
             const float alpha=smooth((p-.24f)/.16f)*(1.f-smooth((p-.76f)/.24f));
             const auto centre=r.getCentre();
-            scalpel::omnis::text(g,"SCALPEL +",r.withSizeKeepingCentre(r.getWidth()*.9f,64.f).translated(0,-7.f),45.f,.75f*alpha,true,4.f,0,true,1.0148f);
-            scalpel::omnis::text(g,"ETHERTECH",r.withSizeKeepingCentre(r.getWidth()*.8f,18.f).translated(0,37.f),12.f,.48f*alpha,false,2.f);
+            scalpel::omnis::text(g,"SCALPEL +",r.withSizeKeepingCentre(r.getWidth()*.9f,64.f),45.f,.75f*alpha,true,4.f,0,true,1.0148f);
             g.setColour(juce::Colours::white.withAlpha(.18f*alpha));
-            g.drawLine(centre.x-88.f,centre.y+53.f,centre.x+88.f,centre.y+53.f,.65f);
+            g.drawLine(centre.x-88.f,centre.y+39.f,centre.x+88.f,centre.y+39.f,.65f);
         }
     }
     else if(displayVisible_>=1.)paintSignal(g);
