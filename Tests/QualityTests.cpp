@@ -222,7 +222,7 @@ bool verifyCarveGraphSync(){
     // Freeze only the FFT. Parameter controls must still redraw. Do not
     // feed audio or move the mouse, which previously hid the stale-marker bug.
     graph->setFrozen(true);
-    editor->addToDesktop(0);editor->setTopLeftPosition(25,25);editor->setVisible(true);
+    editor->setVisible(false);editor->addToDesktop(0);editor->setTopLeftPosition(25,25);editor->setVisible(true);
     // Park the native cursor over the header once. An inherited desktop
     // cursor over the lens can open a hover readout that hides test pixels.
     juce::Desktop::getInstance().getMainMouseSource().setScreenPosition(
@@ -234,6 +234,75 @@ bool verifyCarveGraphSync(){
     };
     std::ofstream measurements("surgery-carve-graph-sync.csv");
     measurements<<"root,slot,hz,expected_x,painted_x\n";
+    // GENESIS: the first native paint must contain the branded boot frame,
+    // then both directions of the real power button must visibly animate.
+    // Do not start the original frozen-CARVE test while the boot compositor
+    // intentionally owns its viewport.
+    const auto waitFor=[&](auto condition){
+        const auto end=std::chrono::steady_clock::now()+std::chrono::seconds(4);
+        while(!condition()){
+            if(std::chrono::steady_clock::now()>=end)return false;
+            pump(10);
+        }
+        return true;
+    };
+    const auto fail=[](const char* why){
+        std::cerr<<"GENESIS NATIVE: "<<why<<'\n';return false;
+    };
+    const auto plotPixels=scalpel::reference::plotLocal().toNearestInt().reduced(4);
+    const auto litPixels=[&](const juce::Image& image,int minimum){
+        int count=0;
+        if(!image.isValid())return -1;
+        const auto roi=plotPixels.getIntersection(image.getBounds());
+        for(int y=roi.getY();y<roi.getBottom();++y)
+            for(int x=roi.getX();x<roi.getRight();++x){
+                const auto colour=image.getPixelAt(x,y);
+                if(std::max({colour.getRed(),colour.getGreen(),colour.getBlue()})>minimum)++count;
+            }
+        return count;
+    };
+    const auto snapshot=[&]{return graph->createComponentSnapshot(graph->getLocalBounds());};
+    if(p->apvts.getRawParameterValue("sonar_reduced_motion")->load()<.5f)
+        return fail("factory reduced-motion default was not exercised");
+    if(!waitFor([&]{const auto progress=graph->bootProgressForDiagnostics();return progress>=.40&&progress<=.78;}))
+        return fail("branded startup did not appear");
+    const auto brand=snapshot();
+    if(litPixels(brand,70)<100||!save(brand,"surgery-ui-GENESIS-boot.png"))
+        return fail("startup logo not rendered into graph pixels");
+    const auto online=[&]{return graph->bootProgressForDiagnostics()<0.&&graph->screenVisibilityForDiagnostics()==1.;};
+    if(!waitFor(online))return fail("startup never reached online");
+    const auto beforePower=snapshot();
+    if(litPixels(beforePower,15)<100||!save(beforePower,"surgery-ui-GENESIS-online.png"))
+        return fail("online analyzer not rendered");
+    juce::TextButton* power=nullptr;
+    for(auto* child:editor->getChildren())
+        if(auto* button=dynamic_cast<juce::TextButton*>(child);button&&button->getButtonText()=="GRAPH POWER")power=button;
+    if(!power||!power->isShowing()||!power->getToggleState())
+        return fail("native power control unavailable");
+    const auto moving=[&]{const auto v=graph->screenVisibilityForDiagnostics();return v>.10&&v<.90;};
+    power->triggerClick();
+    if(!waitFor([&]{return p->apvts.getRawParameterValue("surgery_bypass")->load()>=.5f&&moving();}))
+        return fail("power off did not produce an intermediate frame");
+    const auto shutdown=snapshot();
+    if(litPixels(shutdown,10)<=0||!save(shutdown,"surgery-ui-GENESIS-shutdown.png"))
+        return fail("shutdown frame not rendered");
+    if(!waitFor([&]{return graph->screenVisibilityForDiagnostics()==0.;}))
+        return fail("power off never settled");
+    const auto off=snapshot();
+    if(litPixels(off,0)!=0||!save(off,"surgery-ui-GENESIS-off.png"))
+        return fail("powered-off viewport was not black");
+    power->triggerClick();
+    if(!waitFor([&]{return p->apvts.getRawParameterValue("surgery_bypass")->load()<.5f&&moving();}))
+        return fail("power on did not produce an intermediate frame");
+    const auto wake=snapshot();
+    if(litPixels(wake,10)<=0||!save(wake,"surgery-ui-GENESIS-wake.png"))
+        return fail("wake frame not rendered");
+    if(!waitFor(online)||!power->getToggleState())
+        return fail("power on never reached online");
+    if(p->apvts.getRawParameterValue("sonar_reduced_motion")->load()<.5f)
+        return fail("power cycle changed the analyzer preference");
+    std::cout<<"GENESIS NATIVE: branded boot, intermediate shutdown/wake, black off screen, online and bypass synchronization PASS\n";
+    // Original redraw/marker checks remain unchanged.
     pump(100);
     for(int bandOrdinal:{0,3,6}){
         if(!click(*editor,"BAND "+juce::String(bandOrdinal+1)))return false;
