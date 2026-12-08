@@ -28,6 +28,31 @@ int main(){
     blackout.target(0,950,true);check(blackout.sample(950)==0&&!blackout.active(950));
     BlackoutTrajectory immediate;immediate.target(0,0);immediate.target(1,0);
     check(immediate.duration==220&&immediate.sample(0)==1&&!immediate.active(0));
+    // GENESIS: startup and both power directions are mandatory, regardless of
+    // the analyzer's separate reduced-motion preference (not an input here).
+    PowerScreenLifecycle screen;screen.reset(true,0);screen.beginBoot(100);
+    auto frame=screen.update(100,true);
+    check(frame.brandVisible&&frame.brandProgress==0.&&frame.graphVisibility==0.);
+    frame=screen.update(380,true);
+    check(frame.brandVisible&&std::abs(frame.brandProgress-.5)<1e-12&&frame.graphVisibility==0.);
+    frame=screen.update(660,true);
+    check(!frame.brandVisible&&frame.graphVisibility==0.&&screen.trajectory.duration==220.);
+    frame=screen.update(770,true);
+    check(frame.graphVisibility>0.&&frame.graphVisibility<1.);
+    frame=screen.update(880,true);
+    check(!frame.brandVisible&&frame.graphVisibility==1.);
+    frame=screen.update(900,false);
+    check(frame.graphVisibility==1.&&screen.trajectory.duration==320.);
+    frame=screen.update(1060,false);
+    check(frame.graphVisibility>0.&&frame.graphVisibility<1.);
+    frame=screen.update(1220,false);
+    check(frame.graphVisibility==0.);
+    frame=screen.update(1300,true);
+    check(frame.graphVisibility==0.&&screen.trajectory.duration==220.);
+    frame=screen.update(1410,true);
+    check(frame.graphVisibility>0.&&frame.graphVisibility<1.);
+    frame=screen.update(1520,true);
+    check(frame.graphVisibility==1.);
     ClackMotion clack;
     check(clack.sample(0)==0);clack.target(true,100);
     check(clack.sample(100)==0&&clack.sample(145)==1);
@@ -53,5 +78,5 @@ int main(){
     for(int i=0;i<5000;++i){s.request(i%3,i*2.,false);s.tick(i*2.+1,false);check(s.targetMode==i%3);}
     s.tick(11000,false);check(!s.running&&s.extent(11000)==1);
     s.request(3,12000,true);check(!s.running&&s.targetMode==3);
-    std::cout<<"PASS 33 segment endpoints, clockwise geometry, 5000 CRT reversals, 5000 latest-mode requests, reduced motion\n";
+    std::cout<<"PASS 33 segment endpoints, clockwise geometry, 5000 CRT reversals, GENESIS boot/wake/shutdown, 5000 latest-mode requests, reduced motion\n";
 }
