@@ -34,8 +34,6 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    // GENESIS: transient editor lifecycle only; never persisted or read by DSP.
-    bool claimInitialScreenPresentation() noexcept { return !initialScreenPresented_.exchange(true,std::memory_order_relaxed); }
     juce::AudioProcessorParameter* getBypassParameter() const override { return apvts.getParameter("surgery_bypass"); }
 
     const juce::String getName() const override { return "SCALPEL +"; }
@@ -153,7 +151,6 @@ public:
     static const char* sectionName(int section) noexcept;
 
 private:
-    std::atomic<bool> initialScreenPresented_{false};
     struct Biquad
     {
         float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;
