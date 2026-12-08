@@ -1521,8 +1521,8 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     const bool initiallyPowered=pval(processor_.apvts,"surgery_bypass")<0.5f;
     graphPower_.setToggleState(initiallyPowered,juce::dontSendNotification);
     const auto powerNow=juce::Time::getMillisecondCounterHiRes();
-    ignition_.target(initiallyPowered?1.:0.,powerNow,true);
-    graph_.setDisplayVisibility(ignition_.sample(powerNow));
+    powerScreen_.reset(initiallyPowered,powerNow);
+    graph_.setDisplayVisibility(powerScreen_.update(powerNow,initiallyPowered).graphVisibility);
     graphPower_.onClick=[this]{
         if(auto* parameter=processor_.apvts.getParameter("surgery_bypass")){
             const auto value=parameter->convertTo0to1(graphPower_.getToggleState()?0.f:1.f);
@@ -2278,31 +2278,16 @@ void BandsEditor::parentHierarchyChanged(){
 }
 void BandsEditor::updatePowerScreen(double now){
     const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
-    const bool reduced=reducedMotion();
-    // Begin only on the first visible editor of this processor instance.
-    // Reopening a window, scanning, or creating a hidden editor never reboots it.
+    // Power-screen motion is a dedicated hardware lifecycle. It must not inherit
+    // SONAR Reduced Motion (which defaults ON for analyzer material/performance).
+    // Start once per visible editor instance, after the host actually shows it.
     if(!initialScreenChecked_&&isShowing()){
         initialScreenChecked_=true;
-        if(processor_.claimInitialScreenPresentation()&&powered&&!reduced){
-            bootStartedMs_=now;
-            ignition_.target(0.,now,true);
-        }
+        if(powered)powerScreen_.beginBoot(now);
     }
-    if(bootStartedMs_>=0.){
-        constexpr double brandDurationMs=560.;
-        const double elapsed=now-bootStartedMs_;
-        if(powered&&!reduced&&isShowing()&&elapsed<brandDurationMs){
-            graph_.setDisplayVisibility(0.);
-            graph_.setBootProgress(juce::jlimit(0.,1.,elapsed/brandDurationMs));
-            return;
-        }
-        bootStartedMs_=-1.;
-        graph_.setBootProgress(-1.);
-        // The existing reversible CRT trajectory performs the final 220 ms wake.
-        // Bypass, reduced motion, and hidden windows always terminate the intro.
-    }
-    ignition_.target(powered?1.:0.,now,reduced);
-    graph_.setDisplayVisibility(ignition_.sample(now));
+    const auto frame=powerScreen_.update(now,powered);
+    graph_.setBootProgress(frame.brandVisible?frame.brandProgress:-1.);
+    graph_.setDisplayVisibility(frame.graphVisibility);
 }
 bool BandsEditor::reducedMotion() const {
     // Existing visual preference remains authoritative; it is already host/preset synchronized.
