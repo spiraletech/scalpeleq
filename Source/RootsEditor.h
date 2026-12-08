@@ -257,6 +257,7 @@ public:
     }
     bool isFrozen() const noexcept {return frozen_;}
     void setDisplayVisibility(double v){if(displayVisible_!=v){displayVisible_=v;repaint();}}
+    void setBootProgress(double p){if(bootProgress_!=p){bootProgress_=p;repaint();}}
     void releaseVisualResources() noexcept {mercury3D_.reset();mercury3DImage_={};}
     void setOpticalMode(int mode) {
         mode=juce::jlimit(0,3,mode);
@@ -289,6 +290,7 @@ private:
     void paintSignal(juce::Graphics&);
     void paintRails(juce::Graphics&) const;
     double displayVisible_=1;
+    double bootProgress_=-1.; // Negative: normal measured-spectrum compositor.
     juce::Image signalFrame_;
     juce::Image staticFrame_;
     float staticFrameScale_=0;
@@ -391,6 +393,11 @@ private:
     bool closing_=false;
     OmnisClackButton graphPower_{"GRAPH POWER"};
     scalpel::omnis::BlackoutTrajectory ignition_;
+    bool screenReady_=false,initialScreenChecked_=false;
+    double bootStartedMs_=-1.;
+    void updatePowerScreen(double now);
+    void visibilityChanged() override;
+    void parentHierarchyChanged() override;
     scalpel::omnis::Shear transition_;
     juce::Image outgoing_,incoming_;
     juce::Component transitionShield_;
