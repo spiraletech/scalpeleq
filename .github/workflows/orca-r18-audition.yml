@@ -1,0 +1,63 @@
+name: ORCA R18.3 - experimental Windows audition
+on:
+  push:
+    branches:
+      - research/orca-r18-3-ci
+permissions:
+  contents: read
+concurrency:
+  group: orca-r18-audition-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  audition:
+    if: github.ref == 'refs/heads/research/orca-r18-3-ci'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Obtain pinned Pluginval release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'orca-pluginval.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'orca-pluginval'
+          Invoke-WebRequest 'https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip' -OutFile $archive -MaximumRetryCount 4 -RetryIntervalSec 5
+          Expand-Archive $archive -DestinationPath $dir
+          $exe = @(Get-ChildItem $dir -Filter pluginval.exe -Recurse -File)
+          if ($exe.Count -ne 1) { throw 'Expected exactly one Pluginval executable' }
+          "ORCA_PLUGINVAL=$($exe[0].FullName)" >> $env:GITHUB_ENV
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash
+          "ORCA_PLUGINVAL_ARCHIVE_SHA256=$hash" >> $env:GITHUB_ENV
+      - name: Compile and validate isolated candidate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = Join-Path $env:RUNNER_TEMP 'orca-r18-audition'
+          python lab/orca-r18/build_embodiment.py --repo "$env:GITHUB_WORKSPACE" --worktree "$work" --pluginval "$env:ORCA_PLUGINVAL" --run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $evidence = "$work-evidence"
+          $status = Get-Content "$evidence/status.json" -Raw | ConvertFrom-Json
+          if ($status.status -ne 'BUILD_AND_HEADLESS_VALIDATION_PASSED') { throw 'Build not certified for audition' }
+          if (-not (Test-Path -LiteralPath $status.bundle)) { throw 'Missing plugin bundle' }
+          $out = Join-Path $env:RUNNER_TEMP 'orca-r18-artifact'
+          New-Item -ItemType Directory -Path $out | Out-Null
+          Copy-Item -LiteralPath $status.bundle -Destination $out -Recurse
+          $env:GITHUB_SHA | Set-Content "$evidence/ci_commit.txt"
+          $env:ORCA_PLUGINVAL_ARCHIVE_SHA256 | Set-Content "$evidence/pluginval_archive_sha256.txt"
+      - name: Upload logs even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORCA-R18.3-Windows-evidence
+          path: ${{ runner.temp }}/orca-r18-audition-evidence/
+          if-no-files-found: warn
+      - name: Upload validated audition VST3
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SCALPEL-PLUS-ORCA-AUDITION-LAB-R18.3-Windows-x64
+          path: ${{ runner.temp }}/orca-r18-artifact/
+          if-no-files-found: error
