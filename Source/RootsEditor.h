@@ -258,6 +258,9 @@ public:
     bool isFrozen() const noexcept {return frozen_;}
     void setDisplayVisibility(double v){if(displayVisible_!=v){displayVisible_=v;repaint();}}
     void setBootProgress(double p){if(bootProgress_!=p){bootProgress_=p;repaint();}}
+    // Read-only message-thread diagnostics; the native test cannot force a screen state.
+    double bootProgressForDiagnostics() const noexcept {return bootProgress_;}
+    double screenVisibilityForDiagnostics() const noexcept {return displayVisible_;}
     void releaseVisualResources() noexcept {mercury3D_.reset();mercury3DImage_={};}
     void setOpticalMode(int mode) {
         mode=juce::jlimit(0,3,mode);
