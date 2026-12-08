@@ -392,9 +392,8 @@ private:
     using SliderA=juce::AudioProcessorValueTreeState::SliderAttachment;
     bool closing_=false;
     OmnisClackButton graphPower_{"GRAPH POWER"};
-    scalpel::omnis::BlackoutTrajectory ignition_;
+    scalpel::omnis::PowerScreenLifecycle powerScreen_;
     bool screenReady_=false,initialScreenChecked_=false;
-    double bootStartedMs_=-1.;
     void updatePowerScreen(double now);
     void visibilityChanged() override;
     void parentHierarchyChanged() override;
