@@ -2305,7 +2305,7 @@ void BandsEditor::updatePowerScreen(double now){
         // The existing reversible CRT trajectory performs the final 220 ms wake.
         // Bypass, reduced motion, and hidden windows always terminate the intro.
     }
-    ignition_.target(powered?1.:0.,now,reduced||!isShowing());
+    ignition_.target(powered?1.:0.,now,reduced);
     graph_.setDisplayVisibility(ignition_.sample(now));
 }
 bool BandsEditor::reducedMotion() const {
