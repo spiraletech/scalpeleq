@@ -480,7 +480,32 @@ void BandsGraph::paintRails(juce::Graphics& g) const {
 }
 void BandsGraph::paint(juce::Graphics& g){
     const auto r=area();
-    if(displayVisible_>=1.)paintSignal(g);
+    if(bootProgress_>=0.){
+        // GENESIS: vector-only branded phosphor ignition, never a synthetic FFT.
+        // Retain the native rails and glass; avoid allocating a spectral raster.
+        paintStaticFrame(g);
+        juce::Graphics::ScopedSaveState saved(g);
+        g.reduceClipRegion(r.toNearestInt());
+        g.setColour(juce::Colours::black);g.fillRect(r);
+        const float p=(float)bootProgress_;
+        const auto smooth=[](float v){v=juce::jlimit(0.f,1.f,v);return v*v*(3.f-2.f*v);};
+        if(p<.24f){
+            const float width=r.getWidth()*.42f*smooth(p/.24f);
+            const float alpha=.65f*smooth(p/.08f)*(1.f-smooth((p-.16f)/.08f));
+            g.setColour(juce::Colours::white.withAlpha(alpha*.12f));
+            g.drawLine(r.getCentreX()-width*.5f,r.getCentreY(),r.getCentreX()+width*.5f,r.getCentreY(),4.f);
+            g.setColour(juce::Colours::white.withAlpha(alpha));
+            g.drawLine(r.getCentreX()-width*.5f,r.getCentreY(),r.getCentreX()+width*.5f,r.getCentreY(),.8f);
+        }else{
+            const float alpha=smooth((p-.24f)/.16f)*(1.f-smooth((p-.76f)/.24f));
+            const auto centre=r.getCentre();
+            scalpel::omnis::text(g,"SCALPEL +",r.withSizeKeepingCentre(r.getWidth()*.9f,64.f).translated(0,-7.f),45.f,.75f*alpha,true,4.f,0,true,1.0148f);
+            scalpel::omnis::text(g,"ETHERTECH",r.withSizeKeepingCentre(r.getWidth()*.8f,18.f).translated(0,37.f),12.f,.48f*alpha,false,2.f);
+            g.setColour(juce::Colours::white.withAlpha(.18f*alpha));
+            g.drawLine(centre.x-88.f,centre.y+53.f,centre.x+88.f,centre.y+53.f,.65f);
+        }
+    }
+    else if(displayVisible_>=1.)paintSignal(g);
     else {
         // Axes and optical rail are never part of the viewport collapse.
         paintStaticFrame(g);
@@ -1514,8 +1539,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         const bool powered=pval(processor_.apvts,"surgery_bypass")<0.5f;
         graphPower_.setToggleState(powered,juce::dontSendNotification);
         const auto now=juce::Time::getMillisecondCounterHiRes();
-        ignition_.target(powered?1.:0.,now,reducedMotion());
-        graph_.setDisplayVisibility(ignition_.sample(now));
+        updatePowerScreen(now);
     };
     addAndMakeVisible(graphPower_);addChildComponent(transitionShield_);transitionShield_.setComponentID("aura-transition-shield");
 
@@ -1789,6 +1813,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     if(auto* constrainer=getConstrainer())constrainer->setFixedAspectRatio(scalpel::omnis::editorAspect);
     setSize(scalpel::omnis::defaultWidth,scalpel::omnis::defaultHeight);
     juce::Desktop::getInstance().addGlobalMouseListener(this);
+    screenReady_=true;
     timerCallback();startTimerHz(60);
 }
 BandsEditor::~BandsEditor(){
@@ -2112,8 +2137,7 @@ void BandsEditor::timerCallback(){
     // Host automation and preset recall share the same power authority.
     const bool powered=pval(processor_.apvts,"surgery_bypass")<0.5f;
     graphPower_.setToggleState(powered,juce::dontSendNotification);
-    ignition_.target(powered?1.:0.,auraNow,reducedMotion());
-    graph_.setDisplayVisibility(ignition_.sample(auraNow));
+    updatePowerScreen(auraNow);
     const bool transitioning=transition_.running;transition_.tick(auraNow,reducedMotion());
     transitionShield_.setVisible(transition_.running);
     if(transitioning)repaint(scalpel::omnis::Layout(getWidth(),getHeight()).physical(scalpel::omnis::content));
@@ -2250,6 +2274,40 @@ void BandsEditor::resized(){
     layoutRack();repaint();
 }
 
+void BandsEditor::visibilityChanged(){
+    if(screenReady_&&!closing_)updatePowerScreen(juce::Time::getMillisecondCounterHiRes());
+}
+void BandsEditor::parentHierarchyChanged(){
+    if(screenReady_&&!closing_)updatePowerScreen(juce::Time::getMillisecondCounterHiRes());
+}
+void BandsEditor::updatePowerScreen(double now){
+    const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
+    const bool reduced=reducedMotion();
+    // Begin only on the first visible editor of this processor instance.
+    // Reopening a window, scanning, or creating a hidden editor never reboots it.
+    if(!initialScreenChecked_&&isShowing()){
+        initialScreenChecked_=true;
+        if(processor_.claimInitialScreenPresentation()&&powered&&!reduced){
+            bootStartedMs_=now;
+            ignition_.target(0.,now,true);
+        }
+    }
+    if(bootStartedMs_>=0.){
+        constexpr double brandDurationMs=560.;
+        const double elapsed=now-bootStartedMs_;
+        if(powered&&!reduced&&isShowing()&&elapsed<brandDurationMs){
+            graph_.setDisplayVisibility(0.);
+            graph_.setBootProgress(juce::jlimit(0.,1.,elapsed/brandDurationMs));
+            return;
+        }
+        bootStartedMs_=-1.;
+        graph_.setBootProgress(-1.);
+        // The existing reversible CRT trajectory performs the final 220 ms wake.
+        // Bypass, reduced motion, and hidden windows always terminate the intro.
+    }
+    ignition_.target(powered?1.:0.,now,reduced||!isShowing());
+    graph_.setDisplayVisibility(ignition_.sample(now));
+}
 bool BandsEditor::reducedMotion() const {
     // Existing visual preference remains authoritative; it is already host/preset synchronized.
     return pval(processor_.apvts,"sonar_reduced_motion")>=.5f;
