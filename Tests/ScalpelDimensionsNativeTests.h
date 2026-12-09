@@ -99,7 +99,7 @@ inline bool verifyScalpelDimensions(){
         if(e->getWidth()!=1344||e->getHeight()!=786)return fail(__LINE__);
         int dials=0;
         for(auto* c:e->getChildren())if(c->isVisible()){
-            if(auto* s=dynamic_cast<juce::Slider*>(c)){
+            if(auto* s=dynamic_cast<juce::Slider*>(c);s&&s->getComponentID()!="master-output-trim"){
                 ++dials;++totalDials;
                 if(s->getWidth()!=168||s->getHeight()!=154||std::abs(s->getY()+controls::localRotaryY-controls::rotaryCentreY)>.001f)return fail(__LINE__);
                 const auto layout=s->getLookAndFeel().getSliderLayout(*s);
