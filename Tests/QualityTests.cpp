@@ -147,6 +147,7 @@ bool verifyPluginRemovalLifecycle() {
 
 bool verifyMagneticGraphGesture(){
     auto processor=std::make_unique<PRISMVSTAudioProcessor>();
+    processor->setCarveEditDomain(0);
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
     if(!editor)return false;
     BandsGraph* graph=nullptr;
@@ -250,6 +251,7 @@ bool verifyMagneticGraphGesture(){
 }
 bool verifyCarveGraphSync(){
     auto p=std::make_unique<PRISMVSTAudioProcessor>();
+    p->setCarveEditDomain(0);
     p->prepareToPlay(48000,512);
     set(*p,"scalpel_xray",0);set(*p,"aura_color",0);
     std::unique_ptr<juce::AudioProcessorEditor> editor(p->createEditor());
@@ -567,6 +569,7 @@ bool runQualityTests(){
             set(*fresh,threshold,-29.9f);
             if(fresh->apvts.getRawParameterValue(comp)->load()!=0)return false;
         }
+        fresh->setCarveEditDomain(0);
         std::unique_ptr<juce::AudioProcessorEditor> ui(fresh->createEditor());
         // Exercise the BAND MODE threshold
         // only after opening the panel that owns that control.

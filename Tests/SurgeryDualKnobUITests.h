@@ -12,6 +12,7 @@ inline bool verifyDualKnobCalibration(){
     const auto set=[&](const juce::String& id,float value){auto* p=processor->apvts.getParameter(id);p->setValueNotifyingHost(p->convertTo0to1(value));};
     const auto raw=[&](const juce::String& id){return processor->apvts.getRawParameterValue(id)->load();};
     const auto pump=[](){juce::MessageManager::getInstance()->runDispatchLoopUntil(40);};
+    processor->setCarveEditDomain(0);
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
     const auto click=[&](const juce::String& text){for(auto* child:editor->getChildren())if(auto* b=dynamic_cast<juce::TextButton*>(child);b&&b->isVisible()&&b->getButtonText()==text){b->onClick();return true;}return false;};
     const auto sliders=[&](){std::vector<juce::Slider*> result;for(auto* child:editor->getChildren())if(auto* s=dynamic_cast<juce::Slider*>(child);s&&s->isVisible()&&s->getComponentID()!="master-output-trim")result.push_back(s);std::sort(result.begin(),result.end(),[](auto* a,auto* b){return a->getX()<b->getX();});return result;};

@@ -131,7 +131,8 @@ public:
         return domainCarveId(band,slot,getCarveEditDomain(),suffix);
     }
     int getCarveEditDomain() const noexcept {return carveEditDomain_.load();}
-    void setCarveEditDomain(int d) noexcept {carveEditDomain_.store(juce::jlimit(0,2,d));}
+    void setCarveEditDomain(int d) noexcept {carveEditDomain_.store(juce::jlimit(0,3,d));}
+    juce::String editBandId(int band,const juce::String& suffix) const {return polyBandId(band,getCarveEditDomain(),suffix);}
     unsigned getCarveRouteRevision() const noexcept {return carveRouteRevision_.load();}
     float getEditCarveGainDb(int band,int slot) const;
     bool isCarveOccupied(int band,int slot,int domain) const;
@@ -248,7 +249,7 @@ private:
     std::array<std::array<std::atomic<float>*,10>,84> omnisCarveParameters_{};
     std::array<std::atomic<int>,28> legacyCarveRoute_{};
     std::array<std::atomic<int>,numSections> polyBandLegacyDomain_{};
-    std::atomic<int> carveEditDomain_{0};
+    std::atomic<int> carveEditDomain_{3};
     std::atomic<unsigned> carveRouteRevision_{0};
     std::atomic<float>* engineMode = nullptr;
     std::atomic<float>* bypassValue = nullptr;

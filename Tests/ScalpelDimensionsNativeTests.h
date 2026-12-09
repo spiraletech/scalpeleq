@@ -16,6 +16,7 @@ inline bool verifyScalpelDimensions(){
     // Then prove a genuinely enabled CARVE still produces visible pixels.
     {
         PRISMVSTAudioProcessor fixture;fixture.prepareToPlay(48000,512);
+        fixture.setCarveEditDomain(0);
         BandsGraph graph(fixture);graph.setSize(1120,420);graph.setFrozen(true);
         graph.selectNode(2);
         auto set=[&](const juce::String& id,float value){
@@ -99,7 +100,7 @@ inline bool verifyScalpelDimensions(){
     {
         PRISMVSTAudioProcessor p;p.prepareToPlay(48000,512);
         const auto layout=p.magneticBandModel();
-        for(int band=0;band<7;++band)for(int domain=0;domain<3;++domain){
+        for(int band=0;band<7;++band)for(int domain=0;domain<4;++domain){
             const auto& b=layout.bands[(size_t)band];
             const double hz=std::sqrt(b.left*b.right);
             for(int slot=0;slot<4;++slot){
@@ -113,7 +114,7 @@ inline bool verifyScalpelDimensions(){
             p.removeCarve(band,1,domain);
             if(p.freeCarveSlot(band,domain)!=1||p.addNeutralCarve(band,domain,hz)!=1)return fail(__LINE__);
         }
-        std::cout<<"R09 all 84 CARVE allocations and explicit slot reuse PASS\n";
+        std::cout<<"R13.2 all 112 CARVE allocations and explicit slot reuse PASS\n";
     }
     PRISMVSTAudioProcessor p;p.prepareToPlay(48000,512);
     if(p.apvts.getRawParameterValue("aura_color")->load()!=0.f||

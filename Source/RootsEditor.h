@@ -318,7 +318,7 @@ public:
     void setPeakWarnings(const std::array<float,7>& levels){
         if(peakWarnings_!=levels){peakWarnings_=levels;repaint();}
     }
-    void refreshCarveDomain(){bindCarveRepaints();responseOverlayValid_=false;repaint();}
+    void refreshCarveDomain(){endCarveGesture();bindCarveRepaints();responseOverlayValid_=false;repaint();}
     void refreshCompressorMeter(){
         auto values=processor_.getBandDynamics(selected_/2);
         for(auto& value:values)value=std::round(value*10.f)*.1f;
@@ -342,6 +342,10 @@ private:
     std::array<float,PRISMVSTAudioProcessor::labBars> bands_{},peaks_{};
     std::array<float,7> peakWarnings_{};
     int selected_=0,dragging_=-1,draggingCarve_=-1,draggingInterior_=-1;
+    int dragCarveBand_=-1,dragCarveDomain_=-1;
+    unsigned dragCarveRevision_=0;
+    std::array<juce::RangedAudioParameter*,2> dragCarveParameters_{};
+    void endCarveGesture();
     float dragStartX_=0.0f,dragStartHz_=0.0f;
     double snapTargetHz_=0.0;
     std::array<bool,prism::bands::v2::kNodes> bandGestures_ {};
@@ -484,7 +488,7 @@ private:
     OmnisClackButton mono_{"MONO"},on_{"ON"},off_{"OFF"},solo_{"SOLO"},
         phase_{"DECAY"},limit_{"LIMIT"};
     int mode_=0,carveSlot_=0;
-    std::array<std::array<int,3>,7> carveFocus_{};
+    std::array<std::array<int,4>,7> carveFocus_{};
     void selectCarveSlot(int slot);
     void showCarveTypeMenu(int slot);
     std::array<OmnisClackButton,3> modeButtons_;

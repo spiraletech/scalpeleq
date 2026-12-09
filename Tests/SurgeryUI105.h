@@ -70,7 +70,7 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
     }
     if(processor.getAuditionSoloMask()!=0)return false;
     master->onClick();
-    if(processor.getBandSoloMask()!=0||processor.wantsInputAnalysis()||processor.getMasterDomain()!=0||!exclusive("MASTER"))return false;
+    if(processor.getBandSoloMask()!=0||processor.wantsInputAnalysis()||processor.getMasterDomain()!=0||processor.getCarveEditDomain()!=3||!exclusive("MASTER"))return false;
     for(int mode=0;mode<3;++mode){
         const char* names[]{"STEREO","MID","SIDE"};
         if(!click(names[mode])||processor.getMasterDomain()!=mode||processor.getCarveEditDomain()!=mode||!exclusive(names[mode]))return false;
@@ -82,6 +82,48 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
     if(!click("SIDE")||processor.wantsInputAnalysis()||!exclusive("SIDE"))return false;
     if(!click("MASTER")||!exclusive("MASTER")||processor.getMasterDomain()!=0)return false;
     if(!click("STEREO")||!exclusive("STEREO"))return false;
+    // Native UI writes, not just direct parameter writes.
+    {
+        if(!click("BAND 1")||!click("BAND MODE"))return false;
+        juce::Slider* gain=nullptr;
+        for(auto* child:editor.getChildren())
+            if(auto* slider=dynamic_cast<juce::Slider*>(child);slider&&slider->getComponentID()=="band-gain-dial")gain=slider;
+        if(!gain)return false;
+        const char* names[]{"STEREO","MID","SIDE","MASTER"};
+        std::array<float,4> oldGain{},oldCarve{},oldDepth{};
+        for(int d=0;d<4;++d){
+            oldGain[(size_t)d]=processor.apvts.getRawParameterValue(processor.polyBandId(0,d,"gain_db"))->load();
+            oldCarve[(size_t)d]=processor.apvts.getRawParameterValue(processor.polyCarveId(0,0,d,"gain_db"))->load();
+            oldDepth[(size_t)d]=processor.apvts.getRawParameterValue(processor.polyCarveId(0,0,d,"depth"))->load();
+        }
+        for(int d=0;d<4;++d){
+            if(!click(names[d])||!exclusive(names[d])||processor.getCarveEditDomain()!=d)return false;
+            gain->setValue(float(2+d*3),juce::sendNotificationSync);
+            if(!click("CARVE")||!click("C1"))return false;
+            juce::Slider* depth=nullptr;
+            for(auto* child:editor.getChildren())if(auto* slider=dynamic_cast<juce::Slider*>(child);
+                slider&&slider->isVisible()&&slider->getMinimum()==-40.0&&slider->getMaximum()==40.0)depth=slider;
+            if(!depth)return false;
+            depth->setValue(float(-2-d*3),juce::sendNotificationSync);
+            if(!click("BAND MODE"))return false;
+        }
+        for(int d=0;d<4;++d){
+            if(!click(names[d])||std::abs(gain->getValue()-(2+d*3))>.011||
+               std::abs(processor.apvts.getRawParameterValue(processor.polyCarveId(0,0,d,"gain_db"))->load()-(-2-d*3))>.011){
+                std::cerr<<"R13.2 native domain dial isolation failed "<<d<<'\n';return false;
+            }
+        }
+        for(int d=0;d<4;++d){
+            const auto restore=[&](const juce::String& id,float value){
+                auto* p=processor.apvts.getParameter(id);p->setValueNotifyingHost(p->convertTo0to1(value));
+            };
+            restore(processor.polyBandId(0,d,"gain_db"),oldGain[(size_t)d]);
+            restore(processor.polyCarveId(0,0,d,"gain_db"),oldCarve[(size_t)d]);
+            restore(processor.polyCarveId(0,0,d,"depth"),oldDepth[(size_t)d]);
+        }
+        if(!click("STEREO")||!click("BAND MODE"))return false;
+        std::cout<<"R13.2 native four-bank dial writes and recall PASS\n";
+    }
     auto* track=findButton("DECAY");
     auto* reset=findButton("RESET");
     if(track==nullptr||!track->isVisible()||findButton("PHASE CORRECTION")!=nullptr||

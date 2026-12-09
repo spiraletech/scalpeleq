@@ -113,8 +113,7 @@ juce::String PRISMVSTAudioProcessor::polyCarveId(int band,int slot,int logicalDo
 }
 juce::String PRISMVSTAudioProcessor::domainCarveId(int band,int slot,int domain,const juce::String& suffix) const
 {
-    const int legacy=legacyCarveRoute_[(size_t)(band*4+slot)].load();
-    return carveBankId(band,slot,excalibur::routing::storage(legacy,domain),suffix);
+    return polyCarveId(band,slot,domain,suffix);
 }
 float PRISMVSTAudioProcessor::getEditCarveGainDb(int band,int slot) const
 {
@@ -123,7 +122,7 @@ float PRISMVSTAudioProcessor::getEditCarveGainDb(int band,int slot) const
 }
 bool PRISMVSTAudioProcessor::isCarveOccupied(int band,int slot,int domain) const
 {
-    if(band<0||band>=7||slot<0||slot>=4||domain<0||domain>2)return true;
+    if(band<0||band>=7||slot<0||slot>=4||domain<0||domain>3)return true;
     const auto id=[&](const char* field){return domainCarveId(band,slot,domain,field);};
     if(read(apvts,id("occupied"))>=.5f||read(apvts,id("on"))>=.5f)return true;
     // Preserve modified disabled legacy records. Compare against the actual
@@ -142,13 +141,13 @@ bool PRISMVSTAudioProcessor::isCarveOccupied(int band,int slot,int domain) const
 }
 int PRISMVSTAudioProcessor::freeCarveSlot(int band,int domain) const
 {
-    if(band<0||band>=7||domain<0||domain>2)return -1;
+    if(band<0||band>=7||domain<0||domain>3)return -1;
     for(int slot=0;slot<4;++slot)if(!isCarveOccupied(band,slot,domain))return slot;
     return -1;
 }
 void PRISMVSTAudioProcessor::setCarveOccupied(int band,int slot,int domain)
 {
-    if(band<0||band>=7||slot<0||slot>=4||domain<0||domain>2)return;
+    if(band<0||band>=7||slot<0||slot>=4||domain<0||domain>3)return;
     if(auto* p=apvts.getParameter(domainCarveId(band,slot,domain,"occupied"))){
         if(p->getValue()>=.5f)return;
         p->beginChangeGesture();p->setValueNotifyingHost(1.f);p->endChangeGesture();
@@ -156,7 +155,7 @@ void PRISMVSTAudioProcessor::setCarveOccupied(int band,int slot,int domain)
 }
 int PRISMVSTAudioProcessor::addNeutralCarve(int band,int domain,double hz)
 {
-    if(band<0||band>=7||domain<0||domain>2||!std::isfinite(hz))return -1;
+    if(band<0||band>=7||domain<0||domain>3||!std::isfinite(hz))return -1;
     const auto layout=magneticBandModel();const auto& b=layout.bands[(size_t)band];
     if(!b.present||hz<b.left||hz>b.right)return -1;
     const int slot=freeCarveSlot(band,domain);if(slot<0)return -1;
@@ -172,7 +171,7 @@ int PRISMVSTAudioProcessor::addNeutralCarve(int band,int domain,double hz)
 }
 void PRISMVSTAudioProcessor::removeCarve(int band,int slot,int domain)
 {
-    if(band<0||band>=7||slot<0||slot>=4||domain<0||domain>2)return;
+    if(band<0||band>=7||slot<0||slot>=4||domain<0||domain>3)return;
     for(const auto* field:{"on","gain_db","depth","hz","q","dynamic","threshold","steepness","filter_type","occupied"})
         if(auto* p=apvts.getParameter(domainCarveId(band,slot,domain,field))){
             p->beginChangeGesture();p->setValueNotifyingHost(p->getDefaultValue());p->endChangeGesture();
