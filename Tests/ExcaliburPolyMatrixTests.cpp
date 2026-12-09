@@ -1,4 +1,5 @@
 #include "../Source/ExcaliburPolyMatrix.h"
+#include "../Source/ExcaliburPolyVision.h"
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -72,7 +73,28 @@ int main(){
     for(int type=0;type<10;++type){
         const auto x=measure(48000.,{},3,-6.,type);
         if(!std::isfinite(x.mid)||!std::isfinite(x.side)||std::abs(x.mid)>200.||std::abs(x.side)>200.)return 5;
+        excalibur::poly::Vision v;
+        const double lo=Engine::defaults[band*2],hi=Engine::defaults[band*2+1];
+        const double hz=std::round(std::sqrt(lo*hi));
+        auto& b=v.stages[3].bands[band];b.configure(48000.,lo,hi,true,0.);
+        surgery::CarveConfig c;c.enabled=true;c.hz=hz;c.q=2.;c.gainDb=-6.;c.filterType=type;
+        b.configureCarve(48000.,0,c,true);
+        const auto h=v.transfer(48000.,std::polar(1.,-2.*std::numbers::pi*hz/48000.));
+        const auto target=excalibur::poly::Vision::db(h[0]);
+        if(!close(x.mid,target,.3)||!close(x.side,target,.3)){
+            std::cerr<<"VISION target versus measured shape "<<type<<" "<<target<<" "<<x.mid<<" "<<x.side<<"\n";return 8;
+        }
         ++measured;
+    }
+    {
+        excalibur::poly::Vision v;constexpr std::array<double,4> gains{2.,-3.,6.,3.};
+        const double lo=Engine::defaults[band*2],hi=Engine::defaults[band*2+1];
+        const double hz=std::round(std::sqrt(lo*hi));
+        for(int d=0;d<4;++d)v.stages[(size_t)d].bands[band].configure(48000.,lo,hi,true,gains[(size_t)d]);
+        const auto h=v.transfer(48000.,std::polar(1.,-2.*std::numbers::pi*hz/48000.));
+        const auto x=measure(48000.,gains);
+        if(!close(x.mid,excalibur::poly::Vision::db(h[0]))||!close(x.side,excalibur::poly::Vision::db(h[1])))return 8;
+        std::cout<<"VISION ten shape targets and independent combined gain comparison PASS\n";
     }
     const auto muted=measure(48000.,{6.,6.,6.,6.},3,6.,0,true);
     if(muted.mid>-40.||muted.side>-40.){
