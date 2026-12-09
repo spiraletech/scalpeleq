@@ -822,6 +822,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     }
     overlayKey[28]=(double)bandMuted;
     overlayKey[29]=(double)processor_.getCarveEditDomain();
+    for(int slot=0;slot<4;++slot)overlayKey[30+slot]=pval(processor_.apvts,processor_.editCarveId(selectedBandTerritory,slot,"steepness"));
     // BAND level spans the magnetic territory independently of legacy bell Q.
     if(showResponse&&(!responseOverlayValid_||responseOverlayKey_!=overlayKey)){
         const int width=juce::jmax(1,juce::roundToInt(getWidth()*overlayScale));
@@ -840,14 +841,17 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         overlay.addTransform(juce::AffineTransform::scale(overlayScale));
         overlay.reduceClipRegion(r.toNearestInt());
         const scalpel::bands::TerritoryGainResponse bandLevel(sr,lowHz,highHz,bandEnabled?gain:0.0);
-        std::array<std::optional<surgery::PreparedCarveResponse>,4> carves;
+        std::array<std::optional<excalibur::precision::Bell>,4> carves;
         std::array<double,4> weights{};
         for(int slot=0;slot<4;++slot){
             const auto i=(size_t)(12+slot*4);
             if(!bandEnabled||overlayKey[i]<.5||std::abs(overlayKey[i+3])<.001)continue;
             const auto fc=overlayKey[i+1];
             if(fc<lowHz||fc>highHz||fc>sr*.45)continue;
-            carves[(size_t)slot].emplace(sr,fc,overlayKey[i+2],overlayKey[i+3],true);
+            excalibur::precision::Bell bell;
+            if(!excalibur::precision::designBell(sr,fc,overlayKey[i+2],overlayKey[i+3],
+                static_cast<excalibur::precision::Shape>(juce::jlimit(0,3,juce::roundToInt(overlayKey[30+slot]))),bell))continue;
+            carves[(size_t)slot]=bell;
             weights[(size_t)slot]=surgery::CarveEngine::boundaryWeight(fc,lowHz,highHz);
         }
         const auto magnitudeDb=[](std::complex<double> h){
@@ -862,7 +866,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             auto response=bandLevel.transfer(probe.z1);
             for(size_t slot=0;slot<carves.size();++slot){
                 if(!carves[slot])continue;
-                const auto contribution=1.0+weights[slot]*(carves[slot]->transfer(probe.z1)-1.0);
+                const auto contribution=1.0+weights[slot]*(excalibur::precision::transfer(*carves[slot],probe.z1)-1.0);
                 response*=contribution;
                 // CARVE contours persist when switching parameter shelves.
                 const auto y=responseY(magnitudeDb(contribution));
@@ -1440,6 +1444,15 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
         const int editDomain=processor_.getCarveEditDomain();
         menu.addSeparator();
         menu.addItem(70,"ADD CARVE",processor_.freeCarveSlot(bandOrdinal,editDomain)>=0);
+        juce::PopupMenu steepness;steepness.setLookAndFeel(&getLookAndFeel());
+        const char* shapes[]{"CLASSIC","PRECISE","STEEP","SURGICAL"};
+        for(int slot=0;slot<4;++slot){
+            juce::PopupMenu profiles;profiles.setLookAndFeel(&getLookAndFeel());
+            const int selectedProfile=juce::roundToInt(pval(processor_.apvts,processor_.domainCarveId(bandOrdinal,slot,editDomain,"steepness")));
+            for(int shape=0;shape<4;++shape)profiles.addItem(80+slot*4+shape,shapes[shape],true,shape==selectedProfile);
+            steepness.addSubMenu("C"+juce::String(slot+1),profiles);
+        }
+        menu.addSubMenu("CARVE STEEPNESS",steepness);
         menu.addItem(71,"REMOVE CARVE C"+juce::String(slot_+1));
         menu.addSeparator();
         menu.addItem(3,"REMOVE BAND");
@@ -1467,6 +1480,14 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
     menu.showMenuAsync(options,[safe,bandOrdinal,magnetNode,menuPeer,menuDomain,menuSlot,menuHz](int id){
             if(safe==nullptr||id<=0)return;
             auto& graph=*safe;
+            if(id>=80&&id<96){
+                if(graph.processor_.getCarveEditDomain()!=menuDomain)return;
+                const auto layout=graph.loadBandModel();if(!layout.bands[(size_t)bandOrdinal].present)return;
+                const int slot=(id-80)/4,profile=(id-80)%4;
+                graph.processor_.setCarveOccupied(bandOrdinal,slot,menuDomain);
+                change(graph.processor_,graph.processor_.domainCarveId(bandOrdinal,slot,menuDomain,"steepness"),(float)profile);
+                graph.repaint();return;
+            }
             if(id==70||id==71){
                 if(graph.processor_.getCarveEditDomain()!=menuDomain)return;
                 if(id==71){graph.processor_.removeCarve(bandOrdinal,menuSlot,menuDomain);graph.repaint();return;}

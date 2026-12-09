@@ -230,7 +230,7 @@ private:
     std::array<std::atomic<float>*,numSections> dynamicsModeParameters {}, dynamicsOffsetParameters {}, dynamicsRatioParameters {};
     std::array<std::atomic<float>*,numSections> bandMuteParameters {}, bandQParameters {};
     std::array<std::array<std::atomic<float>*, 7>, 28> carveParameters {};
-    std::array<std::array<std::atomic<float>*,8>,84> omnisCarveParameters_{};
+    std::array<std::array<std::atomic<float>*,9>,84> omnisCarveParameters_{};
     std::array<std::atomic<int>,28> legacyCarveRoute_{};
     std::atomic<int> carveEditDomain_{0};
     std::atomic<unsigned> carveRouteRevision_{0};

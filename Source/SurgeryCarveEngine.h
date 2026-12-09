@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <numbers>
 #include "ScalpelBandGain.h"
+#include "ExcaliburCarveFilter.h"
 
 namespace surgery {
 constexpr int kBandTerritories=7, kSlots=4, kCarves=kBandTerritories*kSlots;
@@ -25,6 +26,7 @@ struct CarveConfig {
     bool enabled=false, dynamic=false;
     double gainDb=0.0; // Signed EQ; legacy depth stays positive for old automation.
     bool independentChannel=false; // OMNIS records carry explicit processing domains.
+    int steepness=0;
 };
 class Biquad final {
 public:
@@ -92,7 +94,7 @@ public:
         c.q=std::clamp(c.q,0.3,96.0);
         c.thresholdDb=std::clamp(c.thresholdDb,-60.0,0.0);
         auto& n=nodes_[(size_t)(bandOrdinal*kEngineSlots+slot)];
-        const bool changed=n.config.hz!=c.hz||n.config.q!=c.q||n.config.depthDb!=c.depthDb||n.config.gainDb!=c.gainDb;
+        const bool changed=n.config.hz!=c.hz||n.config.q!=c.q||n.config.depthDb!=c.depthDb||n.config.gainDb!=c.gainDb||n.config.steepness!=c.steepness;
         n.config=c;
         if(changed)n.countdown=0;
     }
@@ -152,10 +154,10 @@ public:
             }
             n.mix=blendAlpha_*n.mix+(1.0-blendAlpha_)*target;
             const double yl=dl+n.mix*(n.eq[0].sample(dl)-dl);
+            const double yr=dr+n.mix*(n.eq[1].sample(dr)-dr);
             if(channel==Channel::mid)mid=yl;
             else if(channel==Channel::side)side=yl;
             else{
-                const double yr=dr+n.mix*(n.eq[1].sample(dr)-dr);
                 mid=(yl+yr)*0.5;side=(yl-yr)*0.5;
             }
         }
@@ -175,7 +177,8 @@ public:
 private:
     struct Node {
         CarveConfig config{};
-        std::array<Biquad,2> eq,detector;
+        std::array<excalibur::precision::LiveBell,2> eq;
+        std::array<Biquad,2> detector;
         double env=0,mix=0,hz=1000,q=2,depth=0,weight=0;
         bool running=false;
         int countdown=0;
@@ -184,7 +187,8 @@ private:
         return config.gainDb!=0.0?config.gainDb:-config.depthDb;
     }
     void update(Node& n) noexcept {
-        for(auto& f:n.eq)f.notch(sr_,n.hz,n.q,n.depth);
+        for(auto& f:n.eq)f.configure(sr_,std::clamp(n.hz,20.,std::min(20000.,sr_*.45)),
+            std::clamp(n.q,.3,96.),std::clamp(n.depth,-40.,40.),std::clamp(n.config.steepness,0,3));
         for(auto& f:n.detector)f.bandpass(sr_,n.hz,n.q);
     }
     std::array<Node,kBandTerritories*kEngineSlots> nodes_{};
