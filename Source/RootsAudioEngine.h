@@ -234,7 +234,8 @@ public:
     }
     Meter meter() const noexcept {return meter_;}
     int soloTransitionSamplesRemaining() const noexcept {return soloFadeLeft_;}
-    void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr, TrackDeltaSource* track=nullptr,surgery::CarveEngine* localShapes=nullptr,surgery::CarveEngine* legacyCarves=nullptr) noexcept {
+    void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr, TrackDeltaSource* track=nullptr,surgery::CarveEngine* localShapes=nullptr,surgery::CarveEngine* legacyCarves=nullptr,
+                 const std::array<Domain,kTerritories>* suppressionDomains=nullptr) noexcept {
         if(!l||!r||count==0)return;
         if(carves)carves->beginBlock();
         if(localShapes)localShapes->beginBlock();
@@ -361,9 +362,10 @@ public:
             for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
                 auto& node=nodes_[(size_t)(bandOrdinal*2)];
                 const double muted=node.presenceMix*node.muteMix;
-                const double midMuted=node.config.domain==Domain::side?0.0:muted;
-                const double sideMuted=node.config.domain==Domain::mid?0.0:muted;
-                const double monoWet=node.config.domain==Domain::mid?0.0:
+                const auto suppressionDomain=suppressionDomains?(*suppressionDomains)[(size_t)bandOrdinal]:node.config.domain;
+                const double midMuted=suppressionDomain==Domain::side?0.0:muted;
+                const double sideMuted=suppressionDomain==Domain::mid?0.0:muted;
+                const double monoWet=suppressionDomain==Domain::mid?0.0:
                     node.monoMix*node.enableMix*node.presenceMix;
                 const double sideWet=1.0-(1.0-sideMuted)*(1.0-monoWet);
                 // Skip the high-order filter while fully dry. Reset it once

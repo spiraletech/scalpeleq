@@ -389,6 +389,13 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
         for(int field=0;field<10;++field)
             omnisCarveParameters_[(size_t)((band*4+slot)*3+bank)][(size_t)field]=
                 apvts.getRawParameterValue(carveBankId(band,slot,bank,omnisFields[field]));
+    constexpr const char* polyFields[]{"gain_db","band_q","comp_offset","dynamics_mode","comp_ratio","detector","limit_amount"};
+    for(int band=0;band<7;++band)for(int bank=0;bank<4;++bank)
+        for(int field=0;field<7;++field)
+            polyBandParameters_[(size_t)(band*4+bank)][(size_t)field]=apvts.getRawParameterValue(polyBandBankId(band,bank,polyFields[field]));
+    for(int band=0;band<7;++band)for(int slot=0;slot<4;++slot)
+        for(int field=0;field<10;++field)
+            polyMasterCarveParameters_[(size_t)(band*4+slot)][(size_t)field]=apvts.getRawParameterValue(carveBankId(band,slot,3,omnisFields[field]));
     engineMode = apvts.getRawParameterValue("roots_engine_mode");
     bypassValue = apvts.getRawParameterValue("surgery_bypass");
     trimValue = apvts.getRawParameterValue("surgery_output_db");
@@ -1120,6 +1127,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
         band[0].store(-144.f);band[1].store(0.f);band[2].store(0.f);
     }
     bandTerritoriesEngine.prepare(sampleRate);
+    if(polyMatrix_)polyMatrix_->prepare(sampleRate);
     // Fixed-storage DECAY; no detection worker is required.
     decay_.prepare(sampleRate);
     carveEngine.prepare(sampleRate);
@@ -1637,6 +1645,61 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
 
 }
 
+void PRISMVSTAudioProcessor::setPolyMatrixForDiagnostics(bool enabled)
+{
+    if(enabled&&!polyMatrix_)polyMatrix_=std::make_unique<excalibur::poly::Matrix>();
+    if(!enabled)polyMatrix_.reset();
+}
+
+void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,unsigned soloMask) noexcept
+{
+    using namespace prism::bands::v2;
+    const auto& layout=realtimeBandModel_;
+    auto& matrix=*polyMatrix_;
+    analyzerChunkSoloMixed_=matrix.soloMask()!=soloMask||matrix.soloTransitionSamplesRemaining()>0;
+    matrix.setSoloMask(soloMask);
+    constexpr std::array<double,8> ratios{0,2,3,4,6,8,12,20};
+    for(int band=0;band<7;++band){
+        const auto& b=layout.bands[(size_t)band];
+        const auto& shared=bandTerritoryParameters[(size_t)band].values;
+        const int legacy=polyBandLegacyDomain_[(size_t)band].load();
+        for(int d=0;d<4;++d){
+            const int bank=excalibur::routing::polyStorage(legacy,d);
+            const auto& v=polyBandParameters_[(size_t)(band*4+bank)];
+            Config c;
+            c.present=b.present;c.enabled=shared[2]->load()>=.5f;
+            c.muted=bandMuteParameters[(size_t)band]->load()>=.5f;
+            const int mode=juce::roundToInt(v[3]->load());
+            c.comp=mode==2?Compressor::dynamics176E:mode==3?Compressor::dynamicsCE1B:Compressor::off;
+            c.compOffsetDb=v[2]->load();
+            c.compRatio=ratios[(size_t)juce::jlimit(0,7,juce::roundToInt(v[4]->load()))];
+            c.detector=static_cast<Detector>(juce::jlimit(0,3,juce::roundToInt(v[5]->load())));
+            // Shared PHASE applies once, in the legacy assigned stereo layer.
+            c.phase=d==0&&(int)b.domain==0&&shared[13]->load()>=.5f;
+            // Shared LIMIT gate, with its default amount applied only once.
+            const auto amount=v[6]->load();
+            c.limit=shared[15]->load()>=.5f?
+                (amount>.001f?juce::jlimit(0.f,1.f,amount*.01f):(d==legacy?.35f:0.f)):0.f;
+            matrix.configureBand(d,band,b.left,b.right,c,v[0]->load(),v[1]->load(),
+                                 shared[1]->load()>=.5f,static_cast<Domain>(b.domain));
+            for(int slot=0;slot<4;++slot){
+                const auto& cv=d==3?polyMasterCarveParameters_[(size_t)(band*4+slot)]:
+                    omnisCarveParameters_[(size_t)((band*4+slot)*3+
+                      excalibur::routing::storage(legacyCarveRoute_[(size_t)(band*4+slot)].load(),d))];
+                surgery::CarveConfig carve;
+                carve.enabled=cv[0]->load()>=.5f;carve.hz=cv[1]->load();carve.depthDb=cv[2]->load();
+                carve.q=cv[3]->load();carve.thresholdDb=cv[4]->load();carve.dynamic=cv[5]->load()>=.5f;
+                carve.gainDb=cv[6]->load();carve.steepness=juce::jlimit(0,3,juce::roundToInt(cv[8]->load()));
+                carve.filterType=juce::jlimit(0,9,juce::roundToInt(cv[9]->load()));
+                matrix.configureCarve(d,band,slot,carve);
+            }
+        }
+    }
+    if(buffer.getNumChannels()>=2)
+        matrix.process(buffer.getWritePointer(0),buffer.getWritePointer(1),(size_t)buffer.getNumSamples(),
+                       decay_.needsProcessing()?&decay_:nullptr);
+}
+
 void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch)
 {
     using namespace prism::bands::v2;
@@ -1691,6 +1754,9 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
             decayPowered&&band.present&&bandTerritoryParameters[(size_t)i].values[2]->load()>=.5f
             &&bandMuteParameters[(size_t)i]->load()<.5f&&decayParameters_[(size_t)i]->load()>=.5f);
     }
+    if(polyMatrix_){
+        processPolyMatrix(buffer,soloMask);
+    }else{
     for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
         bandTerritoriesEngine.setBandTerritoryGain(bandOrdinal,bandTerritoryParameters[(size_t)bandOrdinal].values[0]->load());
         bandTerritoriesEngine.setBandTerritoryQ(bandOrdinal,bandQParameters[(size_t)bandOrdinal]->load());
@@ -1761,7 +1827,8 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
         bandTerritoriesEngine.process(buffer.getWritePointer(0),buffer.getWritePointer(1),
                             (size_t)buffer.getNumSamples(),&signedCarveEngine,
                             decay_.needsProcessing()?&decay_:nullptr,&localShapeEngine_,&carveEngine);
-    const auto meters = bandTerritoriesEngine.meter();
+    }
+    const auto meters = polyMatrix_?polyMatrix_->meter(3):bandTerritoriesEngine.meter();
     bandTerritoryMeters[0].store(meters.correlation); bandTerritoryMeters[1].store(meters.midRms);
     bandTerritoryMeters[2].store(meters.sideRms); bandTerritoryMeters[3].store(meters.spaceApplied);
     bandTerritoryMeters[4].store(meters.largestGrDb);
@@ -1788,6 +1855,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
 void PRISMVSTAudioProcessor::resetWetPathForWake() noexcept
 {
     bandTerritoriesEngine.prepare(currentSampleRate);
+    if(polyMatrix_)polyMatrix_->prepare(currentSampleRate);
     carveEngine.prepare(currentSampleRate);
     signedCarveEngine.prepare(currentSampleRate);
     localShapeEngine_.prepare(currentSampleRate);

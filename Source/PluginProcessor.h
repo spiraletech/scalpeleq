@@ -10,6 +10,8 @@
 #include "ScalpelAnalyzerHealth.h"
 #include "ScalpelLoudness.h"
 #include "RootsAudioEngine.h"
+#include "ExcaliburPolyMatrix.h"
+#include <memory>
 #include "ExcaliburDecayAdapter.h"
 #include "ScalpelBandModel.h"
 #include "SurgeryCarveEngine.h"
@@ -123,6 +125,8 @@ public:
     static juce::String polyBandBankId(int band,int bank,const juce::String& suffix);
     juce::String polyBandId(int band,int logicalDomain,const juce::String& suffix) const;
     juce::String polyCarveId(int band,int slot,int logicalDomain,const juce::String& suffix) const;
+    // Research gate: set only while transport is stopped, before prepareToPlay.
+    void setPolyMatrixForDiagnostics(bool enabled);
     int getPolyBandLegacyDomain(int band) const noexcept {
         return band>=0&&band<numSections?polyBandLegacyDomain_[(size_t)band].load():-1;
     }
@@ -249,6 +253,10 @@ private:
     std::array<std::array<std::atomic<float>*,10>,84> omnisCarveParameters_{};
     std::array<std::atomic<int>,28> legacyCarveRoute_{};
     std::array<std::atomic<int>,numSections> polyBandLegacyDomain_{};
+    std::array<std::array<std::atomic<float>*,7>,28> polyBandParameters_{};
+    std::array<std::array<std::atomic<float>*,10>,28> polyMasterCarveParameters_{};
+    std::unique_ptr<excalibur::poly::Matrix> polyMatrix_;
+    void processPolyMatrix(juce::AudioBuffer<float>& buffer,unsigned soloMask) noexcept;
     std::atomic<int> carveEditDomain_{3};
     std::atomic<unsigned> carveRouteRevision_{0};
     std::atomic<float>* engineMode = nullptr;

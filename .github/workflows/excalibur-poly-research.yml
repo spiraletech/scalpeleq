@@ -1,0 +1,31 @@
+name: POLYPRECISION research - Windows verification
+on:
+  push:
+    branches:
+      - research/excalibur-r13-polyprecision
+permissions:
+  contents: read
+concurrency:
+  group: poly-research-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DPRISMVST_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+      - name: Native regression
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Research evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: POLYPRECISION-regression-${{ github.sha }}
+          path: |
+            build/Testing/Temporary/
+            build/**/*.csv
+          if-no-files-found: warn

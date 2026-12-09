@@ -134,6 +134,39 @@ int main(int argc,char** argv)
            std::abs(recalled.apvts.getRawParameterValue(recalled.polyCarveId(0,0,3,"gain_db"))->load())>.01f)return 82;
         std::cout<<"R13.1 memory: "<<ids.size()<<" unique parameter IDs, four-bank recall and legacy route migration PASS\n";
     }
+    // R13.3A: explicitly opt into the research-only native signal path.
+    // Parameter writes are through the real APVTS banks, not a mock.
+    {
+        auto p=std::make_unique<PRISMVSTAudioProcessor>();
+        p->setPolyMatrixForDiagnostics(true);
+        p->prepareToPlay(48000,512);
+        constexpr int band=4;
+        if(!setActual(*p,p->polyBandId(band,2,"gain_db"),6.f))return 83;
+        const double hz=std::round(std::sqrt(prism::bands::v2::Engine::defaults[band*2]*
+                                             prism::bands::v2::Engine::defaults[band*2+1]));
+        juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
+        double inM=0,inS=0,outM=0,outS=0;
+        for(int n=0;n<192;++n){
+            for(int i=0;i<512;++i){
+                const double phase=2.*juce::MathConstants<double>::pi*hz*(n*512+i)/48000.;
+                const double m=.005*std::sin(phase),s=.003*std::cos(phase);
+                audio.setSample(0,i,float(m+s));audio.setSample(1,i,float(m-s));
+                if(n>=96){inM+=m*m;inS+=s*s;}
+            }
+            p->processBlock(audio,midi);
+            if(n>=96)for(int i=0;i<512;++i){
+                const double m=.5*(audio.getSample(0,i)+audio.getSample(1,i));
+                const double s=.5*(audio.getSample(0,i)-audio.getSample(1,i));
+                outM+=m*m;outS+=s*s;
+            }
+        }
+        const double m=10.*std::log10(outM/inM),s=10.*std::log10(outS/inS);
+        if(!std::isfinite(m)||!std::isfinite(s)||std::abs(m)>.08||std::abs(s-6.)>.08){
+            std::cerr<<"R13 native APVTS matrix side gain "<<m<<" "<<s<<"\n";return 83;
+        }
+        p->releaseResources();
+        std::cout<<"R13 native APVTS SIDE gain isolation PASS\n";
+    }
     // New/reset CARVEs start at 0% tightness without migrating existing Q.
     {
         PRISMVSTAudioProcessor p;
