@@ -48,17 +48,18 @@ enum class RoutingValidity : unsigned { unknown, mixed, settled };
 struct RoutingContext {
     std::uint64_t token=0;
     static RoutingContext make(int projection,int master,unsigned solo,
-                               bool known,bool transition,std::uint64_t revision) noexcept {
+                               bool known,bool transition,std::uint64_t revision,bool input=false) noexcept {
         return { (revision<<16) | (static_cast<std::uint64_t>(projection)&3u)
             | ((static_cast<std::uint64_t>(master)&3u)<<2)
             | ((static_cast<std::uint64_t>(solo)&127u)<<4)
-            | (known?1ull<<11:0) | (transition?1ull<<12:0) };
+            | (known?1ull<<11:0) | (transition?1ull<<12:0) | (input?1ull<<13:0) };
     }
     int projection() const noexcept {return static_cast<int>(token&3u);}
     int master() const noexcept {return static_cast<int>((token>>2)&3u);}
     unsigned soloMask() const noexcept {return static_cast<unsigned>((token>>4)&127u);}
     bool known() const noexcept {return (token&(1ull<<11))!=0;}
     bool transitioning() const noexcept {return (token&(1ull<<12))!=0;}
+    bool input() const noexcept {return (token&(1ull<<13))!=0;}
     std::uint64_t revision() const noexcept {return token>>16;}
 };
 template<int Window> class RoutingWindow {
@@ -175,6 +176,13 @@ public:
         descriptorReleased_.store(0,std::memory_order_relaxed);
         descriptorPublished_.store(0,std::memory_order_relaxed);
         lossEnd_.store(0,std::memory_order_relaxed);
+    }
+    // Producer-only deliberate discontinuity; invalidate every older FFT window.
+    // Does not report an intentional suspension/source switch as queue overflow.
+    void skip(int count) noexcept {
+        if(count<=0)return;
+        position_+=static_cast<std::uint64_t>(count);
+        lossEnd_.store(position_,std::memory_order_release);
     }
     int push(const float* left,const float* right,int requested,RoutingContext routing) noexcept {
         if(requested<=0)return 0;

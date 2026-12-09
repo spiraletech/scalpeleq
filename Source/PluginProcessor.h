@@ -31,6 +31,7 @@ public:
     void releaseResources() override;
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -142,6 +143,9 @@ public:
     void setAnalyzerDomain(int domain) noexcept { analyzerDomain_.store(juce::jlimit(0,2,domain)); }
     int getMasterDomain() const noexcept { return juce::roundToInt(masterDomainValue_->load()); }
     int getAnalyzerDomain() const noexcept { return measuredAnalyzerDomain_.load(); }
+    bool wantsInputAnalysis() const noexcept {return inputAnalysis_.load();}
+    void setInputAnalysis(bool input) noexcept {inputAnalysis_.store(input);}
+
     float getCarveGainDb(int bandOrdinal,int slot) const noexcept {
         const auto index=(size_t)(bandOrdinal*4+slot);
         const auto signedGain=carveGainParameters[index]->load();
@@ -250,6 +254,12 @@ private:
     std::atomic<std::uint64_t> bandPeakRevision_ {0};
     juce::SmoothedValue<float> outputTrimSmoother, bypassMix, masterMidGain_, masterSideGain_;
     juce::AudioBuffer<float> dryScratch;
+    bool wetAsleep_=false; // audio thread only
+    int warmupRemaining_=0;
+    int previousAnalyzerSource_=-1;
+    std::atomic<bool> inputAnalysis_{true};
+    void resetWetPathForWake() noexcept;
+    void processAudioBlock(juce::AudioBuffer<float>&,bool hostBypass);
     prism::bands::v2::Engine bandTerritoriesEngine;
     std::array<std::atomic<float>*,numSections> decayParameters_{};
     excalibur::orca::NativeDecay decay_;

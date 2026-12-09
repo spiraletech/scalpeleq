@@ -1027,6 +1027,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     outputTrimSmoother.setCurrentAndTargetValue(toGain(trimValue->load()));
     bypassMix.reset(sampleRate, 0.005);
     bypassMix.setCurrentAndTargetValue(bypassValue->load() >= 0.5f ? 1.0f : 0.0f);
+    wetAsleep_=bypassMix.getCurrentValue()>=1.f;warmupRemaining_=0;previousAnalyzerSource_=-1;
     inputPeakDb.store(kFloorDb); peakDb.store(kFloorDb); gainReductionDb.store(0);
     loudLivePublication_.reset();
     loudIntegratedPublication_.reset();
@@ -1692,7 +1693,27 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     gainReductionDb.store((float)meters.largestGrDb);
 }
 
+// Only fixed-storage DSP objects are reset here. Do not call prepareToPlay,
+// which owns JUCE buffers, analyzer queues and worker lifecycle.
+void PRISMVSTAudioProcessor::resetWetPathForWake() noexcept
+{
+    bandTerritoriesEngine.prepare(currentSampleRate);
+    carveEngine.prepare(currentSampleRate);
+    signedCarveEngine.prepare(currentSampleRate);
+    decay_.reset();
+    for(auto& section:sectionStates)section={};
+    for(auto& pair:splitters)for(auto& filter:pair)filter.reset();
+    for(auto& bank:compensators)for(auto& pair:bank)for(auto& filter:pair)filter.reset();
+}
 void PRISMVSTAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    processAudioBlock(buffer,false);
+}
+void PRISMVSTAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    processAudioBlock(buffer,true);
+}
+void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,bool hostBypass)
 {
     juce::ScopedNoDenormals noDenormals;
     if (buffer.getNumSamples() == 0 || buffer.getNumChannels() < 2) return;
@@ -1714,13 +1735,35 @@ void PRISMVSTAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     const int masterDomain=getMasterDomain();
     masterMidGain_.setTargetValue(masterDomain==2?0.f:1.f);
     masterSideGain_.setTargetValue(masterDomain==1?0.f:1.f);
-    bypassMix.setTargetValue(bypassValue->load() >= 0.5f ? 1.0f : 0.0f);
+    const bool powerOff=hostBypass||bypassValue->load()>=.5f;
+    // Host bypass callback is immediately dry; the graphical power control
+    // uses the established five-millisecond transition.
+    if(hostBypass)bypassMix.setCurrentAndTargetValue(1.f);
+    if(powerOff){warmupRemaining_=0;bypassMix.setTargetValue(1.f);}
+    else if(wetAsleep_){
+        resetWetPathForWake();wetAsleep_=false;
+        warmupRemaining_=std::max(1,(int)std::lround(currentSampleRate*.005));
+        bypassMix.setCurrentAndTargetValue(1.f);
+    }
+    if(!powerOff&&warmupRemaining_==0)bypassMix.setTargetValue(0.f);
     const auto bandPeakEpoch = bandPeakEpoch_.load(std::memory_order_acquire);
     const int capacity = dryScratch.getNumSamples();
     if (capacity <= 0) return;
-    for (int offset = 0; offset < buffer.getNumSamples(); offset += capacity)
+    for(int offset=0;offset<buffer.getNumSamples();)
     {
-        const int count = juce::jmin(capacity, buffer.getNumSamples() - offset);
+        int count=juce::jmin(capacity,buffer.getNumSamples()-offset);
+        if(powerOff&&bypassMix.getCurrentValue()>=1.f){
+            if(!wetAsleep_){decay_.reset();wetAsleep_=true;}
+            // No wet DSP or FFT input while fully powered off.
+            analyzerTransport_.skip(count);previousAnalyzerSource_=-1;
+            outputTrimSmoother.skip(count);masterMidGain_.skip(count);masterSideGain_.skip(count);
+            offset+=count;continue;
+        }
+        const bool warming=!powerOff&&warmupRemaining_>0;
+        if(warming)count=std::min(count,warmupRemaining_);
+        // Split the shutdown ramp at its exact end; avoid running the wet
+        // engine for an arbitrarily large host buffer after reaching dry.
+        if(powerOff&&bypassMix.isSmoothing())count=std::min(count,std::max(1,(int)std::ceil(currentSampleRate*.005)));
         for (int c = 0; c < 2; ++c)
             dryScratch.copyFrom(c, 0, buffer, c, offset, count);
         float* channels[] = { buffer.getWritePointer(0, offset), buffer.getWritePointer(1, offset) };
@@ -1734,9 +1777,18 @@ void PRISMVSTAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             processSevenSectionEngine(chunk);
         }
         const unsigned capturedSolo=modern?bandTerritoriesEngine.bandSoloMask():getBandSoloMask();
-        const int projection=(masterDomain!=0||capturedSolo!=0)?masterDomain:analyzerDomain_.load();
-        const auto routing=scalpel::analysis::RoutingContext::make(projection,masterDomain,capturedSolo,
-            modern&&!bypassed,transitioning||(modern&&analyzerChunkSoloMixed_),modern?analyzerLayoutRevision_:0);
+        // Explicit SOLO is an output audition; normal INPUT mode reads the
+        // untouched source. Output analysis remains available for comparison.
+        const bool input=inputAnalysis_.load()&&capturedSolo==0;
+        const int source=input?1:0;
+        if(source!=previousAnalyzerSource_){
+            analyzerTransport_.skip(1);previousAnalyzerSource_=source;
+        }
+        const int projection=input?analyzerDomain_.load():
+            ((masterDomain!=0||capturedSolo!=0)?masterDomain:analyzerDomain_.load());
+        const auto routing=scalpel::analysis::RoutingContext::make(projection,input?0:masterDomain,capturedSolo,
+            modern&&(input||!bypassed),!input&&(transitioning||warming||(modern&&analyzerChunkSoloMixed_)),
+            modern?analyzerLayoutRevision_:0,input);
         for (int i = 0; i < count; ++i)
         {
             const float gain=outputTrimSmoother.getNextValue();
@@ -1752,7 +1804,22 @@ void PRISMVSTAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             channels[0][i]=bypass>=1.f?dryL:wetL+bypass*(dryL-wetL);
             channels[1][i]=bypass>=1.f?dryR:wetR+bypass*(dryR-wetR);
         }
-        pushAnalyzerSamples(chunk,routing);
+        if(input){
+            float* raw[]={dryScratch.getWritePointer(0),dryScratch.getWritePointer(1)};
+            juce::AudioBuffer<float> rawChunk(raw,2,count);
+            pushAnalyzerSamples(rawChunk,routing);
+        }else pushAnalyzerSamples(chunk,routing);
+        offset+=count;
+        if(warming){
+            warmupRemaining_-=count;
+            if(warmupRemaining_==0)bypassMix.setTargetValue(0.f);
+        }
+    }
+    if(powerOff&&bypassMix.getCurrentValue()>=1.f){
+        if(!wetAsleep_){decay_.reset();wetAsleep_=true;}
+        // Discard the final partially powered analyzer window immediately.
+        if(previousAnalyzerSource_>=0){analyzerTransport_.skip(1);previousAnalyzerSource_=-1;}
+        for(auto& values:bandDynamics_){values[0].store(-144.f);values[1].store(0.f);values[2].store(0.f);}
     }
     updateMeters(buffer, bandPeakEpoch);
 }
@@ -1779,6 +1846,7 @@ void PRISMVSTAudioProcessor::getStateInformation(juce::MemoryBlock& dest)
         writeMagneticMetadata(*xml);
         xml->setAttribute("excaliburCarveSchema",1);
         xml->setAttribute("excaliburEditDomain",getCarveEditDomain());
+        xml->setAttribute("excaliburInputAnalysis",wantsInputAnalysis()?1:0);
         for(int i=0;i<28;++i)xml->setAttribute("excaliburLegacyCarveRoute"+juce::String(i),legacyCarveRoute_[(size_t)i].load());
         copyXmlToBinary(*xml, dest);
     }
@@ -1962,6 +2030,7 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             for(int i=0;i<28;++i)legacyCarveRoute_[(size_t)i].store(recalledRoutes[(size_t)i]);
             setCarveEditDomain(xml->getIntAttribute("excaliburEditDomain",0));
+            setInputAnalysis(xml->getIntAttribute("excaliburInputAnalysis",1)!=0);
             carveRouteRevision_.fetch_add(1);
             readMagneticMetadata(*xml);
             magneticEditSequence.fetch_add(1);

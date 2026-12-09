@@ -272,8 +272,9 @@ void BandsGraph::updateAnalyzer(
         }
         return;
     }
-    if(displayDomain_!=measuredDomain){
-        displayDomain_=measuredDomain;
+    const bool measuredInput=context&&context->routing.input();
+    if(displayDomain_!=measuredDomain||displayInput_!=measuredInput){
+        displayDomain_=measuredDomain;displayInput_=measuredInput;
         routingBlendRemaining_=.060;
         repaint();
     }
@@ -1077,7 +1078,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
 
     const auto domain=displayDomain_;
     const auto peak=peakReadouts_[(size_t)selectedBandTerritory];
-    const juce::String output=domain==1?"MID OUT":domain==2?"SIDE OUT":"STEREO OUT";
+    const juce::String output=(domain==1?juce::String("MID"):domain==2?juce::String("SIDE"):juce::String("STEREO"))+
+        (displayInput_?" IN":" OUT");
     const juce::String info=output+"  /  BAND "+juce::String(selectedBandTerritory+1)+
         " PEAK "+(peak<=-140.f?juce::String("--"):juce::String(peak,1)+" dBFS");
     g.setColour(juce::Colours::white.withAlpha(.82f));
@@ -1630,11 +1632,15 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         addAndMakeVisible(b);
     }
     masterLabel_.setComponentID("master-caption");
-    masterLabel_.setText("MASTER",juce::dontSendNotification);
+    masterLabel_.setText("EDIT",juce::dontSendNotification);
     masterLabel_.setJustificationType(juce::Justification::centred);
     masterLabel_.setFont(juce::Font(juce::FontOptions("Segoe UI",13.f,juce::Font::bold)));
     masterLabel_.setColour(juce::Label::textColourId,juce::Colour(0xffcdd3da));
     addAndMakeVisible(masterLabel_);
+    analysisSource_.setComponentID("analyzer-source");
+    analysisSource_.setTooltip("Select raw input or processed output spectrum. SOLO always displays output audition.");
+    analysisSource_.onClick=[this]{processor_.setInputAnalysis(!processor_.wantsInputAnalysis());timerCallback();};
+    addAndMakeVisible(analysisSource_);
     const char* domains[]{"STEREO","MID","SIDE"};
     for(int i=0;i<3;++i){
         auto& button=masterButtons_[(size_t)i];
@@ -1791,7 +1797,11 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     save_.onClick=[this]{choosePreset(true);};
     load_.onClick=[this]{choosePreset(false);};
     output_.setSliderStyle(juce::Slider::LinearHorizontal);
-    output_.setTextBoxStyle(juce::Slider::TextBoxRight,false,68,22);
+    output_.setTextBoxStyle(juce::Slider::TextBoxBelow,false,118,20);
+    output_.setComponentID("master-output-trim");
+    output_.setNumDecimalPlacesToDisplay(1);
+    output_.setColour(juce::Slider::trackColourId,juce::Colour(0xff9ba7b0));
+    output_.setColour(juce::Slider::thumbColourId,juce::Colour(0xffe2e6eb));
     output_.setTextValueSuffix(" dB");output_.setDoubleClickReturnValue(true,0.0);
     output_.setTooltip("Output trim with 20 ms smoothing. Double-click for unity.");
     outputLabel_.setText("OUTPUT",juce::dontSendNotification);
@@ -1804,7 +1814,9 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         button->setVisible(false);
     peakHold_.setVisible(true);
     peakHold_.setButtonText("RESET");
-    output_.setVisible(false);outputLabel_.setVisible(false);
+    output_.setVisible(true);outputLabel_.setVisible(true);
+    outputLabel_.setJustificationType(juce::Justification::centred);
+    outputLabel_.setText("MASTER OUTPUT",juce::dontSendNotification);
     bindNode(0);setMode(0);
     // Host resize handles remain available without JUCE's generic corner grip.
     // Every user resize is snap-locked to the approved 224:131 rack face and
@@ -2139,6 +2151,10 @@ void BandsEditor::timerCallback(){
     for(auto* b:{&mono_,&solo_,&phase_,&limit_,&on_,&off_,&carveOn_,&carveOff_,&heatToggle_,&freezeButton_,&vitalButton_})b->advanceClack(auraNow,clackReduced);
     for(auto& b:modeButtons_)b.advanceClack(auraNow,clackReduced);
     for(auto& b:masterButtons_)b.advanceClack(auraNow,clackReduced);
+    analysisSource_.advanceClack(auraNow,clackReduced);
+    const bool soloOutput=processor_.getBandSoloMask()!=0;
+    analysisSource_.setButtonText(soloOutput?"SOLO OUT":processor_.wantsInputAnalysis()?"INPUT":"OUTPUT");
+    analysisSource_.setEnabled(!soloOutput);
     for(auto* b:{&graphPower_,&xrayButton_,&peakHold_})b->advanceClack(auraNow,clackReduced);
     for(auto& b:carveSlotButtons_)b.advanceClack(auraNow,clackReduced);
     for(int i:{0,1,3})opticalButtons_[(size_t)i].advanceClack(auraNow,clackReduced);
@@ -2318,6 +2334,10 @@ void BandsEditor::layoutRack(){
     for(int i=0;i<3;++i){modeButtons_[(size_t)i].setBounds(scalpel::reference::tab(scalpel::reference::modePages[(size_t)i]));masterButtons_[(size_t)i].setBounds(scalpel::reference::masterButton(i));}
     masterLabel_.setBounds(21,170,89,20);graphPower_.setBounds(33,394,64,34);graphPower_.toFront(false);
     xrayButton_.setBounds(1084,190,124,34);peakHold_.setBounds(1084,362,124,34);
+    analysisSource_.setBounds(21,345,89,30);
+    outputLabel_.setBounds(1084,296,124,18);
+    output_.setBounds(1084,315,124,42);
+    output_.toFront(false);outputLabel_.toFront(false);
     // Integer native hit rectangles with fractional logical translation retain the
     // accepted centers; body and hit testing use the same component transform.
     const auto place=[&](juce::Component& c,juce::Rectangle<float> r){

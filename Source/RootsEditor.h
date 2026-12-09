@@ -311,6 +311,7 @@ private:
     int mode_=0,slot_=0;
     surgery::LiveSpectrumEnvelope<PRISMVSTAudioProcessor::labBars> spectrumEnvelope_;
     int displayDomain_=0;
+    bool displayInput_=false;
     unsigned lastSoloGraphMask_=0;
     double routingBlendRemaining_=0.0;
     unsigned displayTraceSoloMask_=0; // trace association; independent of live control visibility
@@ -446,6 +447,7 @@ private:
     int boundEditDomain_=-1;
     unsigned boundCarveRevision_=0;
     juce::Label masterLabel_;
+    OmnisClackButton analysisSource_{"INPUT"};
     std::array<OmnisClackButton,4> carveSlotButtons_;
     juce::Slider carveFrequency_,carveDepth_;
     SurgeryFineWheelSlider carveQ_;
