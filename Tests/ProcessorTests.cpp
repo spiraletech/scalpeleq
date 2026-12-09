@@ -85,6 +85,7 @@ int main(int argc,char** argv)
     if(argc>1&&juce::String(argv[1])=="--aura-c01")return verifyScalpelAuraNative()?0:77;
 #if JUCE_WINDOWS && JUCE_PLUGINHOST_VST3
     if(argc>2&&juce::String(argv[1])=="--capture-vst3")return captureScalpelModule(argv[2])?0:76;
+    if(argc>2&&juce::String(argv[1])=="--poly-host")return verifyPolyHostedAudio(argv[2])?0:84;
 #endif
     // R13.1 memory proof: unique IDs, independent writes, state recall, and
     // migration of legacy band gain to the original processing domain.
@@ -168,6 +169,33 @@ int main(int argc,char** argv)
         }
         p->releaseResources();
         std::cout<<"R13 native APVTS SIDE gain isolation PASS\n";
+    }
+    // Older saved sessions preserve the exact legacy processing route.
+    {
+        auto old=std::make_unique<PRISMVSTAudioProcessor>();
+        auto recalled=std::make_unique<PRISMVSTAudioProcessor>();
+        if(!setActual(*old,PRISMVSTAudioProcessor::bandTerritoryGainId(4),6.f))return 85;
+        juce::MemoryBlock state;old->getStateInformation(state);
+        auto xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),(int)state.getSize());
+        if(!xml)return 85;
+        xml->removeAttribute("excaliburMatrixEnabled");xml->removeAttribute("excaliburPolyMemorySchema");
+        juce::AudioProcessor::copyXmlToBinary(*xml,state);
+        recalled->setPolyMatrixForDiagnostics(true);
+        recalled->setStateInformation(state.getData(),(int)state.getSize());
+        if(recalled->isPolyMatrixActive())return 85;
+        old->prepareToPlay(48000,512);recalled->prepareToPlay(48000,512);
+        juce::AudioBuffer<float> a(2,512),b(2,512);juce::MidiBuffer midi;
+        for(int n=0;n<96;++n){
+            for(int i=0;i<512;++i){
+                const float x=.03f*std::sin(.13*(n*512+i)),y=.02f*std::cos(.19*(n*512+i));
+                a.setSample(0,i,x+y);a.setSample(1,i,x-y);
+            }
+            b.makeCopyOf(a,true);old->processBlock(a,midi);recalled->processBlock(b,midi);
+            for(int ch=0;ch<2;++ch)for(int i=0;i<512;++i)
+                if(a.getSample(ch,i)!=b.getSample(ch,i)){std::cerr<<"Legacy path mismatch\n";return 85;}
+        }
+        old->releaseResources();recalled->releaseResources();
+        std::cout<<"Legacy recall identical sample-for-sample PASS\n";
     }
     // New/reset CARVEs start at 0% tightness without migrating existing Q.
     {

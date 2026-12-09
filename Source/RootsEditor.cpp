@@ -1710,7 +1710,8 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     const int recalledDomain=processor_.getMasterDomain();
     monitorView_=recalledDomain==1?MonitorView::mid:recalledDomain==2?MonitorView::side:
         processor_.getCarveEditDomain()==0?MonitorView::stereo:MonitorView::master;
-    processor_.setCarveEditDomain(recalledDomain==0?(monitorView_==MonitorView::stereo?0:3):recalledDomain);
+    if(!processor_.isPolyMatrixActive())
+        processor_.setCarveEditDomain(recalledDomain==0?(monitorView_==MonitorView::stereo?0:3):recalledDomain);
     graph_.refreshCarveDomain();
     const char* domains[]{"STEREO","MID","SIDE"};
     for(int i=0;i<3;++i){
@@ -2271,7 +2272,10 @@ void BandsEditor::selectMonitorView(MonitorView view){
     // choices are equally exclusive and leave the master button unlit.
     monitorView_=view;
     const int domain=view==MonitorView::mid?1:view==MonitorView::side?2:0;
-    processor_.selectMasterMonitor(domain);
+    // In MATRIX, editing a different lane must not audition it or change
+    // the full processed signal. MASTER retains its explicit solo override.
+    if(!processor_.isPolyMatrixActive()||view==MonitorView::master)
+        processor_.selectMasterMonitor(domain);
     processor_.setCarveEditDomain(view==MonitorView::master?3:domain);
     processor_.setAnalyzerDomain(domain);
     processor_.setInputAnalysis(false);
@@ -2281,11 +2285,16 @@ void BandsEditor::refreshMonitorButtons(){
     // Follow host routing, retaining explicit STEREO when the full domain
     // is unchanged. Returning from MID/SIDE to full defaults to MASTER.
     const int domain=processor_.getMasterDomain();
-    if(domain==1)monitorView_=MonitorView::mid;
-    else if(domain==2)monitorView_=MonitorView::side;
-    else monitorView_=processor_.getCarveEditDomain()==0?MonitorView::stereo:MonitorView::master;
-    const int logical=monitorView_==MonitorView::master?3:domain;
-    if(processor_.getCarveEditDomain()!=logical)processor_.setCarveEditDomain(logical);
+    if(processor_.isPolyMatrixActive()){
+        const int logical=processor_.getCarveEditDomain();
+        monitorView_=logical==3?MonitorView::master:static_cast<MonitorView>(logical+1);
+    }else{
+        if(domain==1)monitorView_=MonitorView::mid;
+        else if(domain==2)monitorView_=MonitorView::side;
+        else monitorView_=processor_.getCarveEditDomain()==0?MonitorView::stereo:MonitorView::master;
+        const int logical=monitorView_==MonitorView::master?3:domain;
+        if(processor_.getCarveEditDomain()!=logical)processor_.setCarveEditDomain(logical);
+    }
     const bool audition=processor_.getAuditionSoloMask()!=0;
     masterLabel_.setToggleState(!audition&&monitorView_==MonitorView::master,juce::dontSendNotification);
     for(int i=0;i<3;++i)
@@ -2368,7 +2377,8 @@ thresholdLabel_.setText("COMP CONTROL",
     // alone must never light another monitor control.
     // Follow the validated routing snapshot; rejected automation must not
     // project a different analyzer domain than the accepted band layout.
-    processor_.setAnalyzerDomain(processor_.getMasterDomain());
+    processor_.setAnalyzerDomain(processor_.isPolyMatrixActive()?
+        (editDomain==3?0:editDomain):processor_.getMasterDomain());
     int measuredDomain=0;
     scalpel::analysis::AnalyzerFrameContext frameContext;
     processor_.copyPrismLabBars(bars,peaks,measuredDomain,&frameContext);

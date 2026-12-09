@@ -9,6 +9,55 @@
 #endif
 #include <windows.h>
 
+// Hosted research gate: no access to the processor's diagnostic switch.
+// Exercise the compiled VST3 through ordinary host parameter and audio APIs.
+inline bool verifyPolyHostedAudio(const juce::String& modulePath){
+    juce::AudioPluginFormatManager formats;formats.addFormat(new juce::VST3PluginFormat());
+    juce::OwnedArray<juce::PluginDescription> types;
+    formats.getFormat(0)->findAllTypesForFile(types,modulePath);
+    if(types.isEmpty()){
+        const auto bundle=juce::File(modulePath).getParentDirectory().getParentDirectory().getParentDirectory();
+        formats.getFormat(0)->findAllTypesForFile(types,bundle.getFullPathName());
+    }
+    if(types.isEmpty())return false;
+    juce::String error;auto plugin=formats.createPluginInstance(*types[0],48000,512,error);
+    if(!plugin){std::cerr<<error<<'\n';return false;}
+    plugin->prepareToPlay(48000,512);
+    const auto set=[&](const juce::String& name,float db){
+        for(auto* p:plugin->getParameters())if(p->getName(128)==name){
+            p->beginChangeGesture();p->setValueNotifyingHost(p->getValueForText(juce::String(db)));p->endChangeGesture();return true;
+        }
+        std::cerr<<"MATRIX hosted missing parameter "<<name<<'\n';return false;
+    };
+    juce::AudioBuffer<float> buffer(2,512);juce::MidiBuffer midi;
+    auto measure=[&](double expectedMid,double expectedSide){
+        double inM=0,inS=0,outM=0,outS=0;
+        const auto start=juce::Time::getMillisecondCounterHiRes();
+        for(int n=0;n<192;++n){
+            for(int i=0;i<512;++i){
+                const double phase=2.*juce::MathConstants<double>::pi*1000.*(n*512+i)/48000.;
+                const double m=.005*std::sin(phase),s=.003*std::cos(phase);
+                buffer.setSample(0,i,float(m+s));buffer.setSample(1,i,float(m-s));
+                if(n>=96){inM+=m*m;inS+=s*s;}
+            }
+            plugin->processBlock(buffer,midi);
+            if(n>=96)for(int i=0;i<512;++i){
+                const double m=.5*(buffer.getSample(0,i)+buffer.getSample(1,i));
+                const double s=.5*(buffer.getSample(0,i)-buffer.getSample(1,i));
+                outM+=m*m;outS+=s*s;
+            }
+        }
+        const double m=10.*std::log10(outM/inM),s=10.*std::log10(outS/inS);
+        std::cout<<"MATRIX hosted measured MID="<<m<<" SIDE="<<s<<" elapsed_ms="<<juce::Time::getMillisecondCounterHiRes()-start<<'\n';
+        return std::isfinite(m)&&std::isfinite(s)&&std::abs(m-expectedMid)<.08&&std::abs(s-expectedSide)<.08;
+    };
+    const bool ok=measure(0.,0.)&&set("BAND 5 Poly Bank 2 Gain",6.)&&measure(0.,6.)&&
+        set("BAND 5 Poly Bank 3 Gain",3.)&&measure(3.,9.)&&
+        set("BAND 5 Poly Bank 1 Gain",-3.)&&measure(0.,9.)&&
+        set("BAND 5 Gain",2.)&&measure(2.,11.);
+    plugin->releaseResources();return ok;
+}
+
 // Loads the built VST3 in a real JUCE host. Captures native window pixels,
 // including its embedded HWND; Component snapshots alone miss hosted HWNDs.
 inline bool captureScalpelModule(const juce::String& modulePath){

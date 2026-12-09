@@ -127,6 +127,7 @@ public:
     juce::String polyCarveId(int band,int slot,int logicalDomain,const juce::String& suffix) const;
     // Research gate: set only while transport is stopped, before prepareToPlay.
     void setPolyMatrixForDiagnostics(bool enabled);
+    bool isPolyMatrixActive() const noexcept {return polyMatrixEnabled_.load();}
     int getPolyBandLegacyDomain(int band) const noexcept {
         return band>=0&&band<numSections?polyBandLegacyDomain_[(size_t)band].load():-1;
     }
@@ -136,7 +137,12 @@ public:
     }
     int getCarveEditDomain() const noexcept {return carveEditDomain_.load();}
     void setCarveEditDomain(int d) noexcept {carveEditDomain_.store(juce::jlimit(0,3,d));}
-    juce::String editBandId(int band,const juce::String& suffix) const {return polyBandId(band,getCarveEditDomain(),suffix);}
+    juce::String editBandId(int band,const juce::String& suffix) const {
+#if defined(SCALPEL_POLY_RESEARCH_BUILD)
+        if(!isPolyMatrixActive())return polyBandBankId(band,0,suffix);
+#endif
+        return polyBandId(band,getCarveEditDomain(),suffix);
+    }
     unsigned getCarveRouteRevision() const noexcept {return carveRouteRevision_.load();}
     float getEditCarveGainDb(int band,int slot) const;
     bool isCarveOccupied(int band,int slot,int domain) const;
@@ -256,6 +262,7 @@ private:
     std::array<std::array<std::atomic<float>*,7>,28> polyBandParameters_{};
     std::array<std::array<std::atomic<float>*,10>,28> polyMasterCarveParameters_{};
     std::unique_ptr<excalibur::poly::Matrix> polyMatrix_;
+    std::atomic<bool> polyMatrixEnabled_{false};
     void processPolyMatrix(juce::AudioBuffer<float>& buffer,unsigned soloMask) noexcept;
     std::atomic<int> carveEditDomain_{3};
     std::atomic<unsigned> carveRouteRevision_{0};

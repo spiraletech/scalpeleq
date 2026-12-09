@@ -46,6 +46,10 @@ juce_add_plugin(PRISMVST
   COPY_PLUGIN_AFTER_BUILD FALSE
 )
 
+option(SCALPEL_POLY_RESEARCH_BUILD "Activate experimental MATRIX in new VST3 instances only" OFF)
+if(SCALPEL_POLY_RESEARCH_BUILD)
+  target_compile_definitions(PRISMVST PRIVATE SCALPEL_POLY_RESEARCH_BUILD=1)
+endif()
 juce_generate_juce_header(PRISMVST)
 # Pinned upstream artwork used solely by the inherited JUKE renderer. The
 # standalone Scalpel UI itself is vector-drawn; binary assets will be promoted
@@ -268,6 +272,10 @@ if(PRISMVST_BUILD_TESTS)
     target_compile_definitions(prismvst_tests PRIVATE JUCE_PLUGINHOST_VST3=1)
     add_test(NAME scalpel_vst3_native_capture COMMAND prismvst_tests --capture-vst3 $<TARGET_FILE:PRISMVST_VST3>)
     set_tests_properties(scalpel_vst3_native_capture PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+    if(SCALPEL_POLY_RESEARCH_BUILD)
+      add_test(NAME scalpel_poly_hosted_audio COMMAND prismvst_tests --poly-host $<TARGET_FILE:PRISMVST_VST3>)
+      set_tests_properties(scalpel_poly_hosted_audio PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+    endif()
   endif()
   if(MSVC)
     target_link_options(prismvst_tests PRIVATE /STACK:8388608)

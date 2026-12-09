@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -A x64 -DPRISMVST_BUILD_TESTS=ON
+        run: cmake -S . -B build -A x64 -DPRISMVST_BUILD_TESTS=ON -DSCALPEL_POLY_RESEARCH_BUILD=ON
       - name: Build
         run: cmake --build build --config Release --parallel 2
       - name: Native regression

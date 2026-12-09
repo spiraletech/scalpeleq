@@ -113,6 +113,10 @@ juce::String PRISMVSTAudioProcessor::polyCarveId(int band,int slot,int logicalDo
 }
 juce::String PRISMVSTAudioProcessor::domainCarveId(int band,int slot,int domain,const juce::String& suffix) const
 {
+#if defined(SCALPEL_POLY_RESEARCH_BUILD)
+    // Old sessions retain the original three-bank edit/processing contract.
+    if(!isPolyMatrixActive()&&domain==3)domain=0;
+#endif
     return polyCarveId(band,slot,domain,suffix);
 }
 float PRISMVSTAudioProcessor::getEditCarveGainDb(int band,int slot) const
@@ -437,6 +441,10 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
     if(const auto initial=readMagneticBandModel();initial.valid())
         lastValidBandModel_=initial;
     apvts.state.setProperty("magneticFactoryLinks",2,nullptr);
+#if defined(SCALPEL_POLY_RESEARCH_BUILD)
+    // Allocate at instance construction, never inside the audio callback.
+    setPolyMatrixForDiagnostics(true);
+#endif
 }
 
 PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
@@ -1648,7 +1656,9 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
 void PRISMVSTAudioProcessor::setPolyMatrixForDiagnostics(bool enabled)
 {
     if(enabled&&!polyMatrix_)polyMatrix_=std::make_unique<excalibur::poly::Matrix>();
-    if(!enabled)polyMatrix_.reset();
+    // Storage stays alive for the complete instance lifetime. Recall changes
+    // only the atomic mode, not ownership of realtime state.
+    polyMatrixEnabled_.store(enabled);
 }
 
 void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,unsigned soloMask) noexcept
@@ -1754,7 +1764,8 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
             decayPowered&&band.present&&bandTerritoryParameters[(size_t)i].values[2]->load()>=.5f
             &&bandMuteParameters[(size_t)i]->load()<.5f&&decayParameters_[(size_t)i]->load()>=.5f);
     }
-    if(polyMatrix_){
+    const bool usePoly=isPolyMatrixActive();
+    if(usePoly){
         processPolyMatrix(buffer,soloMask);
     }else{
     for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
@@ -1828,7 +1839,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
                             (size_t)buffer.getNumSamples(),&signedCarveEngine,
                             decay_.needsProcessing()?&decay_:nullptr,&localShapeEngine_,&carveEngine);
     }
-    const auto meters = polyMatrix_?polyMatrix_->meter(3):bandTerritoriesEngine.meter();
+    const auto meters = usePoly?polyMatrix_->meter(3):bandTerritoriesEngine.meter();
     bandTerritoryMeters[0].store(meters.correlation); bandTerritoryMeters[1].store(meters.midRms);
     bandTerritoryMeters[2].store(meters.sideRms); bandTerritoryMeters[3].store(meters.spaceApplied);
     bandTerritoryMeters[4].store(meters.largestGrDb);
@@ -2008,6 +2019,7 @@ void PRISMVSTAudioProcessor::getStateInformation(juce::MemoryBlock& dest)
         writeMagneticMetadata(*xml);
         xml->setAttribute("excaliburCarveSchema",1);
         xml->setAttribute("excaliburPolyMemorySchema",1);
+        xml->setAttribute("excaliburMatrixEnabled",isPolyMatrixActive()?1:0);
         for(int band=0;band<numSections;++band)
             xml->setAttribute("excaliburPolyBandLegacyDomain"+juce::String(band),getPolyBandLegacyDomain(band));
         xml->setAttribute("excaliburEditDomain",getCarveEditDomain());
@@ -2214,6 +2226,9 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             for(int i=0;i<28;++i)legacyCarveRoute_[(size_t)i].store(recalledRoutes[(size_t)i]);
             for(int band=0;band<numSections;++band)polyBandLegacyDomain_[(size_t)band].store(polyRoutes[(size_t)band]);
+            // A pre-MATRIX session is never implicitly re-rendered by the
+            // four-stage engine. Only a saved explicit opt-in can restore it.
+            polyMatrixEnabled_.store(polyMatrix_!=nullptr&&polyMigrated&&xml->getIntAttribute("excaliburMatrixEnabled",0)==1);
             setCarveEditDomain(xml->getIntAttribute("excaliburEditDomain",0));
             // Migrate old INPUT sessions to the fixed processed-output analyzer.
             setInputAnalysis(false);
@@ -2231,8 +2246,8 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
 
 bool PRISMVSTAudioProcessor::savePreset(const juce::File& file)
 {
-    if (auto xml = apvts.copyState().createXml()) {
-        writeMagneticMetadata(*xml);
+    juce::MemoryBlock state;getStateInformation(state);
+    if (auto xml = getXmlFromBinary(state.getData(),(int)state.getSize())) {
         juce::TemporaryFile temporary(file);
         return xml->writeTo(temporary.getFile())&&temporary.overwriteTargetFileWithTemporary();
     }
