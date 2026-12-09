@@ -284,6 +284,7 @@ public:
     void setPeakWarnings(const std::array<float,7>& levels){
         if(peakWarnings_!=levels){peakWarnings_=levels;repaint();}
     }
+    void refreshCarveDomain(){bindCarveRepaints();responseOverlayValid_=false;repaint();}
     void setPresentation(int mode,int slot) {
         if(mode_!=mode||slot_!=slot){mode_=mode;slot_=slot;mercuryPaintCount_=0;repaint();}
     }
@@ -380,7 +381,7 @@ private:
     int hitCarveNode(juce::Point<float>) const;
     int hitCarveTab(juce::Point<float>) const;
     void popup(juce::Component* bandButton=nullptr,juce::Point<int> screenPoint={},int magnetNode=-1);
-    void clampCarvesToBandTerritory(int bandOrdinal);
+    // CARVE frequency memory remains independent of magnet motion.
     juce::Colour colour(int territory) const;
 };
 
@@ -442,6 +443,8 @@ private:
     int mode_=0,carveSlot_=0;
     std::array<OmnisClackButton,3> modeButtons_;
     std::array<OmnisClackButton,3> masterButtons_;
+    int boundEditDomain_=-1;
+    unsigned boundCarveRevision_=0;
     juce::Label masterLabel_;
     std::array<OmnisClackButton,4> carveSlotButtons_;
     juce::Slider carveFrequency_,carveDepth_;

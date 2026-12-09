@@ -10,6 +10,7 @@
 
 namespace surgery {
 constexpr int kBandTerritories=7, kSlots=4, kCarves=kBandTerritories*kSlots;
+constexpr int kEngineSlots=12;
 inline float defaultCarveHz(int bandOrdinal,int slot) noexcept {
     static constexpr double low[]{20,60,120,250,500,2000,6000};
     static constexpr double high[]{60,120,250,500,2000,6000,20000};
@@ -23,6 +24,7 @@ struct CarveConfig {
     Channel channel=Channel::stereo;
     bool enabled=false, dynamic=false;
     double gainDb=0.0; // Signed EQ; legacy depth stays positive for old automation.
+    bool independentChannel=false; // OMNIS records carry explicit processing domains.
 };
 class Biquad final {
 public:
@@ -75,22 +77,27 @@ public:
         if(bandOrdinal>=0&&bandOrdinal<kBandTerritories)domain_[(size_t)bandOrdinal]=domain;
     }
     void configure(int bandOrdinal,int slot,CarveConfig c) noexcept {
-        if(bandOrdinal<0||bandOrdinal>=kBandTerritories||slot<0||slot>=kSlots)return;
+        if(bandOrdinal<0||bandOrdinal>=kBandTerritories||slot<0||slot>=kEngineSlots)return;
+        const double requestedHz=c.hz;
         c.hz=std::clamp(c.hz,20.0,std::min(20000.0,sr_*0.45));
         const double lower=std::clamp(low_[(size_t)bandOrdinal],20.0,std::min(20000.0,sr_*0.45));
         const double upper=std::clamp(high_[(size_t)bandOrdinal],lower,std::min(20000.0,sr_*0.45));
-        c.hz=std::clamp(c.hz,lower,upper);
+        if(c.independentChannel){
+            // Parking never rewrites the APVTS frequency. Keep the previous
+            // filter center while fading an out-of-territory record to dry.
+            if(requestedHz<lower||requestedHz>upper){c.enabled=false;c.hz=nodes_[(size_t)(bandOrdinal*kEngineSlots+slot)].config.hz;}
+        }else c.hz=std::clamp(c.hz,lower,upper);
         c.depthDb=std::clamp(c.depthDb,0.0,36.0);
         c.gainDb=std::clamp(c.gainDb,-40.0,40.0);
         c.q=std::clamp(c.q,0.3,96.0);
         c.thresholdDb=std::clamp(c.thresholdDb,-60.0,0.0);
-        auto& n=nodes_[(size_t)(bandOrdinal*kSlots+slot)];
+        auto& n=nodes_[(size_t)(bandOrdinal*kEngineSlots+slot)];
         const bool changed=n.config.hz!=c.hz||n.config.q!=c.q||n.config.depthDb!=c.depthDb||n.config.gainDb!=c.gainDb;
         n.config=c;
         if(changed)n.countdown=0;
     }
     CarveConfig get(int bandOrdinal,int slot) const noexcept {
-        return nodes_[(size_t)(std::clamp(bandOrdinal,0,kBandTerritories-1)*kSlots+std::clamp(slot,0,kSlots-1))].config;
+        return nodes_[(size_t)(std::clamp(bandOrdinal,0,kBandTerritories-1)*kEngineSlots+std::clamp(slot,0,kEngineSlots-1))].config;
     }
     static double boundaryWeight(double hz,double low,double high) noexcept {
         // Full influence within interval; smooth tails extend up to one-third octave.
@@ -106,8 +113,8 @@ public:
     void beginBandSoloBlock(unsigned mask) noexcept {
         for(int bandOrdinal=0;bandOrdinal<kBandTerritories;++bandOrdinal){
             const bool bandTerritoryActive=enabled_[(size_t)bandOrdinal]&&(mask==0||(mask&(1u<<bandOrdinal)));
-            for(int slot=0;slot<kSlots;++slot){
-                auto& n=nodes_[(size_t)(bandOrdinal*kSlots+slot)];
+            for(int slot=0;slot<kEngineSlots;++slot){
+                auto& n=nodes_[(size_t)(bandOrdinal*kEngineSlots+slot)];
                 const auto& c=n.config;
                 const bool active=bandTerritoryActive&&c.enabled&&std::abs(gain(c))>=0.001;
                 n.running=active||n.mix>=1e-8;
@@ -121,8 +128,8 @@ public:
         }
     }
     void processBandTerritorySample(int bandOrdinal,double& mid,double& side) noexcept {
-        for(int slot=0;slot<kSlots;++slot){
-            auto& n=nodes_[(size_t)(bandOrdinal*kSlots+slot)];
+        for(int slot=0;slot<kEngineSlots;++slot){
+            auto& n=nodes_[(size_t)(bandOrdinal*kEngineSlots+slot)];
             if(!n.running) continue;
             const auto& c=n.config;
             if(n.countdown--<=0){
@@ -131,7 +138,7 @@ public:
                 n.depth+=coefficientAlpha_*(gain(c)-n.depth);
                 update(n);n.countdown=31;
             }
-            const Channel channel=domain_[(size_t)bandOrdinal]==Channel::stereo?c.channel:domain_[(size_t)bandOrdinal];
+            const Channel channel=c.independentChannel||domain_[(size_t)bandOrdinal]==Channel::stereo?c.channel:domain_[(size_t)bandOrdinal];
             const double dl=channel==Channel::mid?mid:channel==Channel::side?side:mid+side;
             const double dr=channel==Channel::stereo?mid-side:dl;
             double target=n.weight;
@@ -180,7 +187,7 @@ private:
         for(auto& f:n.eq)f.notch(sr_,n.hz,n.q,n.depth);
         for(auto& f:n.detector)f.bandpass(sr_,n.hz,n.q);
     }
-    std::array<Node,kCarves> nodes_{};
+    std::array<Node,kBandTerritories*kEngineSlots> nodes_{};
     std::array<double,kBandTerritories> low_{20,60,120,250,500,2000,6000};
     std::array<double,kBandTerritories> high_{60,120,250,500,2000,6000,20000};
     std::array<bool,kBandTerritories> enabled_{true,true,true,true,true,true,true};

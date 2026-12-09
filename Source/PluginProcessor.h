@@ -115,6 +115,19 @@ public:
     static juce::String crossoverId(int crossover);
     static juce::String bandNodeId(int node, const juce::String& suffix);
     static juce::String carveId(int bandOrdinal, int slot, const juce::String& suffix);
+    static juce::String carveBankId(int band,int slot,int bank,const juce::String& suffix);
+    juce::String domainCarveId(int band,int slot,int domain,const juce::String& suffix) const;
+    juce::String editCarveId(int band,int slot,const juce::String& suffix) const {
+        return domainCarveId(band,slot,getCarveEditDomain(),suffix);
+    }
+    int getCarveEditDomain() const noexcept {return carveEditDomain_.load();}
+    void setCarveEditDomain(int d) noexcept {carveEditDomain_.store(juce::jlimit(0,2,d));}
+    unsigned getCarveRouteRevision() const noexcept {return carveRouteRevision_.load();}
+    float getEditCarveGainDb(int band,int slot) const;
+    int freeCarveSlot(int band,int domain) const;
+    int addNeutralCarve(int band,int domain,double hz);
+    void setCarveOccupied(int band,int slot,int domain);
+    void removeCarve(int band,int slot,int domain);
     // Message-thread, host-automatable node resets used by the graph double-click.
     bool resetBandTerritoryBoundary(int node);
     bool resetCarveNode(int bandOrdinal, int slot);
@@ -217,6 +230,10 @@ private:
     std::array<std::atomic<float>*,numSections> dynamicsModeParameters {}, dynamicsOffsetParameters {}, dynamicsRatioParameters {};
     std::array<std::atomic<float>*,numSections> bandMuteParameters {}, bandQParameters {};
     std::array<std::array<std::atomic<float>*, 7>, 28> carveParameters {};
+    std::array<std::array<std::atomic<float>*,8>,84> omnisCarveParameters_{};
+    std::array<std::atomic<int>,28> legacyCarveRoute_{};
+    std::atomic<int> carveEditDomain_{0};
+    std::atomic<unsigned> carveRouteRevision_{0};
     std::atomic<float>* engineMode = nullptr;
     std::atomic<float>* bypassValue = nullptr;
     std::atomic<float>* trimValue = nullptr;

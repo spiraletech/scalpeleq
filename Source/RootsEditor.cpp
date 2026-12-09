@@ -72,7 +72,7 @@ BandsGraph::~BandsGraph(){
     endBandGesture();
     if(draggingCarve_>=0)
         for(const char* suffix:{"hz","gain_db"})
-            if(auto* parameter=processor_.apvts.getParameter(PRISMVSTAudioProcessor::carveId(selected_/2,draggingCarve_,suffix)))
+            if(auto* parameter=processor_.apvts.getParameter(processor_.editCarveId(selected_/2,draggingCarve_,suffix)))
                 parameter->endChangeGesture();
 }
 juce::Rectangle<float> BandsGraph::area() const {
@@ -399,7 +399,7 @@ void BandsGraph::bindCarveRepaints(){
     const int bandOrdinal=selected_/2;
     for(int slot=0;slot<surgery::kSlots;++slot)
         for(const char* suffix:carveRepaintFields_)
-            observe(PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,suffix));
+            observe(processor_.editCarveId(bandOrdinal,slot,suffix));
     observe(PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2,"hz"));
     observe(PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2+1,"hz"));
     observe(PRISMVSTAudioProcessor::bandTerritoryGainId(bandOrdinal));
@@ -817,10 +817,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     for(int slot=0;slot<4;++slot){
         int i=12+slot*4;
         for(const auto* id:{"on","hz","q"})
-            overlayKey[(size_t)i++]=pval(processor_.apvts,PRISMVSTAudioProcessor::carveId(selectedBandTerritory,slot,id));
-        overlayKey[(size_t)i]=processor_.getCarveGainDb(selectedBandTerritory,slot);
+            overlayKey[(size_t)i++]=pval(processor_.apvts,processor_.editCarveId(selectedBandTerritory,slot,id));
+        overlayKey[(size_t)i]=processor_.getEditCarveGainDb(selectedBandTerritory,slot);
     }
     overlayKey[28]=(double)bandMuted;
+    overlayKey[29]=(double)processor_.getCarveEditDomain();
     // BAND level spans the magnetic territory independently of legacy bell Q.
     if(showResponse&&(!responseOverlayValid_||responseOverlayKey_!=overlayKey)){
         const int width=juce::jmax(1,juce::roundToInt(getWidth()*overlayScale));
@@ -844,7 +845,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         for(int slot=0;slot<4;++slot){
             const auto i=(size_t)(12+slot*4);
             if(!bandEnabled||overlayKey[i]<.5||std::abs(overlayKey[i+3])<.001)continue;
-            const auto fc=std::clamp(overlayKey[i+1],(double)lowHz,(double)highHz);
+            const auto fc=overlayKey[i+1];
+            if(fc<lowHz||fc>highHz||fc>sr*.45)continue;
             carves[(size_t)slot].emplace(sr,fc,overlayKey[i+2],overlayKey[i+3],true);
             weights[(size_t)slot]=surgery::CarveEngine::boundaryWeight(fc,lowHz,highHz);
         }
@@ -1040,14 +1042,15 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     // exist only as OFF selectors in the top rail (no fabricated filter plot).
     for(int slot=0;slot<surgery::ui::kSlotsPerBand;++slot){
         if(!selectedPresent)break;
-        const auto id=[selectedBandTerritory,slot](const char* suffix){
-            return PRISMVSTAudioProcessor::carveId(selectedBandTerritory,slot,suffix);
+        const auto id=[this,selectedBandTerritory,slot](const char* suffix){
+            return processor_.editCarveId(selectedBandTerritory,slot,suffix);
         };
         const bool enabled=pval(processor_.apvts,id("on"))>=0.5f;
         if(!enabled)continue; // Disabled CARVEs are genuinely invisible on the graph.
-        const float x=freqToX(surgery::precision::boundedFrequency(
-            pval(processor_.apvts,id("hz")),lowHz,highHz));
-        const float depth=processor_.getCarveGainDb(selectedBandTerritory,slot);
+        const float storedHz=pval(processor_.apvts,id("hz"));
+        if(storedHz<lowHz||storedHz>highHz||storedHz>sr*.45)continue;
+        const float x=freqToX(storedHz);
+        const float depth=processor_.getEditCarveGainDb(selectedBandTerritory,slot);
         const float y=responseY(depth);
         const auto outline=focusedColor.brighter(0.35f);
         if(enabled) {
@@ -1121,13 +1124,13 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         const int hoveredCarve=hitCarveNode(mouse_);
         if(hoveredCarve>=0) {
             const int bandOrdinal=selected_/2;
-            const auto id=[bandOrdinal,hoveredCarve](const char* suffix){
-                return PRISMVSTAudioProcessor::carveId(bandOrdinal,hoveredCarve,suffix);
+            const auto id=[this,bandOrdinal,hoveredCarve](const char* suffix){
+                return processor_.editCarveId(bandOrdinal,hoveredCarve,suffix);
             };
             text="C"+juce::String(hoveredCarve+1)+" / "+
                  hzText(pval(processor_.apvts,id("hz")))+" Hz / Q "+
                  juce::String(pval(processor_.apvts,id("q")),2)+" / GAIN "+
-                 juce::String(processor_.getCarveGainDb(bandOrdinal,hoveredCarve),1)+" dB";
+                 juce::String(processor_.getEditCarveGainDb(bandOrdinal,hoveredCarve),1)+" dB";
         }
         if(dragging_>=0)text=hzText(freq)+" Hz";
         else if(draggingInterior_>=0){
@@ -1163,14 +1166,15 @@ int BandsGraph::hitCarveNode(juce::Point<float> point) const {
     float nearest=15.0f;
     int target=-1;
     for(int slot=0;slot<surgery::ui::kSlotsPerBand;++slot){
-        const auto id=[bandOrdinal,slot](const char* suffix){
-            return PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,suffix);
+        const auto id=[this,bandOrdinal,slot](const char* suffix){
+            return processor_.editCarveId(bandOrdinal,slot,suffix);
         };
         if(pval(processor_.apvts,id("on"))<0.5f)continue; // Invisible means not hit-testable.
-        const float x=freqToX(surgery::precision::boundedFrequency(
-            pval(processor_.apvts,id("hz")),(float)band.left,(float)band.right));
+        const float storedHz=pval(processor_.apvts,id("hz"));
+        if(storedHz<band.left||storedHz>band.right)continue;
+        const float x=freqToX(storedHz);
         const auto plot=area();
-        const float y=scalpel::dbaxis::responseY(processor_.getCarveGainDb(bandOrdinal,slot),plot.getY(),plot.getHeight());
+        const float y=scalpel::dbaxis::responseY(processor_.getEditCarveGainDb(bandOrdinal,slot),plot.getY(),plot.getHeight());
         const float distance=point.getDistanceFrom({x,y});
         // Prefer the selected slot for overlapping real audio nodes.
         if(distance<nearest-0.5f || (slot==slot_&&distance<=nearest+0.5f)){
@@ -1227,12 +1231,12 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
             const int bandOrdinal=selected_/2;
             dragStartX_=e.position.x;
             dragStartHz_=pval(processor_.apvts,
-                PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"hz"));
+                processor_.editCarveId(bandOrdinal,slot,"hz"));
             fineDragging_=e.mods.isCtrlDown();
             if(onSelectCarve)onSelectCarve(slot);
             for(const auto* suffix:{"hz","gain_db"})
                 if(auto* parameter=processor_.apvts.getParameter(
-                       PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,suffix)))
+                       processor_.editCarveId(bandOrdinal,slot,suffix)))
                     parameter->beginChangeGesture();
             return;
         }
@@ -1273,8 +1277,8 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
     mouse_=e.position;hover_=area().contains(mouse_);
     if(draggingCarve_>=0){
         const int bandOrdinal=selected_/2,slot=draggingCarve_;
-        const auto id=[bandOrdinal,slot](const char* s){
-            return PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,s);
+        const auto id=[this,bandOrdinal,slot](const char* s){
+            return processor_.editCarveId(bandOrdinal,slot,s);
         };
         const float a=param(bandOrdinal*2,"hz"),b=param(bandOrdinal*2+1,"hz");
         const bool fine=e.mods.isCtrlDown();
@@ -1337,21 +1341,13 @@ void BandsGraph::mouseUp(const juce::MouseEvent& e){
         const int bandOrdinal=selected_/2,slot=draggingCarve_;
         for(const auto* name:{"hz","gain_db"})
             if(auto* p=processor_.apvts.getParameter(
-                PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,name)))
+                processor_.editCarveId(bandOrdinal,slot,name)))
                 p->endChangeGesture();
         draggingCarve_=-1;
         fineDragging_=false;
     }
     endBandGesture();
-    if(dragging_>=0||draggingInterior_>=0){
-        const auto current=loadBandModel();
-        for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal){
-            const auto& before=dragOriginalModel_.bands[(size_t)bandOrdinal];
-            const auto& after=current.bands[(size_t)bandOrdinal];
-            if(after.present&&(before.left!=after.left||before.right!=after.right))
-                clampCarvesToBandTerritory(bandOrdinal);
-        }
-    }
+    // Geometry changes park CARVEs in DSP; never overwrite stored frequencies.
     dragging_=-1;draggingInterior_=-1;snapTargetHz_=0.0;
     // Refresh hover/cursor even if the pointer stays stationary after release.
     mouseMove(e);
@@ -1368,54 +1364,26 @@ void BandsGraph::mouseMove(const juce::MouseEvent& e){
 void BandsGraph::mouseEnter(const juce::MouseEvent& e){mouseMove(e);}
 void BandsGraph::mouseExit(const juce::MouseEvent&){hover_=false;setMouseCursor(juce::MouseCursor::NormalCursor);repaint();}
 void BandsGraph::mouseDoubleClick(const juce::MouseEvent& e){
-    if(e.mods.isPopupMenu())return;
-    // Finish any gesture opened by the second mouse-down before resetting.
-    const int tab=mode_==1?hitCarveTab(e.position):-1;
-    const int carve=tab>=0?tab:(mode_==1?hitCarveNode(e.position):-1);
-    const int boundary=carve<0?hitNode(e.position,false):-1;
-    const bool coincidentBand=boundary>=0&&
-        hitNode(e.position,true)!=boundary;
+    if(e.mods.isPopupMenu()||!area().contains(e.position))return;
+    const int carve=hitCarveNode(e.position);
+    const int boundary=hitNode(e.position,false);
+    const int interior=hitBandInterior(e.position);
     if(draggingCarve_>=0||dragging_>=0||draggingInterior_>=0)mouseUp(e);
-    if(tab>=0&&pval(processor_.apvts,
-        PRISMVSTAudioProcessor::carveId(selected_/2,tab,"on"))<0.5f){
-        if(onSelectCarve)onSelectCarve(tab);
-        return; // An OFF selector cannot resurrect its invisible node.
+    if(carve>=0){if(onSelectCarve)onSelectCarve(carve);return;}
+    auto model=loadBandModel();
+    const int band=boundary>=0?boundary/2:interior;
+    if(band>=0&&model.bands[(size_t)band].present){
+        selectNode(band*2);const auto& b=model.bands[(size_t)band];
+        const double hz=std::clamp((double)xToFreq(e.position.x),b.left,b.right);
+        const int slot=processor_.addNeutralCarve(band,processor_.getCarveEditDomain(),hz);
+        if(slot>=0&&onSelectCarve)onSelectCarve(slot);
+        repaint();return;
     }
-    if(carve>=0){
-        if(onSelectCarve)onSelectCarve(carve);
-        processor_.resetCarveNode(selected_/2,carve);
-        repaint();
-        return;
-    }
-    if(boundary>=0){
-        selectNode(boundary);
-        // Do not reset an overlapping boundary on click two of an intentional
-        // triple-click. Unique handles retain their double-click reset.
-        if(!coincidentBand){
-            auto model=loadBandModel();
-            const auto anchor=boundary%2?scalpel::bands::Anchor::right:
-                                           scalpel::bands::Anchor::left;
-            if(model.moveAnchor(boundary/2,anchor,
-                scalpel::bands::Model::factoryBoundaries[(size_t)boundary])){
-                storeBandModel(model);clampCarvesToBandTerritory(boundary/2);
-            }
-        }
-        repaint();
-        return;
-    }
-    if(area().contains(e.position)){
-        auto model=loadBandModel();
-        int slot=!model.bands[(size_t)(selected_/2)].present?selected_/2:-1;
-        if(slot<0)for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)
-            if(!model.bands[(size_t)bandOrdinal].present){slot=bandOrdinal;break;}
-        if(slot<0)return;
-        const auto domain=model.bands[(size_t)slot].domain;
-        const double hz=xToFreq(e.position.x);
-        for(const auto& band:model.bands)
-            if(band.present&&hz>band.left&&hz<band.right)
-                return;
-        const int added=model.addAt(slot,hz,domain);
-        if(added>=0){storeBandModel(model);selectNode(added*2);repaint();}
+    // Empty graph remains explicit placement for an absent band.
+    int slot=!model.bands[(size_t)(selected_/2)].present?selected_/2:-1;
+    if(slot<0)for(int i=0;i<7;++i)if(!model.bands[(size_t)i].present){slot=i;break;}
+    if(slot>=0&&model.addAt(slot,xToFreq(e.position.x),model.bands[(size_t)slot].domain)>=0){
+        storeBandModel(model);selectNode(slot*2);repaint();
     }
 }
 void BandsGraph::mouseWheelMove(const juce::MouseEvent& e,
@@ -1423,8 +1391,8 @@ void BandsGraph::mouseWheelMove(const juce::MouseEvent& e,
     const int slot=mode_==1?hitCarveNode(e.position):-1;
     if(slot<0)return; // wheel over BAND boundary never changes another parameter
     const int bandOrdinal=selected_/2;
-    const auto id=[bandOrdinal,slot](const char* suffix){
-        return PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,suffix);
+    const auto id=[this,bandOrdinal,slot](const char* suffix){
+        return processor_.editCarveId(bandOrdinal,slot,suffix);
     };
     if(onSelectCarve)onSelectCarve(slot);
     if(e.mods.isCtrlDown()){
@@ -1440,16 +1408,6 @@ void BandsGraph::mouseWheelMove(const juce::MouseEvent& e,
         change(processor_,id("q"),q);
     }
     repaint();
-}
-void BandsGraph::clampCarvesToBandTerritory(int bandOrdinal){
-    if(bandOrdinal<0||bandOrdinal>=7)return;
-    const auto a=param(bandOrdinal*2,"hz"),b=param(bandOrdinal*2+1,"hz");
-    for(int slot=0;slot<4;++slot){
-        const auto id=PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"hz");
-        const float raw=pval(processor_.apvts,id);
-        const auto bound=surgery::precision::boundedFrequency(raw,a,b);
-        if(std::abs(raw-bound)>0.005f)change(processor_,id,bound);
-    }
 }
 void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,int magnetNode){
     const int bandOrdinal=selected_/2;
@@ -1479,6 +1437,10 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
                 }
             }
         }
+        const int editDomain=processor_.getCarveEditDomain();
+        menu.addSeparator();
+        menu.addItem(70,"ADD CARVE",processor_.freeCarveSlot(bandOrdinal,editDomain)>=0);
+        menu.addItem(71,"REMOVE CARVE C"+juce::String(slot_+1));
         menu.addSeparator();
         menu.addItem(3,"REMOVE BAND");
         menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))>=.5f);
@@ -1499,9 +1461,21 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
                 :juce::PopupMenu::Options::PopupDirection::downwards);
     }
     const auto menuPeer=magnetNode>=0?model.touchingNeighbor(bandOrdinal,magnetNode%2?scalpel::bands::Anchor::right:scalpel::bands::Anchor::left):scalpel::bands::Link{};
-    menu.showMenuAsync(options,[safe,bandOrdinal,magnetNode,menuPeer](int id){
+    const int menuDomain=processor_.getCarveEditDomain(),menuSlot=slot_;
+    const double menuHz=bandButton?std::sqrt(model.bands[(size_t)bandOrdinal].left*model.bands[(size_t)bandOrdinal].right):
+        xToFreq((float)getLocalPoint(nullptr,screenPoint).x);
+    menu.showMenuAsync(options,[safe,bandOrdinal,magnetNode,menuPeer,menuDomain,menuSlot,menuHz](int id){
             if(safe==nullptr||id<=0)return;
             auto& graph=*safe;
+            if(id==70||id==71){
+                if(graph.processor_.getCarveEditDomain()!=menuDomain)return;
+                if(id==71){graph.processor_.removeCarve(bandOrdinal,menuSlot,menuDomain);graph.repaint();return;}
+                const auto model=graph.loadBandModel();const auto& b=model.bands[(size_t)bandOrdinal];
+                if(!b.present)return;
+                const int slot=graph.processor_.addNeutralCarve(bandOrdinal,menuDomain,std::clamp(menuHz,b.left,b.right));
+                if(slot>=0){graph.selectNode(bandOrdinal*2);if(graph.onSelectCarve)graph.onSelectCarve(slot);}
+                graph.repaint();return;
+            }
             if(id==30){graph.toggleBandMuteFromMenu(bandOrdinal);return;}
             if(id>=10 && id<=12){graph.setBandDomainFromMenu(bandOrdinal,id-10);return;}
             auto layout=graph.loadBandModel();
@@ -1650,12 +1624,8 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         button.setColour(juce::TextButton::textColourOffId,juce::Colour(0xffcdd3da));
         button.setColour(juce::TextButton::textColourOnId,juce::Colour(0xffecf0f3));
         button.onClick=[this,i]{
-            if(auto* parameter=processor_.apvts.getParameter("master_output_domain")){
-                parameter->beginChangeGesture();
-                change(processor_,"master_output_domain",(float)i);
-                parameter->endChangeGesture();
-                timerCallback();
-            }
+            processor_.setCarveEditDomain(i);
+            timerCallback();
         };
         addAndMakeVisible(button);
     }
@@ -1914,11 +1884,11 @@ void BandsEditor::bindCarve(){
     const double high=juce::jmax((float)low,std::max(a,b));
     carveFrequency_.setDoubleClickReturnValue(true,
         std::exp(std::log(low)+(slot+1.0)/5.0*std::log(high/low)));
-    const auto id=[bandOrdinal,slot](const char* s){
-        return PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,s);
+    const auto id=[this,bandOrdinal,slot](const char* s){
+        return processor_.editCarveId(bandOrdinal,slot,s);
     };
     carveFrequencyA_=std::make_unique<SurgeryLogSliderAttachment>(
-        *processor_.apvts.getParameter(id("hz")),carveFrequency_,low,high,.01);
+        *processor_.apvts.getParameter(id("hz")),carveFrequency_,20.,20000.,.01);
     carveDepthA_=std::make_unique<ScalpelCarveGainAttachment>(
         *processor_.apvts.getParameter(id("gain_db")),*processor_.apvts.getParameter(id("depth")),carveDepth_);
     carveQA_=std::make_unique<SurgeryLogSliderAttachment>(
@@ -2003,7 +1973,8 @@ void BandsEditor::setMode(int next){
     repaint();
 }
 void BandsEditor::setSelectedEnabled(bool carve,bool enabled){
-    const auto id=carve?PRISMVSTAudioProcessor::carveId(node_/2,carveSlot_,"on"):
+    if(carve&&enabled)processor_.setCarveOccupied(node_/2,carveSlot_,processor_.getCarveEditDomain());
+    const auto id=carve?processor_.editCarveId(node_/2,carveSlot_,"on"):
                         PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"on");
     if(auto* parameter=processor_.apvts.getParameter(id)){
         const float value=enabled?1.f:0.f;
@@ -2027,7 +1998,7 @@ void BandsEditor::updateCarveButtons(){
     for(int i=0;i<4;++i){
         auto& button=carveSlotButtons_[(size_t)i];
         button.setToggleState(i==carveSlot_,juce::dontSendNotification);
-        const auto id=PRISMVSTAudioProcessor::carveId(node_/2,i,"on");
+        const auto id=processor_.editCarveId(node_/2,i,"on");
         if(button.getProperties().set("carve-active",pval(processor_.apvts,id)>=.5f))
             button.repaint();
     }
@@ -2133,6 +2104,12 @@ void BandsEditor::chooseOpticalCompanion(int slot,bool on){
     timerCallback();
 }
 void BandsEditor::timerCallback(){
+    const int editDomain=processor_.getCarveEditDomain();
+    const unsigned routeRevision=processor_.getCarveRouteRevision();
+    if(editDomain!=boundEditDomain_||routeRevision!=boundCarveRevision_){
+        boundEditDomain_=editDomain;boundCarveRevision_=routeRevision;
+        graph_.refreshCarveDomain();bindCarve();
+    }
     const double auraNow=juce::Time::getMillisecondCounterHiRes();
     if(resizeRasterPending_&&auraNow-lastResizeMs_>=90.0){
         resizeRasterPending_=false;refreshTransitionRaster();repaint();
@@ -2182,30 +2159,25 @@ thresholdLabel_.setText("COMP THRESHOLD",
     updateBandTerritoryButtons();
     updateCarveTightness();
     updateCarveButtons();
-    if(carveFrequencyA_){
-        const auto bounds=surgery::precision::bandTerritoryBounds(
-            pval(processor_.apvts,PRISMVSTAudioProcessor::bandNodeId(node_/2*2,"hz")),
-            pval(processor_.apvts,PRISMVSTAudioProcessor::bandNodeId(node_/2*2+1,"hz")));
-        carveFrequencyA_->setBounds(bounds.lo,bounds.hi);
-    }
+    // The full frequency dial preserves parked values during geometry edits.
     carveOn_.setButtonText("ON");
     const bool bandOn=pval(processor_.apvts,
         PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"on"))>=.5f;
     on_.setToggleState(bandOn,juce::dontSendNotification);
     off_.setToggleState(!bandOn,juce::dontSendNotification);
     const bool carveOn=pval(processor_.apvts,
-        PRISMVSTAudioProcessor::carveId(node_/2,carveSlot_,"on"))>=.5f;
+        processor_.editCarveId(node_/2,carveSlot_,"on"))>=.5f;
     carveOn_.setToggleState(carveOn,juce::dontSendNotification);
     carveOff_.setToggleState(!carveOn,juce::dontSendNotification);
     heatToggle_.setButtonText("HEAT MAP");
     graph_.setPresentation(mode_,carveSlot_);
     std::array<float,PRISMVSTAudioProcessor::labBars> bars{},peaks{};
-    const int masterMode=processor_.getMasterDomain();
+    const int masterMode=processor_.getCarveEditDomain();
     for(int i=0;i<3;++i)
         masterButtons_[(size_t)i].setToggleState(i==masterMode,juce::dontSendNotification);
     // Follow the validated routing snapshot; rejected automation must not
     // project a different analyzer domain than the accepted band layout.
-    processor_.setAnalyzerDomain(static_cast<int>(phaseBand.domain));
+    processor_.setAnalyzerDomain(processor_.getCarveEditDomain());
     int measuredDomain=0;
     scalpel::analysis::AnalyzerFrameContext frameContext;
     processor_.copyPrismLabBars(bars,peaks,measuredDomain,&frameContext);
