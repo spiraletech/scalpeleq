@@ -51,16 +51,29 @@ inline bool verifyPolyHostedAudio(const juce::String& modulePath){
         std::cout<<"MATRIX hosted measured MID="<<m<<" SIDE="<<s<<" elapsed_ms="<<juce::Time::getMillisecondCounterHiRes()-start<<'\n';
         return std::isfinite(m)&&std::isfinite(s)&&std::abs(m-expectedMid)<.08&&std::abs(s-expectedSide)<.08;
     };
-    const bool ok=measure(0.,0.)&&set("BAND 5 Poly Bank 2 Gain",6.)&&measure(0.,6.)&&
+    bool ok=measure(0.,0.)&&set("BAND 5 Poly Bank 2 Gain",6.)&&measure(0.,6.)&&
         set("BAND 5 Poly Bank 3 Gain",3.)&&measure(3.,9.)&&
         set("BAND 5 Poly Bank 1 Gain",-3.)&&measure(0.,9.)&&
         set("BAND 5 Gain",2.)&&measure(2.,11.);
-    plugin->releaseResources();return ok;
+    // Recall on an already prepared, ordinary hosted instance. Verify both
+    // audible state and saved-bank independence after an intervening edit.
+    juce::MemoryBlock saved;plugin->getStateInformation(saved);
+    ok=ok&&saved.getSize()>0&&set("BAND 5 Poly Bank 2 Gain",-6.)&&measure(2.,-1.);
+    if(ok){plugin->setStateInformation(saved.getData(),(int)saved.getSize());ok=measure(2.,11.);}
+    plugin->releaseResources();
+    if(ok){
+        auto reopened=formats.createPluginInstance(*types[0],48000,512,error);
+        if(!reopened)return false;
+        plugin=std::move(reopened);
+        plugin->setStateInformation(saved.getData(),(int)saved.getSize());
+        plugin->prepareToPlay(48000,512);ok=measure(2.,11.);plugin->releaseResources();
+    }
+    return ok;
 }
 
 // Loads the built VST3 in a real JUCE host. Captures native window pixels,
 // including its embedded HWND; Component snapshots alone miss hosted HWNDs.
-inline bool captureScalpelModule(const juce::String& modulePath){
+inline bool captureScalpelModule(const juce::String& modulePath,bool polyCapture=false){
     const auto pump=[](int ms){juce::MessageManager::getInstance()->runDispatchLoopUntil(ms);};
     juce::AudioPluginFormatManager formats;formats.addFormat(new juce::VST3PluginFormat());
     juce::OwnedArray<juce::PluginDescription> types;
@@ -331,6 +344,20 @@ inline bool captureScalpelModule(const juce::String& modulePath){
         ok=ok&&capture("surgery-ui-VST3-CALIBRATION-TIGHTNESS-"+juce::String(p*50)+".png");
     }
     ok=ok&&setText("CARVE 3/4 Q","0.300");
+    // Native evidence for the new combined contours; keep the existing
+    // calibration and optical captures intact. Verify bank navigation is
+    // through the existing hosted-window capture harness.
+    if(polyCapture){
+    ok=ok&&setText("BAND 5 Poly Bank 2 Gain","6")&&setText("BAND 5 Poly Bank 3 Gain","3")
+        &&setText("BAND 5 Poly Bank 1 Gain","-3")&&setText("BAND 5 Gain","2");
+    ok=ok&&hitBand(4)&&hit(masterCaption())&&hit(tab(1))&&capture("polyprecision-MASTER-CARVE.png");
+    ok=ok&&hit(tab(3))&&capture("polyprecision-MASTER-ANALYZE.png");
+    ok=ok&&hit(tab(0))&&capture("polyprecision-MASTER-BAND.png");
+    for(int d=0;d<3;++d){
+        ok=ok&&hit(masterButton(d))&&hit(tab(1))&&capture("polyprecision-DOMAIN-"+juce::String(d)+".png");
+    }
+    ok=ok&&hit(masterCaption());
+    }
     std::ofstream evidence("surgery-vst3-capture.csv");
     evidence<<"version,"<<types[0]->version<<"\n";
     evidence<<"module,"<<modulePath<<"\neditor,1344x786\nfrequency,"<<parameter("CARVE 3/4 Frequency")->getCurrentValueAsText()<<"\nq,"<<parameter("CARVE 3/4 Q")->getCurrentValueAsText()<<"\n";
