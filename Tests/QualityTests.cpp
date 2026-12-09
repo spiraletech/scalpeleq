@@ -942,6 +942,9 @@ bool runQualityTests(){
     std::cout<<"QUALITY: SOLO processes dynamics; CARVE switching clears stale ringing\n";
 
     auto analyzer=std::make_unique<PRISMVSTAudioProcessor>();
+    if(analyzer->wantsInputAnalysis()){
+        std::cerr<<"R12.2: new instance must default to processed output\n";return false;
+    }
     // Input spectrum is calibrated with the plugin powered on. Power OFF
     // now suspends FFT submission, so bypass is not a calibration source.
     set(*analyzer,"surgery_bypass",0);

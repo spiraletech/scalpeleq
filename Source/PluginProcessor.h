@@ -262,7 +262,8 @@ private:
     bool wetAsleep_=false; // audio thread only
     int warmupRemaining_=0;
     int previousAnalyzerSource_=-1;
-    std::atomic<bool> inputAnalysis_{true};
+    // Internal calibration tap only; normal monitoring uses processed output.
+    std::atomic<bool> inputAnalysis_{false};
     void resetWetPathForWake() noexcept;
     void processAudioBlock(juce::AudioBuffer<float>&,bool hostBypass);
     prism::bands::v2::Engine bandTerritoriesEngine;

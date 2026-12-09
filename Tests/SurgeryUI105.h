@@ -43,7 +43,10 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
     }
     if(!click("BAND MODE"))return false;
     const auto masterMode=processor.apvts.getRawParameterValue("master_output_domain");
-    const std::array<const char*,6> monitorNames{"MASTER","STEREO","MID","SIDE","INPUT","OUTPUT"};
+    const std::array<const char*,4> monitorNames{"MASTER","STEREO","MID","SIDE"};
+    if(findButton("INPUT")||findButton("OUTPUT")){
+        std::cerr<<"R12.2: removed analyzer source controls reappeared\n";return false;
+    }
     const auto exclusive=[&](const juce::String& expected){
         int count=0;for(auto* name:monitorNames){auto* b=findButton(name);if(!b||!b->isVisible())return false;
             if(b->getToggleState()){++count;if(b->getButtonText()!=expected)return false;}}
@@ -55,7 +58,7 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
         if(key==nullptr||!key->isVisible()||key->getBounds()!=scalpel::reference::masterButton(mode))
             return false;
         key->onClick();
-        if(processor.getCarveEditDomain()!=mode||masterMode->load()!=mode||!exclusive(names[mode])){
+        if(processor.getCarveEditDomain()!=mode||masterMode->load()!=mode||processor.wantsInputAnalysis()||!exclusive(names[mode])){
             std::cerr<<"R12: nonexclusive or incorrect monitor selection\n";return false;
         }
     }
@@ -72,8 +75,11 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
         const char* names[]{"STEREO","MID","SIDE"};
         if(!click(names[mode])||processor.getMasterDomain()!=mode||processor.getCarveEditDomain()!=mode||!exclusive(names[mode]))return false;
     }
-    if(!click("INPUT")||!processor.wantsInputAnalysis()||processor.getMasterDomain()!=0||!exclusive("INPUT"))return false;
-    if(!click("OUTPUT")||processor.wantsInputAnalysis()||!exclusive("OUTPUT"))return false;
+    // Every monitor selection uses output, even if an internal calibration
+    // previously selected the raw tap. No public INPUT/OUTPUT controls exist.
+    processor.setInputAnalysis(true);
+    if(!click("MID")||processor.wantsInputAnalysis()||!exclusive("MID"))return false;
+    if(!click("SIDE")||processor.wantsInputAnalysis()||!exclusive("SIDE"))return false;
     if(!click("MASTER")||!exclusive("MASTER")||processor.getMasterDomain()!=0)return false;
     if(!click("STEREO")||!exclusive("STEREO"))return false;
     auto* track=findButton("DECAY");

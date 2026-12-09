@@ -1823,15 +1823,14 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
             processSevenSectionEngine(chunk);
         }
         const unsigned capturedSolo=modern?bandTerritoriesEngine.bandSoloMask():getAuditionSoloMask();
-        // Explicit SOLO is an output audition; normal INPUT mode reads the
-        // untouched source. Output analysis remains available for comparison.
+        // The internal raw-input tap is retained for calibration only.
+        // Normal monitoring and explicit SOLO read the processed output.
         const bool input=inputAnalysis_.load()&&capturedSolo==0;
         const int source=input?1:0;
         if(source!=previousAnalyzerSource_){
             analyzerTransport_.skip(1);previousAnalyzerSource_=source;
         }
-        const int projection=input?analyzerDomain_.load():
-            ((masterDomain!=0||capturedSolo!=0)?masterDomain:analyzerDomain_.load());
+        const int projection=input?analyzerDomain_.load():masterDomain;
         const auto routing=scalpel::analysis::RoutingContext::make(projection,input?0:masterDomain,capturedSolo,
             modern&&(input||!bypassed),!input&&(transitioning||warming||(modern&&analyzerChunkSoloMixed_)),
             modern?analyzerLayoutRevision_:0,input);
@@ -1893,7 +1892,8 @@ void PRISMVSTAudioProcessor::getStateInformation(juce::MemoryBlock& dest)
         writeMagneticMetadata(*xml);
         xml->setAttribute("excaliburCarveSchema",1);
         xml->setAttribute("excaliburEditDomain",getCarveEditDomain());
-        xml->setAttribute("excaliburInputAnalysis",wantsInputAnalysis()?1:0);
+        // Legacy field retained for older hosts/builds, never save a diagnostic tap.
+        xml->setAttribute("excaliburInputAnalysis",0);
         for(int i=0;i<28;++i)xml->setAttribute("excaliburLegacyCarveRoute"+juce::String(i),legacyCarveRoute_[(size_t)i].load());
         copyXmlToBinary(*xml, dest);
     }
@@ -2077,7 +2077,8 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             for(int i=0;i<28;++i)legacyCarveRoute_[(size_t)i].store(recalledRoutes[(size_t)i]);
             setCarveEditDomain(xml->getIntAttribute("excaliburEditDomain",0));
-            setInputAnalysis(xml->getIntAttribute("excaliburInputAnalysis",1)!=0);
+            // Migrate old INPUT sessions to the fixed processed-output analyzer.
+            setInputAnalysis(false);
             carveRouteRevision_.fetch_add(1);
             readMagneticMetadata(*xml);
             magneticEditSequence.fetch_add(1);

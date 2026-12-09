@@ -430,9 +430,6 @@ bool BandsGraph::toggleBandMuteFromMenu(int bandOrdinal){
     parameter->beginChangeGesture();
     parameter->setValueNotifyingHost(pval(processor_.apvts,id)>=.5f?0.f:1.f);
     parameter->endChangeGesture();
-    // MUTE is audible output routing. Show the output on explicit mute
-    // commands; INPUT remains independently selectable afterwards.
-    processor_.setInputAnalysis(false);
     repaint();
     return true;
 }
@@ -1705,17 +1702,9 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     masterLabel_.setTitle("Master override: full processed stereo mix");
     masterLabel_.onClick=[this]{selectMonitorView(MonitorView::master);};
     addAndMakeVisible(masterLabel_);
-    analysisSource_.setComponentID("analyzer-source");
-    analysisOutput_.setComponentID("analyzer-output");
-    analysisSource_.setTitle("Raw input spectrum — full stereo audio remains processed");
-    analysisOutput_.setTitle("Processed output spectrum");
-    analysisSource_.onClick=[this]{selectMonitorView(MonitorView::input);};
-    analysisOutput_.onClick=[this]{selectMonitorView(MonitorView::output);};
-    addAndMakeVisible(analysisSource_);addAndMakeVisible(analysisOutput_);
     // Reflect recalled host routing without writing it during editor creation.
     const int recalledDomain=processor_.getMasterDomain();
-    monitorView_=recalledDomain==1?MonitorView::mid:recalledDomain==2?MonitorView::side:
-        processor_.wantsInputAnalysis()?MonitorView::input:MonitorView::master;
+    monitorView_=recalledDomain==1?MonitorView::mid:recalledDomain==2?MonitorView::side:MonitorView::master;
     const char* domains[]{"STEREO","MID","SIDE"};
     for(int i=0;i<3;++i){
         auto& button=masterButtons_[(size_t)i];
@@ -2276,26 +2265,21 @@ void BandsEditor::selectMonitorView(MonitorView view){
     processor_.selectMasterMonitor(domain);
     processor_.setCarveEditDomain(domain);
     processor_.setAnalyzerDomain(domain);
-    processor_.setInputAnalysis(view==MonitorView::input);
+    processor_.setInputAnalysis(false);
     refreshMonitorButtons();timerCallback();graph_.repaint();
 }
 void BandsEditor::refreshMonitorButtons(){
-    // Host automation and explicit MUTE-to-output changes may supersede
-    // the last editor command. Never display an inconsistent monitor mode.
+    // Follow host routing, retaining explicit STEREO when the full domain
+    // is unchanged. Returning from MID/SIDE to full defaults to MASTER.
     const int domain=processor_.getMasterDomain();
     if(domain==1)monitorView_=MonitorView::mid;
     else if(domain==2)monitorView_=MonitorView::side;
-    else if(processor_.wantsInputAnalysis())monitorView_=MonitorView::input;
-    else if(monitorView_==MonitorView::input||monitorView_==MonitorView::mid||monitorView_==MonitorView::side)
-        monitorView_=MonitorView::output;
+    else if(monitorView_==MonitorView::mid||monitorView_==MonitorView::side)
+        monitorView_=MonitorView::master;
     const bool audition=processor_.getAuditionSoloMask()!=0;
     masterLabel_.setToggleState(!audition&&monitorView_==MonitorView::master,juce::dontSendNotification);
     for(int i=0;i<3;++i)
         masterButtons_[(size_t)i].setToggleState(!audition&&monitorView_==static_cast<MonitorView>(i+1),juce::dontSendNotification);
-    analysisSource_.setToggleState(!audition&&monitorView_==MonitorView::input,juce::dontSendNotification);
-    analysisOutput_.setToggleState(!audition&&monitorView_==MonitorView::output,juce::dontSendNotification);
-    // All six remain actionable during SOLO; MASTER returns full mix.
-    analysisSource_.setEnabled(true);analysisOutput_.setEnabled(true);
 }
 void BandsEditor::timerCallback(){
     const int editDomain=processor_.getCarveEditDomain();
@@ -2313,8 +2297,6 @@ void BandsEditor::timerCallback(){
     for(auto* b:{&mono_,&solo_,&phase_,&limit_,&on_,&off_,&carveOn_,&carveOff_,&heatToggle_,&freezeButton_,&vitalButton_})b->advanceClack(auraNow,clackReduced);
     for(auto& b:modeButtons_)b.advanceClack(auraNow,clackReduced);
     for(auto& b:masterButtons_)b.advanceClack(auraNow,clackReduced);
-    analysisSource_.advanceClack(auraNow,clackReduced);
-    analysisOutput_.advanceClack(auraNow,clackReduced);
     masterLabel_.advanceClack(auraNow,clackReduced);
     refreshMonitorButtons();
     for(auto* b:{&graphPower_,&xrayButton_,&peakHold_})b->advanceClack(auraNow,clackReduced);
@@ -2495,8 +2477,6 @@ void BandsEditor::layoutRack(){
     for(int i=0;i<3;++i){modeButtons_[(size_t)i].setBounds(scalpel::reference::tab(scalpel::reference::modePages[(size_t)i]));masterButtons_[(size_t)i].setBounds(scalpel::reference::masterButton(i));}
     masterLabel_.setBounds(21,160,89,30);graphPower_.setBounds(33,394,64,34);graphPower_.toFront(false);
     xrayButton_.setBounds(1084,190,124,34);peakHold_.setBounds(1084,362,124,34);
-    analysisSource_.setBounds(21,345,43,30);
-    analysisOutput_.setBounds(67,345,43,30);
     outputLabel_.setBounds(1084,296,124,18);
     output_.setBounds(1084,315,124,42);
     output_.toFront(false);outputLabel_.toFront(false);

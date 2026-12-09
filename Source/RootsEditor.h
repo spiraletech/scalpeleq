@@ -492,10 +492,9 @@ private:
     int boundEditDomain_=-1;
     unsigned boundCarveRevision_=0;
     OmnisClackButton masterLabel_{"MASTER"};
-    // One six-position monitor selector, not independently latched buttons.
-    enum class MonitorView {master,stereo,mid,side,input,output};
+    // Four exclusive monitor views. MASTER and STEREO share the full audio domain.
+    enum class MonitorView {master,stereo,mid,side};
     MonitorView monitorView_=MonitorView::master;
-    OmnisClackButton analysisSource_{"INPUT"},analysisOutput_{"OUTPUT"};
     void selectMonitorView(MonitorView view);
     void refreshMonitorButtons();
     std::array<OmnisClackButton,4> carveSlotButtons_;

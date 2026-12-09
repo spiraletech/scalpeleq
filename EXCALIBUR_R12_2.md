@@ -1,0 +1,3 @@
+# R12.2 — SIMPLIFICATION PROTOCOL
+
+Authorized correction to R12.1 (3f3cadd): remove both user-facing analyzer source selectors; keep MASTER, STEREO, MID, SIDE exclusive, with MASTER the default full-domain view and existing SOLO override behavior. Normal analyzer uses processed output and the selected master domain. Keep internal raw-input diagnostic/calibration tap and original calibration tests; old INPUT state recalls as output and is not persisted. Existing CARVE response code, ten filter types, gain staging, audio processing and contour gates unchanged. Update UI105 to enforce four controls, absence of INPUT/OUTPUT, exclusive routing and output selection. CI and host audition pending.
