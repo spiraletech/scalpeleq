@@ -1830,7 +1830,10 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
         if(source!=previousAnalyzerSource_){
             analyzerTransport_.skip(1);previousAnalyzerSource_=source;
         }
-        const int projection=input?analyzerDomain_.load():masterDomain;
+        // Preserve independent output-spectrum projection in the full stereo domain.
+        // Audible MID/SIDE and SOLO still take precedence over analyzer-only projection.
+        const int projection=input?analyzerDomain_.load():
+            ((masterDomain!=0||capturedSolo!=0)?masterDomain:analyzerDomain_.load());
         const auto routing=scalpel::analysis::RoutingContext::make(projection,input?0:masterDomain,capturedSolo,
             modern&&(input||!bypassed),!input&&(transitioning||warming||(modern&&analyzerChunkSoloMixed_)),
             modern?analyzerLayoutRevision_:0,input);

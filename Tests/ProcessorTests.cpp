@@ -521,6 +521,10 @@ int main(int argc,char** argv)
     // The selected analyzer domain is taken from the actual output samples.
     {
         auto p=std::make_unique<PRISMVSTAudioProcessor>();
+        if(p->wantsInputAnalysis()){
+            std::cerr<<"R12.2: output projection gate must run with the default processed tap\n";
+            return 73;
+        }
         p->prepareToPlay(48000,512);
         juce::AudioBuffer<float> audio(2,512);
         juce::MidiBuffer midi;

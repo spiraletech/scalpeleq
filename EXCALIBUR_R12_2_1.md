@@ -1,0 +1,3 @@
+# R12.2.1 — projection contract recovery
+
+R12.2 de1aa5b / Windows run 48282157984 compiled successfully; 56/57 native suites passed. prismvst_tests failed the existing output analyzer domain gate: SIDE -12.6678 dB, MID -12.6678 dB (expected MID below -100 dB for anti-phase input). Cause: R12.2 inadvertently replaced independent full-stereo analyzer projection with unconditional master domain. Restore exact pre-R12.2 projection expression; retain processed-output default, four-button UI and legacy state migration. Strengthen original gate by asserting default processed source; no threshold changes. No CARVE, audio processing, UI layout or CI changes. Native certification pending.
