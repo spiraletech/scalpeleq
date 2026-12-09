@@ -109,6 +109,8 @@ public:
     }
     int getActiveSoloSection() const noexcept;
     unsigned getBandSoloMask() const noexcept;
+    unsigned getAuditionSoloMask() const noexcept;
+    void selectMasterMonitor(int domain);
     scalpel::bands::Model magneticBandModel() const noexcept; // message thread only
     void setMagneticBandModel(const scalpel::bands::Model&); // message thread only
 

@@ -85,13 +85,8 @@ public:
         return out;
     }
     void setEdge(double sr,double frequency,bool highPass) noexcept {
-        const double hz=std::clamp(frequency,20.0,std::min(20000.0,sr*0.49));
-        const double w=2.0*std::numbers::pi*hz/sr;
-        const double co=std::cos(w),alpha=std::sin(w)/(2.0*0.7071067811865476);
-        const double norm=1.0/(1.0+alpha);
-        b0_=(highPass?(1.0+co):(1.0-co))*0.5*norm;
-        b1_=(highPass?-(1.0+co):(1.0-co))*norm;
-        b2_=b0_;a1_=-2.0*co*norm;a2_=(1.0-alpha)*norm;
+        const auto c=excalibur::precision::territoryEdge(sr,frequency,highPass);
+        b0_=c.b0;b1_=c.b1;b2_=c.b2;a1_=c.a1;a2_=c.a2;
     }
     // A band-stop, not a bypass: when BAND OFF is selected the measured
     // interval is removed from the music. Two cascaded sections provide a
@@ -239,11 +234,15 @@ public:
     }
     Meter meter() const noexcept {return meter_;}
     int soloTransitionSamplesRemaining() const noexcept {return soloFadeLeft_;}
-    void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr, TrackDeltaSource* track=nullptr,surgery::CarveEngine* localShapes=nullptr) noexcept {
+    void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr, TrackDeltaSource* track=nullptr,surgery::CarveEngine* localShapes=nullptr,surgery::CarveEngine* legacyCarves=nullptr) noexcept {
         if(!l||!r||count==0)return;
         if(carves)carves->beginBlock();
         if(localShapes)localShapes->beginBlock();
-        const unsigned requestedMask=bandSoloMask_;
+        unsigned presentMask=0;
+        for(int band=0;band<kTerritories;++band)if(nodes_[(size_t)(band*2)].config.present)presentMask|=1u<<band;
+        const unsigned selectedMask=bandSoloMask_&presentMask;
+        const unsigned requestedMask=selectedMask==presentMask?0u:selectedMask;
+        if(legacyCarves)legacyCarves->beginBandSoloBlock(requestedMask);
         // All seven selected is the ordinary processed output, not a sum
         // of seven non-complementary audition filters.
         const bool groupAudition=requestedMask!=0&&requestedMask!=allBandsMask;
@@ -349,6 +348,10 @@ public:
                         s+=audible*processedS[(size_t)band]*(1.0-node.monoMix*node.enableMix);
                 }
             }
+            // Legacy depth CARVEs remain a post-band stage, but no filter is
+            // allowed to follow the final territory MUTE and regenerate energy.
+            if(legacyCarves)for(int band=0;band<kTerritories;++band)
+                legacyCarves->processBandTerritorySample(band,m,s);
             // MUTE removes its territory only in the assigned channel
             // domain. BAND OFF bypasses effects, not audio. MONO uses
             // that same independently filtered territory on SIDE only, so

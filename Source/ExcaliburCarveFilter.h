@@ -115,6 +115,21 @@ inline Complex transfer(const Bell& b,Complex z) noexcept {
  const Complex z2=z*z;Complex h=1.;
  for(int i=0;i<b.order;i++){const auto& s=b.sections[i];h*=(s.b0+s.b1*z+s.b2*z2)/(1.+s.a1*z+s.a2*z2);}return h;
 }
+inline Section territoryEdge(double sr,double frequency,bool highPass) noexcept {
+ const double hz=std::clamp(frequency,20.,std::min(20000.,sr*.49));
+ const double w=2.*std::numbers::pi*hz/sr,co=std::cos(w),alpha=std::sin(w)/(2.*.7071067811865476),norm=1./(1.+alpha);
+ const double b0=(highPass?(1.+co):(1.-co))*.5*norm;
+ return {b0,(highPass?-(1.+co):(1.-co))*norm,b0,-2.*co*norm,(1.-alpha)*norm};
+}
+inline Complex sectionTransfer(const Section& s,Complex z) noexcept {
+ const Complex z2=z*z;return (s.b0+s.b1*z+s.b2*z2)/(1.+s.a1*z+s.a2*z2);
+}
+inline Complex territoryTransfer(double sr,double lo,double hi,Complex z) noexcept {
+ return sectionTransfer(territoryEdge(sr,lo,true),z)*sectionTransfer(territoryEdge(sr,hi,false),z);
+}
+inline Complex localContribution(const Bell& b,double sr,double lo,double hi,double weight,Complex z) noexcept {
+ return 1.+weight*territoryTransfer(sr,lo,hi,z)*(transfer(b,z)-1.);
+}
 // Profile changes crossfade two independently initialized filter states.
 // Same-profile coefficient updates follow the native smoothed controls.
 class LiveBell {

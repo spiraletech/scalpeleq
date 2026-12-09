@@ -55,6 +55,19 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
         }
     }
     if(!click("STEREO"))return false;
+    auto* master=findButton("MASTER");if(!master||!master->isVisible())return false;
+    for(int band=0;band<7;++band){
+        auto* p=processor.apvts.getParameter(PRISMVSTAudioProcessor::bandTerritorySoloId(band));
+        p->setValueNotifyingHost(1.f);
+    }
+    if(processor.getAuditionSoloMask()!=0)return false;
+    master->onClick();
+    if(processor.getBandSoloMask()!=0||processor.wantsInputAnalysis())return false;
+    for(int mode=0;mode<3;++mode){
+        const char* names[]{"STEREO","MID","SIDE"};
+        if(!click(names[mode])||processor.getMasterDomain()!=mode||processor.getCarveEditDomain()!=mode)return false;
+    }
+    if(!click("STEREO"))return false;
     auto* track=findButton("DECAY");
     auto* reset=findButton("RESET");
     if(track==nullptr||!track->isVisible()||findButton("PHASE CORRECTION")!=nullptr||

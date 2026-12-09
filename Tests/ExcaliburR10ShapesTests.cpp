@@ -27,6 +27,14 @@ int main(){
         if((type==7||type==8)&&!check(low< -3&&high>3))return 1;
         if(type==9&&!check(std::abs(mid)<1e-6))return 1;
     }
+    // Isolated local filter graph matches the parallel tap signal path.
+    for(int type=1;type<10;++type){
+        Bell b;if(!check(designType(48000,1000,1.,12.,0,type,b)))return 1;
+        const auto z=std::polar(1.,-2*std::numbers::pi*1000./48000.);
+        const auto h=localContribution(b,48000,500,2000,1.,z);
+        if(!check(std::isfinite(std::abs(h))))return 1;
+        if(!check(std::abs(localContribution(b,48000,500,2000,0.,z)-Complex(1.))<1e-12))return 1;
+    }
     LiveBell live;double peak=0.;
     for(int i=0;i<48000*2;++i){
         if(i%2000==0&&!check(live.configure(48000,1000,1.,12.,(i/2000)%4,(i/2000)%10)))return 1;

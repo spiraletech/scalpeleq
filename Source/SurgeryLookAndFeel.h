@@ -92,10 +92,41 @@ public:
             .withPreferredPopupDirection(juce::PopupMenu::Options::PopupDirection::downwards);
     }
     bool shouldPopupMenuScaleWithTargetComponent(const juce::PopupMenu::Options&) override {return true;}
+    void getIdealPopupMenuItemSize(const juce::String& text,bool separator,int standardHeight,int& idealWidth,int& idealHeight) override {
+        juce::LookAndFeel_V4::getIdealPopupMenuItemSize(text,separator,standardHeight,idealWidth,idealHeight);
+        if(!separator&&carveGlyphIndex(text)>=0)idealWidth+=38;
+    }
+    static int carveGlyphIndex(const juce::String& text) noexcept {
+        static constexpr const char* names[]{"Bell","Low Shelf","Low Cut","High Shelf","High Cut","Notch","Band Pass","Tilt Shelf","Flat Tilt","All Pass"};
+        for(int i=0;i<10;++i)if(text==names[i])return i;
+        return -1;
+    }
     void drawPopupMenuItem(juce::Graphics& g,const juce::Rectangle<int>& area,bool separator,bool active,
                           bool highlighted,bool ticked,bool submenu,const juce::String& text,
                           const juce::String& shortcut,const juce::Drawable* icon,const juce::Colour* colour) override {
-        juce::LookAndFeel_V4::drawPopupMenuItem(g,area,separator,active,highlighted||ticked,ticked,submenu,text,shortcut,icon,colour);
+        const int type=separator?-1:carveGlyphIndex(text);
+        // Spaces reserve the trailing vector symbol region without relying on
+        // the host font having a particular Unicode EQ glyph.
+        const auto label=type>=0?text+"       ":text;
+        juce::LookAndFeel_V4::drawPopupMenuItem(g,area,separator,active,highlighted||ticked,ticked,submenu,label,shortcut,icon,colour);
+        if(type>=0){
+            juce::Path p;
+            switch(type){
+              case 0:p.startNewSubPath(0,8);p.cubicTo(9,8,7,1,12,1);p.cubicTo(17,1,15,8,24,8);break;
+              case 1:p.startNewSubPath(0,2);p.lineTo(6,2);p.cubicTo(12,2,12,8,18,8);p.lineTo(24,8);break;
+              case 2:p.startNewSubPath(0,15);p.cubicTo(8,15,7,2,14,2);p.lineTo(24,2);break;
+              case 3:p.startNewSubPath(0,8);p.lineTo(6,8);p.cubicTo(12,8,12,2,18,2);p.lineTo(24,2);break;
+              case 4:p.startNewSubPath(0,2);p.lineTo(10,2);p.cubicTo(17,2,16,15,24,15);break;
+              case 5:p.startNewSubPath(0,2);p.cubicTo(8,2,9,2,12,15);p.cubicTo(15,2,16,2,24,2);break;
+              case 6:p.startNewSubPath(0,15);p.cubicTo(7,15,6,2,12,2);p.cubicTo(18,2,17,15,24,15);break;
+              case 7:p.startNewSubPath(0,14);p.lineTo(5,14);p.cubicTo(13,14,11,2,19,2);p.lineTo(24,2);break;
+              case 8:p.startNewSubPath(0,15);p.lineTo(24,2);break;
+              case 9:p.startNewSubPath(0,8);p.lineTo(24,8);p.startNewSubPath(9,4);p.cubicTo(17,0,18,16,9,12);break;
+            }
+            p.applyTransform(juce::AffineTransform::translation((float)area.getRight()-33.f,(float)area.getCentreY()-8.f));
+            g.setColour((ticked?scalpel::finish::ice:juce::Colour(0xffb3bcc4)).withAlpha(active?.95f:.35f));
+            g.strokePath(p,juce::PathStrokeType(1.4f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+        }
         if(ticked&&!separator){g.setColour(finish_?scalpel::finish::ice:juce::Colour(0xffdd745a));g.fillRect(area.getX()+2,area.getY()+4,2,area.getHeight()-8);}
     }
     void drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,float position,

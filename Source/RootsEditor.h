@@ -491,7 +491,8 @@ private:
     std::array<OmnisClackButton,3> masterButtons_;
     int boundEditDomain_=-1;
     unsigned boundCarveRevision_=0;
-    juce::Label masterLabel_;
+    OmnisClackButton masterLabel_{"MASTER"};
+    bool masterMonitoring_=false;
     OmnisClackButton analysisSource_{"INPUT"};
     std::array<OmnisClackButton,4> carveSlotButtons_;
     juce::Slider carveFrequency_,carveDepth_;

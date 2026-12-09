@@ -246,7 +246,7 @@ void BandsGraph::updateAnalyzer(
     if(measuredDomain<0)measuredDomain=processor_.getAnalyzerDomain();
     const std::array<float,7> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range"),pval(processor_.apvts,"analyze_custom_rgb"),pval(processor_.apvts,"orca_resonance")};
     if(options!=paintOptions_){paintOptions_=options;mercuryPaintCount_=0;repaint();}
-    const unsigned soloMask=processor_.getBandSoloMask();
+    const unsigned soloMask=processor_.getAuditionSoloMask();
     if(lastSoloGraphMask_!=soloMask){
         lastSoloGraphMask_=soloMask;
         routingBlendRemaining_=.060;
@@ -335,7 +335,7 @@ void BandsGraph::updateReactiveMaterial(const std::array<float,PRISMVSTAudioProc
     // A drag is a visual hold, not a request to replace the chemistry.
     const bool moving=dragging_>=0||draggingInterior_>=0;
     const bool fresh=!moving&&context.current&&context.layoutKnown&&context.validity==scalpel::analysis::RoutingValidity::settled
-        &&context.routing.soloMask()==processor_.getBandSoloMask()&&context.layout==scalpel::analysis::AnalyzerLayout::from(loadBandModel())
+        &&context.routing.soloMask()==processor_.getAuditionSoloMask()&&context.layout==scalpel::analysis::AnalyzerLayout::from(loadBandModel())
         &&now>=context.publicationSeconds&&now-context.publicationSeconds<=.25;
     if(reactiveMaterial_.update(bars,context,selected,frozen_,fresh,reduced,now)&&selected&&!frozen_){
         mercuryPaintCount_=0;repaint();
@@ -345,7 +345,7 @@ void BandsGraph::updatePhantomMotion(const std::array<float,PRISMVSTAudioProcess
     const scalpel::analysis::AnalyzerFrameContext& context,bool selected,bool reduced,float transient){
     const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const bool fresh=context.current&&context.layoutKnown&&context.validity==scalpel::analysis::RoutingValidity::settled
-        &&context.routing.soloMask()==processor_.getBandSoloMask()&&context.layout==scalpel::analysis::AnalyzerLayout::from(loadBandModel())
+        &&context.routing.soloMask()==processor_.getAuditionSoloMask()&&context.layout==scalpel::analysis::AnalyzerLayout::from(loadBandModel())
         &&now>=context.publicationSeconds&&now-context.publicationSeconds<=.25;
     if(phantomMotion_.update(bars,selected,frozen_,reduced,fresh,context.epoch,context.routing.token,now,transient)){
         if(selected&&!frozen_){mercuryPaintCount_=0;repaint();}
@@ -430,6 +430,9 @@ bool BandsGraph::toggleBandMuteFromMenu(int bandOrdinal){
     parameter->beginChangeGesture();
     parameter->setValueNotifyingHost(pval(processor_.apvts,id)>=.5f?0.f:1.f);
     parameter->endChangeGesture();
+    // MUTE is audible output routing. Show the output on explicit mute
+    // commands; INPUT remains independently selectable afterwards.
+    processor_.setInputAnalysis(false);
     repaint();
     return true;
 }
@@ -557,7 +560,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     }
     g.setOpacity(1);g.drawImage(staticFrame_,full);
     const auto bandModel=loadBandModel();
-    const unsigned soloMask=processor_.getBandSoloMask();
+    const unsigned soloMask=processor_.getAuditionSoloMask();
     const auto audition=soloSpectrumRegions(bandModel,soloMask);
     for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal) {
         const auto& band=bandModel.bands[(size_t)bandOrdinal];
@@ -886,11 +889,12 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 auto response=focused?bandLevel.transfer(probe.z1):std::complex<double>(1.);
                 for(size_t slot=0;slot<carves.size();++slot){
                     if(!carves[slot])continue;
-                    const auto contribution=1.+weights[slot]*(excalibur::precision::transfer(*carves[slot],probe.z1)-1.);
-                    // New shapes visualize their local tap transfer, not an
-                    // invented whole-mix response. Draw only within its band.
-                    if(types[slot]!=0&&(probe.x<freqToX((float)lo)||probe.x>freqToX((float)hi)))continue;
-                    if(focused&&types[slot]==0)response*=contribution;
+                    const auto contribution=types[slot]==0?
+                        1.+weights[slot]*(excalibur::precision::transfer(*carves[slot],probe.z1)-1.):
+                        excalibur::precision::localContribution(*carves[slot],sr,lo,hi,weights[slot],probe.z1);
+                    // Static isolated contribution, including finite tap skirts.
+                    // This is not a measurement of the nonlinear full mix.
+                    if(focused)response*=contribution;
                     const auto y=responseY(magnitudeDb(contribution));
                     if(nodes[slot].isEmpty())nodes[slot].startNewSubPath(probe.x,y);
                     else nodes[slot].lineTo(probe.x,y);
@@ -1147,7 +1151,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         if(showResponse){
             const auto p=(size_t)std::clamp((int)std::lround(std::log(freq/20.f)*2048.0/std::log(1000.0)),0,2048);
             const auto db=responseDb_[p];
-            text+=" / EQ "+(db>=0?juce::String("+"):juce::String())+juce::String(db,1)+" dB";
+            text+=" / EQ TARGET "+(db>=0?juce::String("+"):juce::String())+juce::String(db,1)+" dB";
         }
         const int hoveredCarve=hitCarveNode(mouse_);
         if(hoveredCarve>=0) {
@@ -1666,15 +1670,22 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         addAndMakeVisible(b);
     }
     masterLabel_.setComponentID("master-caption");
-    masterLabel_.setText("EDIT",juce::dontSendNotification);
-    masterLabel_.setJustificationType(juce::Justification::centred);
-    masterLabel_.setFont(juce::Font(juce::FontOptions("Segoe UI",13.f,juce::Font::bold)));
-    masterLabel_.setColour(juce::Label::textColourId,juce::Colour(0xffcdd3da));
+    masterLabel_.setTitle("Master monitor — return to full mix");
+    masterLabel_.onClick=[this]{
+        masterMonitoring_=true;
+        processor_.selectMasterMonitor(processor_.getCarveEditDomain());
+        processor_.setInputAnalysis(false);
+        timerCallback();graph_.repaint();
+    };
     addAndMakeVisible(masterLabel_);
     analysisSource_.setComponentID("analyzer-source");
     // Preserve the established no-button-tooltip contract.
     analysisSource_.setTitle("Spectrum source: input or output; solo uses output audition");
-    analysisSource_.onClick=[this]{processor_.setInputAnalysis(!processor_.wantsInputAnalysis());timerCallback();};
+    analysisSource_.onClick=[this]{
+        if(processor_.getAuditionSoloMask()!=0)return;
+        processor_.setInputAnalysis(!processor_.wantsInputAnalysis());
+        timerCallback();
+    };
     addAndMakeVisible(analysisSource_);
     const char* domains[]{"STEREO","MID","SIDE"};
     for(int i=0;i<3;++i){
@@ -1687,6 +1698,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         button.setColour(juce::TextButton::textColourOnId,juce::Colour(0xffecf0f3));
         button.onClick=[this,i]{
             processor_.setCarveEditDomain(i);
+            if(masterMonitoring_)processor_.selectMasterMonitor(i);
             timerCallback();
         };
         addAndMakeVisible(button);
@@ -1917,9 +1929,18 @@ void BandsEditor::showCarveTypeMenu(int slot){
         auto& editor=*safe;
         if(id==130)editor.processor_.removeCarve(band,slot,domain);
         else if((id>=100&&id<110)||(id>=120&&id<124)){
-            editor.processor_.setCarveOccupied(band,slot,domain);
             const bool type=id<110;
-            change(editor.processor_,editor.processor_.domainCarveId(band,slot,domain,type?"filter_type":"steepness"),(float)(id-(type?100:120)));
+            const bool fresh=!editor.processor_.isCarveOccupied(band,slot,domain);
+            const auto key=[&](const char* field){return editor.processor_.domainCarveId(band,slot,domain,field);};
+            if(type&&fresh){
+                const auto b=editor.processor_.magneticBandModel().bands[(size_t)band];
+                change(editor.processor_,key("hz"),(float)std::sqrt(b.left*b.right));
+            }
+            editor.processor_.setCarveOccupied(band,slot,domain);
+            change(editor.processor_,key(type?"filter_type":"steepness"),(float)(id-(type?100:120)));
+            // Type selection on an empty slot creates that exact slot. An
+            // existing OFF record stays OFF until explicitly enabled.
+            if(type&&fresh)change(editor.processor_,key("on"),1.f);
         }
         if(editor.node_/2==band&&editor.processor_.getCarveEditDomain()==domain)editor.selectCarveSlot(slot);
         editor.graph_.repaint();
@@ -2239,7 +2260,10 @@ void BandsEditor::timerCallback(){
     for(auto& b:modeButtons_)b.advanceClack(auraNow,clackReduced);
     for(auto& b:masterButtons_)b.advanceClack(auraNow,clackReduced);
     analysisSource_.advanceClack(auraNow,clackReduced);
-    const bool soloOutput=processor_.getBandSoloMask()!=0;
+    const bool soloOutput=processor_.getAuditionSoloMask()!=0;
+    if(soloOutput)masterMonitoring_=false;
+    masterLabel_.advanceClack(auraNow,clackReduced);
+    masterLabel_.setToggleState(!soloOutput,juce::dontSendNotification);
     analysisSource_.setButtonText(soloOutput?"SOLO OUT":processor_.wantsInputAnalysis()?"INPUT":"OUTPUT");
     analysisSource_.setEnabled(!soloOutput);
     for(auto* b:{&graphPower_,&xrayButton_,&peakHold_})b->advanceClack(auraNow,clackReduced);
@@ -2325,7 +2349,7 @@ thresholdLabel_.setText("COMP CONTROL",
         frameContext.layoutKnown&&frameContext.validity!=scalpel::analysis::RoutingValidity::mixed&&
         weatherSnapshot.analyzerEpoch==frameContext.epoch&&
         weatherSnapshot.analyzerRoutingToken==frameContext.routing.token&&
-        frameContext.routing.soloMask()==processor_.getBandSoloMask()&&
+        frameContext.routing.soloMask()==processor_.getAuditionSoloMask()&&
         frameContext.layout==scalpel::analysis::AnalyzerLayout::from(processor_.magneticBandModel());
     constexpr int style=7; // Standard+ is the only active SONAR mode.
     const int juke=juce::roundToInt(pval(processor_.apvts,"juke_mode"));
@@ -2419,7 +2443,7 @@ void BandsEditor::layoutRack(){
     for(int i=0;i<7;++i){auto& b=bandTerritoryButtons_[(size_t)i];b.setBounds(scalpel::reference::band(i));b.setTransform(juce::AffineTransform::scale(cs).translated(l.ox,stripOffset));}
     graph_.setBounds(analyzer.toNearestInt());
     for(int i=0;i<3;++i){modeButtons_[(size_t)i].setBounds(scalpel::reference::tab(scalpel::reference::modePages[(size_t)i]));masterButtons_[(size_t)i].setBounds(scalpel::reference::masterButton(i));}
-    masterLabel_.setBounds(21,170,89,20);graphPower_.setBounds(33,394,64,34);graphPower_.toFront(false);
+    masterLabel_.setBounds(21,160,89,30);graphPower_.setBounds(33,394,64,34);graphPower_.toFront(false);
     xrayButton_.setBounds(1084,190,124,34);peakHold_.setBounds(1084,362,124,34);
     analysisSource_.setBounds(21,345,89,30);
     outputLabel_.setBounds(1084,296,124,18);

@@ -456,6 +456,26 @@ unsigned PRISMVSTAudioProcessor::getBandSoloMask() const noexcept
     return mask;
 }
 
+unsigned PRISMVSTAudioProcessor::getAuditionSoloMask() const noexcept
+{
+    unsigned present=0;
+    for(int band=0;band<numSections;++band)
+        if(bandTerritoryParameters[(size_t)band].values[16]->load()>=.5f)present|=1u<<band;
+    const auto requested=getBandSoloMask()&present;
+    return requested==present?0u:requested;
+}
+void PRISMVSTAudioProcessor::selectMasterMonitor(int domain)
+{
+    const auto assign=[&](const juce::String& id,float v){
+        if(auto* p=apvts.getParameter(id)){
+            const float normalized=p->convertTo0to1(v);
+            if(p->getValue()==normalized)return;
+            p->beginChangeGesture();p->setValueNotifyingHost(normalized);p->endChangeGesture();
+        }
+    };
+    for(int band=0;band<numSections;++band)assign(bandTerritorySoloId(band),0.f);
+    assign("master_output_domain",(float)juce::jlimit(0,2,domain));
+}
 void PRISMVSTAudioProcessor::parameterChanged(const juce::String& parameterID, float newValue)
 {
     for (int s = 0; s < numSections; ++s)
@@ -1608,9 +1628,11 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
         analyzerLayoutPublication_.publish(analyzerLayoutRevision_,scalpel::analysis::AnalyzerLayout::from(layout));
         analyzerLayoutPublished_=true;
     }
-    unsigned soloMask=getBandSoloMask();
+    unsigned presentMask=0;
     for(int band=0;band<numSections;++band)
-        if(!layout.bands[(size_t)band].present)soloMask&=~(1u<<band);
+        if(layout.bands[(size_t)band].present)presentMask|=1u<<band;
+    unsigned soloMask=getBandSoloMask()&presentMask;
+    if(soloMask==presentMask)soloMask=0;
     // Historical global SPACE/MONO parameters remain for session recall,
     // but they are no longer exposed or allowed to alter this audio path.
     bandTerritoriesEngine.setSpace(50.0);
@@ -1693,10 +1715,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     if(buffer.getNumChannels()>=2)
         bandTerritoriesEngine.process(buffer.getWritePointer(0),buffer.getWritePointer(1),
                             (size_t)buffer.getNumSamples(),&signedCarveEngine,
-                            decay_.needsProcessing()?&decay_:nullptr,&localShapeEngine_);
-    if(buffer.getNumChannels()>=2)
-        carveEngine.processBandSoloMask(buffer.getWritePointer(0),buffer.getWritePointer(1),
-                            (size_t)buffer.getNumSamples(),soloMask);
+                            decay_.needsProcessing()?&decay_:nullptr,&localShapeEngine_,&carveEngine);
     const auto meters = bandTerritoriesEngine.meter();
     bandTerritoryMeters[0].store(meters.correlation); bandTerritoryMeters[1].store(meters.midRms);
     bandTerritoryMeters[2].store(meters.sideRms); bandTerritoryMeters[3].store(meters.spaceApplied);
@@ -1803,7 +1822,7 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
             decay_.reset();
             processSevenSectionEngine(chunk);
         }
-        const unsigned capturedSolo=modern?bandTerritoriesEngine.bandSoloMask():getBandSoloMask();
+        const unsigned capturedSolo=modern?bandTerritoriesEngine.bandSoloMask():getAuditionSoloMask();
         // Explicit SOLO is an output audition; normal INPUT mode reads the
         // untouched source. Output analysis remains available for comparison.
         const bool input=inputAnalysis_.load()&&capturedSolo==0;

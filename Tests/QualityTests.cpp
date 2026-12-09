@@ -838,6 +838,40 @@ bool runQualityTests(){
     if(offError>1.e-6||activeDifference<1.e-4)return false;
 
 
+    {
+        using P=PRISMVSTAudioProcessor;
+        auto a=std::make_unique<P>(),b=std::make_unique<P>();
+        for(auto* p:{a.get(),b.get()}){
+            set(*p,"surgery_bypass",0);set(*p,"master_output_domain",0);
+            for(int band=0;band<7;++band)
+                set(*p,P::bandTerritoryControlId(band,"dynamics_mode"),1);
+            set(*p,P::carveId(4,0,"on"),1);
+            set(*p,P::carveId(4,0,"depth"),6);
+            set(*p,P::carveId(4,0,"hz"),1000);
+            set(*p,P::carveId(4,1,"on"),1);
+            set(*p,P::carveId(4,1,"filter_type"),3);
+            set(*p,P::carveId(4,1,"gain_db"),6);
+            p->prepareToPlay(48000,512);
+        }
+        for(int band=0;band<7;++band)set(*b,P::bandTerritorySoloId(band),1);
+        juce::AudioBuffer<float> x(2,512),y(2,512);
+        double difference=0,reference=0,muted=0;
+        for(int n=0;n<140;++n){
+            if(n==70)set(*b,P::bandMuteId(4),1);
+            for(int i=0;i<512;++i){
+                const float s=float(.2*std::sin(2.*juce::MathConstants<double>::pi*1000.*(n*512+i)/48000.));
+                for(int c=0;c<2;++c){x.setSample(c,i,s);y.setSample(c,i,s);}
+            }
+            a->processBlock(x,midi);b->processBlock(y,midi);
+            for(int i=0;i<512;++i){
+                if(n>=30&&n<70)difference=std::max(difference,std::abs(double(x.getSample(0,i))-y.getSample(0,i)));
+                if(n>=120){reference+=std::pow(double(x.getSample(0,i)),2);muted+=std::pow(double(y.getSample(0,i)),2);}
+            }
+        }
+        const double rejection=10.*std::log10(std::max(1e-30,muted)/std::max(1e-30,reference));
+        std::cout<<"R11 MASTER null max "<<difference<<" MUTE dB "<<rejection<<'\n';
+        if(difference>1e-6||rejection> -35.)return false;
+    }
     auto p=std::make_unique<PRISMVSTAudioProcessor>();
     set(*p,"surgery_bypass",1);set(*p,"surgery_output_db",-12);
     set(*p,PRISMVSTAudioProcessor::bandTerritoryGainId(4),12);
