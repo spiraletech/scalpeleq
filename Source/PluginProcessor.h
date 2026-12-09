@@ -125,6 +125,7 @@ public:
     void setCarveEditDomain(int d) noexcept {carveEditDomain_.store(juce::jlimit(0,2,d));}
     unsigned getCarveRouteRevision() const noexcept {return carveRouteRevision_.load();}
     float getEditCarveGainDb(int band,int slot) const;
+    bool isCarveOccupied(int band,int slot,int domain) const;
     int freeCarveSlot(int band,int domain) const;
     int addNeutralCarve(int band,int domain,double hz);
     void setCarveOccupied(int band,int slot,int domain);

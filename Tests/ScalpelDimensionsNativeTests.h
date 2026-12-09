@@ -64,6 +64,27 @@ inline bool verifyScalpelDimensions(){
         }
         std::cout<<"R08: CARVE visibility across all seven band selections and three shelves PASS\n";
     }
+    // Exact slot identity across all 21 band/domain owners. Disabled
+    // occupied records must never be overwritten by auto-allocation.
+    {
+        PRISMVSTAudioProcessor p;p.prepareToPlay(48000,512);
+        const auto layout=p.magneticBandModel();
+        for(int band=0;band<7;++band)for(int domain=0;domain<3;++domain){
+            const auto& b=layout.bands[(size_t)band];
+            const double hz=std::sqrt(b.left*b.right);
+            for(int slot=0;slot<4;++slot){
+                if(p.freeCarveSlot(band,domain)!=slot||p.addNeutralCarve(band,domain,hz)!=slot){
+                    std::cerr<<"R09 allocation "<<band<<"/"<<domain<<"/"<<slot<<'\n';return fail(__LINE__);
+                }
+                auto* on=p.apvts.getParameter(p.domainCarveId(band,slot,domain,"on"));
+                on->setValueNotifyingHost(0.f);
+            }
+            if(p.freeCarveSlot(band,domain)!=-1||p.addNeutralCarve(band,domain,hz)!=-1)return fail(__LINE__);
+            p.removeCarve(band,1,domain);
+            if(p.freeCarveSlot(band,domain)!=1||p.addNeutralCarve(band,domain,hz)!=1)return fail(__LINE__);
+        }
+        std::cout<<"R09 all 84 CARVE allocations and explicit slot reuse PASS\n";
+    }
     PRISMVSTAudioProcessor p;p.prepareToPlay(48000,512);
     if(p.apvts.getRawParameterValue("aura_color")->load()!=0.f||
        p.apvts.getRawParameterValue("black_blood_enabled")->load()!=0.f||

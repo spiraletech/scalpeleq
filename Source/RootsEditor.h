@@ -474,6 +474,8 @@ private:
     OmnisClackButton mono_{"MONO"},on_{"ON"},off_{"OFF"},solo_{"SOLO"},
         phase_{"DECAY"},limit_{"LIMIT"};
     int mode_=0,carveSlot_=0;
+    std::array<std::array<int,3>,7> carveFocus_{};
+    void selectCarveSlot(int slot);
     std::array<OmnisClackButton,3> modeButtons_;
     std::array<OmnisClackButton,3> masterButtons_;
     int boundEditDomain_=-1;

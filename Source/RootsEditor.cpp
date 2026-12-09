@@ -1193,8 +1193,13 @@ int BandsGraph::hitCarveNode(juce::Point<float> point) const {
             const auto plot=area();
             const float y=scalpel::dbaxis::responseY(processor_.getEditCarveGainDb(band,slot),plot.getY(),plot.getHeight());
             const float distance=point.getDistanceFrom({freqToX(hz),y});
-            if(distance<nearest-.5f||(band==selected_/2&&slot==slot_&&distance<=nearest+.5f)){
-                nearest=distance;target=band*4+slot;
+            const int candidate=band*4+slot;
+            const bool selected=band==selected_/2&&slot==slot_;
+            // Nearest real node wins. Current focus only breaks an exact
+            // pixel tie; a stale C4 focus cannot steal a C1 hit.
+            if(distance<15.f&&(target<0||distance<nearest-.05f||
+                (selected&&std::abs(distance-nearest)<=.05f))){
+                nearest=distance;target=candidate;
             }
         }
     }
@@ -1573,8 +1578,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     addAndMakeVisible(graph_);
     graph_.onSelectNode=[this](int n){bindNode(n);};
     graph_.onSelectCarve=[this](int slot){
-        carveSlot_=juce::jlimit(0,3,slot);
-        bindCarve();
+        selectCarveSlot(slot);
         if(mode_!=1)setMode(1); // Foreground slot selection opens its real controls.
     };
     for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
@@ -1680,7 +1684,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     for(int i=0;i<4;++i){
         auto& b=carveSlotButtons_[(size_t)i];
         b.setButtonText("C"+juce::String(i+1));
-        b.onClick=[this,i]{carveSlot_=i;bindCarve();graph_.setPresentation(mode_,carveSlot_);};
+        b.onClick=[this,i]{selectCarveSlot(i);};
         addAndMakeVisible(b);
     }
     for(auto* s:{&carveFrequency_,&carveDepth_,static_cast<juce::Slider*>(&carveQ_)}){
@@ -1876,8 +1880,15 @@ void BandsEditor::choosePreset(bool saving){
         safe->timerCallback();
     });
 }
+void BandsEditor::selectCarveSlot(int slot){
+    carveSlot_=juce::jlimit(0,3,slot);
+    carveFocus_[(size_t)(node_/2)][(size_t)processor_.getCarveEditDomain()]=carveSlot_;
+    bindCarve();
+    graph_.setPresentation(mode_,carveSlot_);
+}
 void BandsEditor::bindNode(int n){
     node_=juce::jlimit(0,prism::bands::v2::kNodes-1,n);
+    carveSlot_=carveFocus_[(size_t)(node_/2)][(size_t)processor_.getCarveEditDomain()];
     compressorA_.reset();ratioA_.reset();detectorA_.reset();
     gainA_.reset();thresholdA_.reset();limitAmountA_.reset();monoA_.reset();
     onA_.reset();soloA_.reset();phaseA_.reset();limitA_.reset();
@@ -2053,8 +2064,9 @@ void BandsEditor::updateCarveButtons(){
         auto& button=carveSlotButtons_[(size_t)i];
         button.setToggleState(i==carveSlot_,juce::dontSendNotification);
         const auto id=processor_.editCarveId(node_/2,i,"on");
-        if(button.getProperties().set("carve-active",pval(processor_.apvts,id)>=.5f))
-            button.repaint();
+        const bool activeChanged=button.getProperties().set("carve-active",pval(processor_.apvts,id)>=.5f);
+        const bool occupiedChanged=button.getProperties().set("carve-occupied",processor_.isCarveOccupied(node_/2,i,processor_.getCarveEditDomain()));
+        if(activeChanged||occupiedChanged)button.repaint();
     }
 }
 void BandsEditor::updateBandTerritoryButtons(){
@@ -2167,6 +2179,7 @@ void BandsEditor::timerCallback(){
     const unsigned routeRevision=processor_.getCarveRouteRevision();
     if(editDomain!=boundEditDomain_||routeRevision!=boundCarveRevision_){
         boundEditDomain_=editDomain;boundCarveRevision_=routeRevision;
+        carveSlot_=carveFocus_[(size_t)(node_/2)][(size_t)editDomain];
         graph_.refreshCarveDomain();bindCarve();
     }
     const double auraNow=juce::Time::getMillisecondCounterHiRes();

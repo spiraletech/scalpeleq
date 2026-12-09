@@ -104,18 +104,29 @@ float PRISMVSTAudioProcessor::getEditCarveGainDb(int band,int slot) const
     const auto gain=read(apvts,editCarveId(band,slot,"gain_db"));
     return gain!=0.f?gain:-read(apvts,editCarveId(band,slot,"depth"));
 }
+bool PRISMVSTAudioProcessor::isCarveOccupied(int band,int slot,int domain) const
+{
+    if(band<0||band>=7||slot<0||slot>=4||domain<0||domain>2)return true;
+    const auto id=[&](const char* field){return domainCarveId(band,slot,domain,field);};
+    if(read(apvts,id("occupied"))>=.5f||read(apvts,id("on"))>=.5f)return true;
+    // Preserve modified disabled legacy records. Compare against the actual
+    // registered, quantized defaults instead of an independently computed Hz.
+    for(const auto* field:{"hz","gain_db","depth","q","threshold","dynamic","steepness"}){
+        auto* p=apvts.getParameter(id(field));
+        if(!p)return true;
+        const auto& range=p->getNormalisableRange();
+        const float expected=range.snapToLegalValue(p->convertFrom0to1(p->getDefaultValue()));
+        const float actual=range.snapToLegalValue(p->convertFrom0to1(p->getValue()));
+        // A single parameter quantization cell is not evidence of occupancy.
+        const float tolerance=std::max(range.interval*.51f,4.f*std::numeric_limits<float>::epsilon()*std::max(1.f,std::abs(expected)));
+        if(std::abs(actual-expected)>tolerance)return true;
+    }
+    return false;
+}
 int PRISMVSTAudioProcessor::freeCarveSlot(int band,int domain) const
 {
     if(band<0||band>=7||domain<0||domain>2)return -1;
-    for(int slot=0;slot<4;++slot){
-        const auto value=[&](const char* field){return read(apvts,domainCarveId(band,slot,domain,field));};
-        const bool custom=value("on")>=.5f||value("occupied")>=.5f||value("dynamic")>=.5f||
-            std::abs(value("gain_db"))>.005f||value("depth")>.005f||
-            std::abs(value("hz")-surgery::defaultCarveHz(band,slot))>.02f||
-            std::abs(value("q")-surgery::precision::defaultCarveQ)>.002f||
-            std::abs(value("threshold")+24.f)>.05f||value("steepness")>=.5f;
-        if(!custom)return slot;
-    }
+    for(int slot=0;slot<4;++slot)if(!isCarveOccupied(band,slot,domain))return slot;
     return -1;
 }
 void PRISMVSTAudioProcessor::setCarveOccupied(int band,int slot,int domain)
