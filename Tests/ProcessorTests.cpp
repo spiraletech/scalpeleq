@@ -72,6 +72,8 @@ bool runWeatherFieldTests();
 bool runStormChassisTests();
 int main(int argc,char** argv)
 {
+    // Keep large processor fixtures off the Windows test entry stack.
+    std::cerr<<"Native test entry; processor bytes="<<sizeof(PRISMVSTAudioProcessor)<<'\n';
     if(argc>1&&juce::String(argv[1])=="--weather-calibration")return runWeatherCalibration()?0:71;
     if(argc>1&&juce::String(argv[1])=="--weather-field")return runWeatherFieldTests()?0:72;
     if(argc>1&&juce::String(argv[1])=="--storm-chassis")return runStormChassisTests()?0:73;
@@ -87,7 +89,7 @@ int main(int argc,char** argv)
     // R13.1 memory proof: unique IDs, independent writes, state recall, and
     // migration of legacy band gain to the original processing domain.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         juce::StringArray ids;
         for(int band=0;band<7;++band)for(int domain=0;domain<4;++domain){
             for(const auto* field:{"gain_db","band_q","comp_offset","dynamics_mode","comp_ratio","detector","limit_amount"}){
@@ -107,11 +109,11 @@ int main(int argc,char** argv)
                !setActual(p,p.polyCarveId(0,0,d,"gain_db"),float(d*2)))return 82;
         }
         juce::MemoryBlock data;p.getStateInformation(data);
-        PRISMVSTAudioProcessor recalled;recalled.setStateInformation(data.getData(),(int)data.getSize());
+        auto recalledOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& recalled=*recalledOwner;recalled.setStateInformation(data.getData(),(int)data.getSize());
         for(int d=0;d<4;++d)
             if(std::abs(recalled.apvts.getRawParameterValue(recalled.polyBandId(0,d,"gain_db"))->load()-float(d*3))>.01f||
                std::abs(recalled.apvts.getRawParameterValue(recalled.polyCarveId(0,0,d,"gain_db"))->load()-float(d*2))>.01f)return 82;
-        PRISMVSTAudioProcessor legacy;
+        auto legacyOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& legacy=*legacyOwner;
         setActual(legacy,PRISMVSTAudioProcessor::bandTerritoryControlId(0,"domain"),2.f);
         setActual(legacy,PRISMVSTAudioProcessor::bandTerritoryGainId(0),6.f);
         juce::MemoryBlock old;legacy.getStateInformation(old);
@@ -169,7 +171,7 @@ int main(int argc,char** argv)
     }
     // New/reset CARVEs start at 0% tightness without migrating existing Q.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)for(int slot=0;slot<4;++slot){
             const auto id=PRISMVSTAudioProcessor::carveId(bandOrdinal,slot,"q");
             if(surgery::precision::tightnessPercent(p.apvts.getRawParameterValue(id)->load())!=0.f)return 74;
@@ -177,12 +179,12 @@ int main(int argc,char** argv)
         const auto id=PRISMVSTAudioProcessor::carveId(0,0,"q");
         setActual(p,id,2.f);
         juce::MemoryBlock saved;p.getStateInformation(saved);
-        PRISMVSTAudioProcessor recalled;recalled.setStateInformation(saved.getData(),(int)saved.getSize());
+        auto recalledOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& recalled=*recalledOwner;recalled.setStateInformation(saved.getData(),(int)saved.getSize());
         if(std::abs(recalled.apvts.getRawParameterValue(id)->load()-2.f)>.001f)return 75;
     }
     // Hosts can send fractions to discrete parameters before a state recall.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         auto* band = p.apvts.getParameter(PRISMVSTAudioProcessor::bandTerritoryControlId(2,"present"));
         juce::MemoryBlock saved;
         p.getStateInformation(saved);
@@ -196,7 +198,7 @@ int main(int argc,char** argv)
     }
     // Keep BANDS distinct in FL Studio's plugin database / VST3 identity.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         if (p.getName() != "SCALPEL +")
         {
             std::cerr << "ROOTS plugin host-visible name mismatch\n";
@@ -205,12 +207,12 @@ int main(int argc,char** argv)
     }
     // The FFT visualizer never adds host-reported audio buffering latency.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         if(p.getLatencySamples()!=0)return 31;
     }
     // Ultra Q must be host-editable, not just an extended rotary visual.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         const auto id=PRISMVSTAudioProcessor::carveId(3,0,"q");
         if(!setActual(p,id,95.333f))return 29;
         const auto* v=p.apvts.getRawParameterValue(id);
@@ -218,7 +220,7 @@ int main(int argc,char** argv)
     }
     // Q parameter has milli-Q resolution and a recalled heatmap switch.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         const auto id=PRISMVSTAudioProcessor::carveId(0,0,"q");
         const auto* q=p.apvts.getParameter(id);
         if(q==nullptr)return 26;
@@ -231,7 +233,7 @@ int main(int argc,char** argv)
     // SURGERY CARVE: a new instance owns 28 distinct but initially OFF slots.
     // Host IDs and parameter defaults must agree; selecting a BAND is not activation.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         int off=0;
         for(int bandOrdinal=0;bandOrdinal<surgery::kBandTerritories;++bandOrdinal){
             for(int slot=0;slot<surgery::kSlots;++slot){
@@ -258,7 +260,7 @@ int main(int argc,char** argv)
     // BAND SOLO membership: every combination, independent host flags,
     // message-thread reconciliation, MUTE/OFF and state recall.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         const auto soloId=[](int band){return PRISMVSTAudioProcessor::bandTerritorySoloId(band);};
         for(unsigned mask=0;mask<128;++mask){
             for(int band=0;band<7;++band)
@@ -272,7 +274,7 @@ int main(int argc,char** argv)
            ||!setActual(p,PRISMVSTAudioProcessor::bandTerritoryControlId(0,"on"),0.f)
            ||p.getBandSoloMask()!=127u)return 1;
         juce::MemoryBlock state;p.getStateInformation(state);
-        PRISMVSTAudioProcessor recalled;recalled.setStateInformation(state.getData(),(int)state.getSize());
+        auto recalledOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& recalled=*recalledOwner;recalled.setStateInformation(state.getData(),(int)state.getSize());
         if(recalled.getBandSoloMask()!=127u)return 1;
         if(!setActual(recalled,soloId(2),0.f)||recalled.getBandSoloMask()!=123u)return 1;
         if(!setActual(recalled,PRISMVSTAudioProcessor::bandTerritoryControlId(0,"present"),0.f)
@@ -282,7 +284,7 @@ int main(int argc,char** argv)
     // BANDS UI/host contract: every effect belongs to one of seven BANDS,
     // never to one of fourteen frequency-boundary handles.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         for(int bandOrdinal=0;bandOrdinal<PRISMVSTAudioProcessor::numSections;++bandOrdinal){
             for(const char* suffix:{"on","space","threshold","comp","domain","detector"})
                 if(p.apvts.getParameter(
@@ -738,7 +740,7 @@ int main(int argc,char** argv)
     // Double-click reset actions route through these host-aware processor methods.
     // Resetting one BAND frequency cannot reset gain, SOLO or a neighboring boundary.
     {
-        PRISMVSTAudioProcessor p;
+        auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         const auto value=[&](const juce::String& id) {
             if(const auto* v=p.apvts.getRawParameterValue(id))return v->load();
             return -999.0f;
