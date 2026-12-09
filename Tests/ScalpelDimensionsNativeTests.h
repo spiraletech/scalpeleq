@@ -91,7 +91,7 @@ inline bool verifyScalpelDimensions(){
         return logical;
     };
     juce::Image referenceRing;int totalDials=0,cell=0;
-    const std::array<const char*,8> dialNames{{"BAND GAIN","COMP THRESHOLD","FREQUENCY","CARVE GAIN","Q WIDTH","VISUAL DECAY","TRACE MORPH","RESONANCE"}};
+    const std::array<const char*,8> dialNames{{"BAND GAIN","COMP CONTROL","FREQUENCY","CARVE GAIN","Q WIDTH","VISUAL DECAY","TRACE MORPH","RESONANCE"}};
     juce::Image actualControls(juce::Image::ARGB,600,600,true,juce::SoftwareImageType{});
     juce::Image comparison(juce::Image::ARGB,3*200,3*190,true,juce::SoftwareImageType{});
     for(const auto* mode:{"BAND MODE","CARVE","ANALYZE"}){
@@ -131,7 +131,7 @@ inline bool verifyScalpelDimensions(){
                     if(std::abs(r.getCentreX()-135.f)>.002f||std::abs(r.getCentreY()-(bottom?676.142857f:610.142857f))>.002f)return fail(__LINE__);
                 }else{
                     const bool right=t=="SOLO"||t=="LIMIT"||t=="C2"||t=="C4"||t=="REACTIVE"||t=="CUSTOM";
-                    const bool bottom=(t.startsWith("PHASE")||t=="TRACK")||t=="LIMIT"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="CUSTOM";
+                    const bool bottom=(t.startsWith("PHASE")||t=="DECAY")||t=="LIMIT"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="CUSTOM";
                     if(std::abs(r.getCentreX()-(right?1166.f:991.f))>.002f||std::abs(r.getCentreY()-(bottom?665.142857f:598.142857f))>.002f)return fail(__LINE__);
                 }
                 const auto actual=b->getBounds().toFloat().transformedBy(b->getTransform()).getCentre();
@@ -151,6 +151,16 @@ inline bool verifyScalpelDimensions(){
         if(dials!=(juce::String(mode)=="BAND MODE"?2:3))return fail(__LINE__);
         if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-et017-"+juce::String(mode).replaceCharacter(' ','-')+"-1344x786.png"))return fail(__LINE__);
     }
+    juce::Slider* output=nullptr;
+    for(auto* c:e->getChildren())if(c->getComponentID()=="master-output-trim")output=dynamic_cast<juce::Slider*>(c);
+    if(!output||!output->isVisible()||output->getBounds()!=juce::Rectangle<int>(1084,315,124,42)||
+       output->getMinimum()!=-24.||output->getMaximum()!=12.)return fail(__LINE__);
+    const auto outputCentre=output->getBounds().toFloat().transformedBy(output->getTransform()).getCentre();
+    if(!output->isParentOf(e->getComponentAt(outputCentre.toInt()))&&e->getComponentAt(outputCentre.toInt())!=output)return fail(__LINE__);
+    output->setValue(-6.,juce::sendNotificationSync);
+    if(std::abs(p.apvts.getRawParameterValue("surgery_output_db")->load()+6.f)>.011f)return fail(__LINE__);
+    auto* outputParam=p.apvts.getParameter("surgery_output_db");outputParam->setValueNotifyingHost(outputParam->convertTo0to1(0.f));pump(25);
+    if(std::abs(output->getValue())>.011)return fail(__LINE__);
     if(totalDials!=8||!save(comparison,"omnis-et017-eight-rotaries.png")||!save(actualControls,"omnis-et017-eight-controls-native.png"))return fail(__LINE__);
     // Freeze and heat remain independent; mode changes/presentation do not turn one into the other.
     // Optical selection shares the native CARVE 2x2 rectangles.

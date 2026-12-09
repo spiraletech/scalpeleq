@@ -172,15 +172,45 @@ bool verifyMagneticGraphGesture(){
             time,start,time,1,dragged);
     };
     const auto held=juce::ModifierKeys::leftButtonModifier;
+    const auto factory=processor->magneticBandModel();
+    const auto unchangedExcept=[&](const scalpel::bands::Model& before,int selected){
+        const auto after=processor->magneticBandModel();
+        if(!after.valid())return false;
+        for(int i=0;i<7;++i)if(i!=selected)
+            if(after.bands[i].left!=before.bands[i].left||after.bands[i].right!=before.bands[i].right)return false;
+        return true;
+    };
+    // Fully packed factory rail: no independent translation is legal.
     graph->mouseDown(event(start,held,false));
     graph->mouseDrag(event(start.translated(12.f,0.f),held,true));
-    if(hz(4)<=120.f||hz(5)<=250.f||hz(3)!=hz(4)||hz(5)!=hz(6)
-        ||std::abs(hz(5)/hz(4)-originalRatio)>.001f)
-        return false;
+    graph->mouseUp(event(start.translated(12.f,0.f),0,true));
+    if(!unchangedExcept(factory,-1))return false;
+    // Open genuine space without borrowing another territory.
+    auto spaced=factory;spaced.remove(1);spaced.remove(3);
+    processor->setMagneticBandModel(spaced);
+    graph->mouseDown(event(start,held,false));
+    graph->mouseDrag(event(start.translated(12.f,0.f),held,true));
+    if(hz(4)<=120.f||hz(5)<=250.f||!unchangedExcept(spaced,2)
+        ||std::abs(hz(5)/hz(4)-originalRatio)>.001f)return false;
     graph->mouseDrag(event(start.translated(300.f,0.f),held,true));
     graph->mouseUp(event(start.translated(300.f,0.f),0,true));
-    if(hz(5)<=500.f||hz(5)!=hz(6)
+    if(hz(5)>500.f||!unchangedExcept(spaced,2)
         ||std::abs(hz(5)/hz(4)-originalRatio)>.001f)return false;
+    // CTRL translates the entire layout only where the outer rails allow it.
+    auto global=factory;global.bands[0].left=30.;global.bands[6].right=15000.;
+    processor->setMagneticBandModel(global);
+    const int ctrl=held|juce::ModifierKeys::ctrlModifier;
+    graph->mouseDown(event(start,ctrl,false));
+    graph->mouseDrag(event(start.translated(12.f,0.f),ctrl,true));
+    graph->mouseUp(event(start.translated(12.f,0.f),0,true));
+    const auto moved=processor->magneticBandModel();
+    const double factor=moved.bands[0].left/global.bands[0].left;
+    if(!moved.valid()||factor<=1.)return false;
+    for(int i=0;i<7;++i){
+        if(std::abs(moved.bands[i].left-global.bands[i].left*factor)>global.bands[i].left*.0003+.02||
+           std::abs(moved.bands[i].right-global.bands[i].right*factor)>global.bands[i].right*.0003+.02)return false;
+    }
+    processor->setMagneticBandModel(factory);
 
     const auto presence=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"present");
     const auto enabled=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"on");
@@ -197,9 +227,16 @@ bool verifyMagneticGraphGesture(){
     if(processor->apvts.getRawParameterValue(presence)->load()!=1.f
         ||processor->apvts.getRawParameterValue(enabled)->load()!=originalEnabled)return false;
 
+    // Second double click creates a neutral CARVE, never moves a magnet.
+    const auto restored=processor->magneticBandModel();
+    graph->mouseDoubleClick(event(removedCenter,held,false));
+    if(!unchangedExcept(restored,-1))return false;
+    const auto id=processor->domainCarveId(2,0,0,"on");
+    if(processor->apvts.getRawParameterValue(id)->load()!=1.f||
+       processor->getEditCarveGainDb(2,0)!=0.f)return false;
     if(!click(*editor,"ANALYZE"))return false;
     for(auto* child:editor->getChildren())
-        if(auto* slider=dynamic_cast<juce::Slider*>(child);slider&&slider->isVisible()
+        if(auto* slider=dynamic_cast<juce::Slider*>(child);slider&&slider->isVisible()&&slider->getComponentID()!="master-output-trim"
             &&slider->getMaximum()==10.0){
             slider->setValue(0.0,juce::sendNotificationSync);
             if(slider->getTextFromValue(slider->getValue())!="-0.18"
@@ -313,7 +350,7 @@ bool verifyCarveGraphSync(){
             if(!click(*editor,"C"+juce::String(slot+1)))return false;
             for(int other=0;other<4;++other)set(*p,PRISMVSTAudioProcessor::carveId(bandOrdinal,other,"on"),other==slot?1.f:0.f);
             std::vector<juce::Slider*> sliders;
-            for(auto* child:editor->getChildren())if(auto* s=dynamic_cast<juce::Slider*>(child);s&&s->isVisible())sliders.push_back(s);
+            for(auto* child:editor->getChildren())if(auto* s=dynamic_cast<juce::Slider*>(child);s&&s->isVisible()&&s->getComponentID()!="master-output-trim")sliders.push_back(s);
             std::sort(sliders.begin(),sliders.end(),[](auto* a,auto* b){return a->getX()<b->getX();});
             if(sliders.size()!=3)return false;
             auto* frequency=sliders[0];
@@ -365,61 +402,63 @@ bool verifyCarveGraphSync(){
 
 // Real UI attachment -> host parameter -> native audio. Offline mode
 // makes this deterministic; the live worker has its own R11 gate.
-static bool verifyTrackHostPath(){
+static bool verifyDecayHostPath(){
     using P=PRISMVSTAudioProcessor;
-    constexpr int band=1,rate=48000,block=512;
-    auto fail=[](const char* reason){std::cerr<<"TRACK HOST FAIL: "<<reason<<'\n';return false;};
+    constexpr int band=4,rate=48000,block=480;
+    auto fail=[](const char* reason){std::cerr<<"DECAY HOST FAIL: "<<reason<<'\n';return false;};
     auto make=[](){auto p=std::make_unique<P>();p->setNonRealtime(true);p->prepareToPlay(rate,block);return p;};
     auto dry=make(),wet=make();
     auto ui=std::unique_ptr<juce::AudioProcessorEditor>(wet->createEditor());
     BandsGraph* graph=nullptr;juce::Button* control=nullptr;
     for(auto* c:ui->getChildren()){
         if(auto* g=dynamic_cast<BandsGraph*>(c))graph=g;
-        if(auto* b=dynamic_cast<juce::Button*>(c);b&&b->getButtonText()=="TRACK")control=b;
+        if(auto* b=dynamic_cast<juce::Button*>(c);b&&b->getButtonText()=="DECAY")control=b;
     }
     if(!graph||!control)return fail("control");
-    graph->selectNode(2);
+    graph->selectNode(2*band);
     juce::MessageManager::getInstance()->runDispatchLoopUntil(80);
-    const auto id=P::bandTerritoryControlId(band,"track");
+    const auto id=P::bandTerritoryControlId(band,"decay"),trackId=P::bandTerritoryControlId(band,"track");
     const auto phaseId=P::bandTerritoryControlId(band,"phase");
     if(!control->isEnabled()||control->getToggleState())return fail("factory state");
     control->triggerClick();juce::MessageManager::getInstance()->runDispatchLoopUntil(80);
     if(!control->getToggleState()||wet->apvts.getRawParameterValue(id)->load()!=1.f||
-       wet->apvts.getRawParameterValue(phaseId)->load()!=0.f)return fail("independent native gesture");
-    for(int i=0;i<7;++i)if(i!=band&&wet->apvts.getRawParameterValue(P::bandTerritoryControlId(i,"track"))->load()!=0.f)
+       wet->apvts.getRawParameterValue(phaseId)->load()!=0.f||
+       wet->apvts.getRawParameterValue(trackId)->load()!=0.f)return fail("independent native gesture");
+    for(int i=0;i<7;++i)if(i!=band&&wet->apvts.getRawParameterValue(P::bandTerritoryControlId(i,"decay"))->load()!=0.f)
         return fail("neighbor request");
     juce::MemoryBlock state;wet->getStateInformation(state);
     auto recalled=std::make_unique<P>();recalled->setStateInformation(state.getData(),(int)state.getSize());
     if(recalled->apvts.getRawParameterValue(id)->load()!=1.f)return fail("state recall");
     auto xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),(int)state.getSize());
     if(!xml)return fail("state xml");
-    for(int i=0;i<7;++i)if(auto* c=xml->getChildByAttribute("id",P::bandTerritoryControlId(i,"track")))xml->removeChildElement(c,true);
+    for(int i=0;i<7;++i)if(auto* c=xml->getChildByAttribute("id",P::bandTerritoryControlId(i,"decay")))xml->removeChildElement(c,true);
+    if(auto* old=xml->getChildByAttribute("id",trackId))old->setAttribute("value",1.);
     juce::MemoryBlock legacy;juce::AudioProcessor::copyXmlToBinary(*xml,legacy);
     recalled->setStateInformation(legacy.getData(),(int)legacy.getSize());
-    if(recalled->apvts.getRawParameterValue(id)->load()!=0.f)return fail("old state opt-in");
-    ui.reset(); // audio must not depend on editor lifetime
+    if(recalled->apvts.getRawParameterValue(id)->load()!=0.f||
+       recalled->apvts.getRawParameterValue(trackId)->load()!=1.f)return fail("old TRACK does not arm DECAY");
+    ui.reset();
+    // Falling envelope stimulus. Match the R03 acceptance behavior, not
+    // the superseded TRACK harmonic-target contract.
     juce::AudioBuffer<float> a(2,block),b(2,block);juce::MidiBuffer midi;
-    double dfSin=0,dfCos=0,wfSin=0,wfCos=0,dhSin=0,dhCos=0,whSin=0,whCos=0;
-    for(int n=0;n<2*rate/block;++n){
+    double drySteady=0,wetSteady=0,dryTail=0,wetTail=0;
+    for(int n=0;n<130;++n){
         for(int i=0;i<block;++i){
-            const double t=juce::MathConstants<double>::twoPi*55.*(n*block+i)/rate;
-            const float v=float(.12*std::sin(t)+.18*std::sin(2*t));
+            const double t=double(n*block+i)/rate;
+            const float v=float(.25*std::sin(juce::MathConstants<double>::twoPi*1000.*t)*std::exp(-std::max(0.,t-.7)/.15));
             for(int c=0;c<2;++c){a.setSample(c,i,v);b.setSample(c,i,v);}
         }
         dry->processBlock(a,midi);wet->processBlock(b,midi);
-        if(n*block<rate)continue;
         for(int i=0;i<block;++i){
-            const double t=juce::MathConstants<double>::twoPi*55.*(n*block+i)/rate;
-            const double d=a.getSample(0,i),w=b.getSample(0,i);
-            dfSin+=d*std::sin(t);dfCos+=d*std::cos(t);wfSin+=w*std::sin(t);wfCos+=w*std::cos(t);
-            dhSin+=d*std::sin(2*t);dhCos+=d*std::cos(2*t);whSin+=w*std::sin(2*t);whCos+=w*std::cos(2*t);
+            const double t=double(n*block+i)/rate,d=a.getSample(0,i),w=b.getSample(0,i);
+            if(!std::isfinite(w))return fail("nonfinite audio");
+            if(t>=.5&&t<.7){drySteady+=d*d;wetSteady+=w*w;}
+            if(t>=.8&&t<.95){dryTail+=d*d;wetTail+=w*w;}
         }
     }
-    const double f=20*std::log10(std::hypot(wfSin,wfCos)/std::hypot(dfSin,dfCos));
-    const double h=20*std::log10(std::hypot(whSin,whCos)/std::hypot(dhSin,dhCos));
-    std::cout<<"TRACK HOST fundamental_db="<<f<<" harmonic_db="<<h<<'\n';
-    if(!std::isfinite(f)||!std::isfinite(h)||std::abs(f)>.15||h< -3.1||h> -2.7)return fail("audio output");
-    return true;
+    const double steady=10*std::log10(wetSteady/drySteady),tail=10*std::log10(wetTail/dryTail);
+    std::cout<<"DECAY HOST steady_db="<<steady<<" tail_db="<<tail<<'\n';
+    return std::isfinite(steady)&&std::isfinite(tail)&&std::abs(steady)<.15&&tail< -1.&&tail> -8.||fail("temporal response");
 }
 
 bool runQualityTests(){
@@ -434,7 +473,37 @@ bool runQualityTests(){
     }
     if(!verifyDualKnobCalibration())return false;
     if(!verifyScalpelFinish()){std::cerr<<"AAA finish validation failed\n";return false;}
-    if(!verifyTrackHostPath())return false;
+    if(!verifyDecayHostPath())return false;
+    {
+        auto p=std::make_unique<PRISMVSTAudioProcessor>();p->prepareToPlay(48000,512);
+        const int band=4;const auto before=p->getMasterDomain();
+        for(int domain=0;domain<3;++domain){
+            p->setCarveEditDomain(domain);
+            if(p->getMasterDomain()!=before||p->addNeutralCarve(band,domain,800.+100.*domain)!=0)return false;
+            set(*p,p->domainCarveId(band,0,domain,"gain_db"),-3.f*(domain+1));
+            set(*p,p->domainCarveId(band,0,domain,"steepness"),float(domain+1));
+        }
+        for(int domain=0;domain<3;++domain){
+            p->setCarveEditDomain(domain);
+            if(p->getEditCarveGainDb(band,0)!=-3.f*(domain+1)||p->freeCarveSlot(band,domain)!=1)return false;
+        }
+        auto layout=p->magneticBandModel();
+        if(!layout.releaseMagnet(band,scalpel::bands::Anchor::left)||
+           !layout.moveAnchor(band,scalpel::bands::Anchor::left,1100.))return false;
+        p->setMagneticBandModel(layout);
+        juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
+        for(int n=0;n<32;++n){tone(audio,n*512);p->processBlock(audio,midi);}
+        for(int domain=0;domain<3;++domain)
+            if(std::abs(p->apvts.getRawParameterValue(p->domainCarveId(band,0,domain,"hz"))->load()-(800.+100.*domain))>.02)return false;
+        juce::MemoryBlock state;p->getStateInformation(state);
+        auto copy=std::make_unique<PRISMVSTAudioProcessor>();copy->setStateInformation(state.getData(),(int)state.getSize());
+        for(int domain=0;domain<3;++domain){
+            copy->setCarveEditDomain(domain);
+            if(copy->getEditCarveGainDb(band,0)!=-3.f*(domain+1)||
+               copy->apvts.getRawParameterValue(copy->domainCarveId(band,0,domain,"steepness"))->load()!=float(domain+1))return false;
+        }
+        std::cout<<"EXCALIBUR OMNIS: independent edit domains, occupancy, parked Hz and steepness state recall passed\n";
+    }
     {
         PRISMVSTAudioProcessor p;
         auto* parameter=p.apvts.getParameter(PRISMVSTAudioProcessor::carveId(0,0,"hz"));
@@ -581,7 +650,7 @@ bool runQualityTests(){
                 std::vector<juce::Slider*> dials;
                 juce::Label* tightness=nullptr;
                 for(auto* child:ui->getChildren()){
-                    if(auto* s=dynamic_cast<juce::Slider*>(child);s&&s->isVisible())dials.push_back(s);
+                    if(auto* s=dynamic_cast<juce::Slider*>(child);s&&s->isVisible()&&s->getComponentID()!="master-output-trim")dials.push_back(s);
                     if(auto* label=dynamic_cast<juce::Label*>(child);label&&label->isVisible()&&label->getText()=="Q WIDTH")tightness=label;
                 }
                 std::sort(dials.begin(),dials.end(),[](auto* a,auto* b){return a->getX()<b->getX();});
@@ -606,7 +675,7 @@ bool runQualityTests(){
         }
         if(!click(*ui,"BAND 2")||!click(*ui,"BAND MODE"))return false;
         for(const auto& item:std::array<std::pair<const char*,const char*>,3>{{
-                {"MONO","mono"},{"TRACK","track"},{"LIMIT","limit_on"}}}){
+                {"MONO","mono"},{"DECAY","decay"},{"LIMIT","limit_on"}}}){
             juce::TextButton* control=nullptr;
             for(auto* child:ui->getChildren())if(auto* b=dynamic_cast<juce::TextButton*>(child))
                 if(b->getButtonText()==item.first&&b->isVisible())control=b;

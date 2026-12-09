@@ -27,7 +27,7 @@ inline bool verifyScalpelFinish(){
                 if(auto* b=dynamic_cast<juce::Button*>(c);b&&scalpel::omnis::navigation(b->getButtonText())){
                     selectedTabs+=b->getToggleState();if(b->getWidth()!=405||b->getHeight()!=54||b->getY()!=477)return fail(__LINE__);
                 }
-                if(auto* s=dynamic_cast<juce::Slider*>(c);s&&s->isVisible()){
+                if(auto* s=dynamic_cast<juce::Slider*>(c);s&&s->isVisible()&&s->getComponentID()!="master-output-trim"){
                     ++rotaries;if(std::abs(s->getY()+scalpel::omnis::controls::localRotaryY-scalpel::omnis::controls::rotaryCentreY)>.001f||s->getWidth()!=168)return fail(__LINE__);
                     auto im=s->createComponentSnapshot(s->getLocalBounds());if(!im.isValid())return fail(__LINE__);
                 }
@@ -134,10 +134,10 @@ inline bool verifyScalpelFinish(){
     p->setMagneticBandModel(original);
     graph->selectNode(4);
     const auto phaseId=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"phase");
-    const auto trackId=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"track");
+    const auto trackId=PRISMVSTAudioProcessor::bandTerritoryControlId(2,"decay");
     auto* phaseParam=p->apvts.getParameter(phaseId);
     auto* trackParam=p->apvts.getParameter(trackId);
-    auto* trackButton=button("TRACK");
+    auto* trackButton=button("DECAY");
     if(!phaseParam||!trackParam||!trackButton||button("PHASE CORRECTION"))return fail(__LINE__);
     phaseParam->setValueNotifyingHost(1.f); // legacy automation is independent
     trackParam->setValueNotifyingHost(1.f);
@@ -150,10 +150,10 @@ inline bool verifyScalpelFinish(){
         if(!trackButton->isEnabled()||!trackButton->getToggleState()
             ||trackParam->getValue()!=1.f||phaseParam->getValue()!=1.f)return fail(__LINE__);
     }
-    // All present territories can arm TRACK, even without eligible audio.
+    // All present territories can arm DECAY, even without eligible audio.
     for(int band=0;band<7;++band){
         graph->selectNode(2*band);pump();
-        auto* request=p->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritoryControlId(band,"track"));
+        auto* request=p->apvts.getParameter(PRISMVSTAudioProcessor::bandTerritoryControlId(band,"decay"));
         if(!request||!trackButton->isEnabled())return fail(__LINE__);
         request->setValueNotifyingHost(0.f);pump();
         trackButton->triggerClick();pump();

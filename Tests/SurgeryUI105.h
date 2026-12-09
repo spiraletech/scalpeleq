@@ -43,33 +43,36 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
     }
     if(!click("BAND MODE"))return false;
     const auto masterMode=processor.apvts.getRawParameterValue("master_output_domain");
+    const float originalOutput=masterMode->load();
     for(int mode=0;mode<3;++mode){
         const char* names[]{"STEREO","MID","SIDE"};
         auto* key=findButton(names[mode]);
         if(key==nullptr||!key->isVisible()||key->getBounds()!=scalpel::reference::masterButton(mode))
             return false;
         key->onClick();
-        if(masterMode->load()!=(float)mode||!key->getToggleState())return false;
+        if(processor.getCarveEditDomain()!=mode||masterMode->load()!=originalOutput||!key->getToggleState()){
+            std::cerr<<"UI105: edit selection altered output routing\n";return false;
+        }
     }
     if(!click("STEREO"))return false;
-    auto* track=findButton("TRACK");
+    auto* track=findButton("DECAY");
     auto* reset=findButton("RESET");
     if(track==nullptr||!track->isVisible()||findButton("PHASE CORRECTION")!=nullptr||
        reset==nullptr||!reset->isVisible()){
-        std::cerr<<"UI105: TRACK or RESET visible-control contract failed\n";return false;
+        std::cerr<<"UI105: DECAY or RESET visible-control contract failed\n";return false;
     }
     // This suite may inherit arbitrary band routing from earlier tests.
-    // The protected host-path suite independently proves the TRACK gesture,
+    // The protected host-path suite independently proves the DECAY gesture,
     // availability, parameter isolation, recall and actual audio effect.
     for(int band=0;band<7;++band){
-        const auto id=PRISMVSTAudioProcessor::bandTerritoryControlId(band,"track");
+        const auto id=PRISMVSTAudioProcessor::bandTerritoryControlId(band,"decay");
         const auto legacy=PRISMVSTAudioProcessor::bandTerritoryControlId(band,"phase");
         auto* p=processor.apvts.getParameter(id);
         auto* old=processor.apvts.getParameter(legacy);
         if(p==nullptr||old==nullptr||p==old||
-           p->getName(64)!="BAND "+juce::String(band+1)+" TRACK"||
+           p->getName(64)!="BAND "+juce::String(band+1)+" DECAY"||
            old->getName(64)!="BAND "+juce::String(band+1)+" PHASE CORRECTION"){
-            std::cerr<<"UI105: TRACK/legacy PHASE parameter independence failed\n";return false;
+            std::cerr<<"UI105: DECAY/legacy PHASE parameter independence failed\n";return false;
         }
     }
 
@@ -102,6 +105,6 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
     for(const auto* page:{"CARVE","ANALYZE"})
         if(!click(page))return false;
     click("BAND MODE");
-    std::cout<<"SCALPEL UI 1.0.6: BAND 1-7 routing, TRACK label, independent legacy PHASE, measured stereo meters and reset passed\n";
+    std::cout<<"SCALPEL UI 1.0.6: BAND 1-7 routing, DECAY label, independent legacy PHASE, measured stereo meters and reset passed\n";
     return true;
 }

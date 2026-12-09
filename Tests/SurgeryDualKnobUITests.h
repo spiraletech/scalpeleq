@@ -14,7 +14,7 @@ inline bool verifyDualKnobCalibration(){
     const auto pump=[](){juce::MessageManager::getInstance()->runDispatchLoopUntil(40);};
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor->createEditor());
     const auto click=[&](const juce::String& text){for(auto* child:editor->getChildren())if(auto* b=dynamic_cast<juce::TextButton*>(child);b&&b->isVisible()&&b->getButtonText()==text){b->onClick();return true;}return false;};
-    const auto sliders=[&](){std::vector<juce::Slider*> result;for(auto* child:editor->getChildren())if(auto* s=dynamic_cast<juce::Slider*>(child);s&&s->isVisible())result.push_back(s);std::sort(result.begin(),result.end(),[](auto* a,auto* b){return a->getX()<b->getX();});return result;};
+    const auto sliders=[&](){std::vector<juce::Slider*> result;for(auto* child:editor->getChildren())if(auto* s=dynamic_cast<juce::Slider*>(child);s&&s->isVisible()&&s->getComponentID()!="master-output-trim")result.push_back(s);std::sort(result.begin(),result.end(),[](auto* a,auto* b){return a->getX()<b->getX();});return result;};
     if(!click("BAND 1")||!click("BAND MODE"))return fail(__LINE__);
     auto controls=sliders();if(controls.size()!=2)return fail(__LINE__);auto* threshold=controls.back();
     auto* thresholdParameter=processor->apvts.getParameter(tid);auto* qParameter=processor->apvts.getParameter(qid);
@@ -24,7 +24,7 @@ inline bool verifyDualKnobCalibration(){
     std::ofstream csv("surgery-dual-knob-ui.csv");csv<<"control,clockwise_position,raw_parameter,display\n";
     for(double p:{0.,.5,1.}){
         threshold->setValue(threshold->proportionOfLengthToValue(p),juce::sendNotificationSync);
-        if(std::abs(raw(tid)-(18*p-9))>.051||std::abs(threshold->valueToProportionOfLength(threshold->getValue())-p)>1e-5)return fail(__LINE__);
+        if(std::abs(raw(tid)-(9-18*p))>.051||std::abs(threshold->valueToProportionOfLength(threshold->getValue())-p)>1e-5)return fail(__LINE__);
         const auto text=threshold->getTextFromValue(threshold->getValue());
         if(text!=(p>.5?juce::String("+"):juce::String())+juce::String(18*p-9,1)+" dB")return fail(__LINE__);
         csv<<"threshold,"<<p<<','<<raw(tid)<<','<<text<<'\n';
@@ -45,10 +45,10 @@ inline bool verifyDualKnobCalibration(){
     int eventIndex=0;const auto now=juce::Time::currentTimeMillis();
     const auto event=[&](juce::Slider& slider,int flags,juce::Point<float> point,bool dragged){const auto time=juce::Time(now+(++eventIndex)*20);return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),point,juce::ModifierKeys(flags),1.f,0,0,0,0,&slider,&slider,time,slider.getLocalBounds().getCentre().toFloat(),time,1,dragged);};
     const auto drag=[&](juce::Slider& slider){const auto center=slider.getLocalBounds().getCentre().toFloat();slider.mouseDown(event(slider,juce::ModifierKeys::leftButtonModifier,center,false));slider.mouseDrag(event(slider,juce::ModifierKeys::leftButtonModifier,center+juce::Point<float>{35,-35},true));slider.mouseUp(event(slider,0,center+juce::Point<float>{35,-35},true));};
-    drag(*threshold);if(raw(tid)<=0||raw(cid)!=1)return fail(__LINE__);
+    drag(*threshold);if(raw(tid)>=0||raw(cid)!=1)return fail(__LINE__);
     juce::MouseWheelDetails wheel{};wheel.deltaY=.2f;
     threshold->setValue(0,juce::sendNotificationSync);threshold->mouseWheelMove(event(*threshold,0,{30,30},false),wheel);
-    if(raw(tid)<=0||raw(cid)!=1)return fail(__LINE__);
+    if(raw(tid)>=0||raw(cid)!=1)return fail(__LINE__);
     if(!click("CARVE")||!click("C1"))return fail(__LINE__);
     controls=sliders();if(controls.size()!=3)return fail(__LINE__);auto* q=controls.back();
     for(double p:{0.,.5,1.}){q->setValue(q->proportionOfLengthToValue(p),juce::sendNotificationSync);
@@ -64,14 +64,14 @@ inline bool verifyDualKnobCalibration(){
     const auto rotary=threshold->getRotaryParameters();if(std::abs(rotary.startAngleRadians-juce::MathConstants<float>::pi*1.25f)>1e-5||std::abs(rotary.endAngleRadians-juce::MathConstants<float>::pi*2.75f)>1e-5)return fail(__LINE__);
     // Host automation still supplies raw dB/Q, including background-thread callbacks.
     std::thread automation([&]{set(tid,3.2f);set(qid,24.f);set(cid,3);});automation.join();pump();
-    if(std::abs(threshold->getValue()-3.2)>.051||std::abs(q->getValue()-24)>.001||
+    if(std::abs(threshold->getValue()+3.2)>.051||std::abs(q->getValue()-24)>.001||
        q->getTextFromValue(q->getValue())!=juce::String(surgery::calibration::qPosition(24)*100,1))return fail(__LINE__);
     const auto preset=juce::File::getCurrentWorkingDirectory().getChildFile("dual-knob.surgerypreset");
     if(!processor->savePreset(preset))return fail(__LINE__);set(tid,-1);set(qid,.3f);set(cid,0);
     if(!processor->loadPreset(preset))return fail(__LINE__);pump();
     if(std::abs(raw(tid)-3.2)>.051||raw(qid)!=24||raw(cid)!=3)return fail(__LINE__);
     editor.reset();editor.reset(processor->createEditor());if(!click("BAND MODE"))return fail(__LINE__);
-    controls=sliders();if(controls.size()!=2||std::abs(controls.back()->getValue()-3.2)>.051)return fail(__LINE__);
+    controls=sliders();if(controls.size()!=2||std::abs(controls.back()->getValue()+3.2)>.051)return fail(__LINE__);
     if(!click("CARVE")||!click("C1"))return fail(__LINE__);controls=sliders();
     if(controls.size()!=3||controls.back()->getValue()!=24||controls.back()->getTextFromValue(24)=="24.000")return fail(__LINE__);
     preset.deleteFile();
