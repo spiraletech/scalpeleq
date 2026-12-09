@@ -6,8 +6,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: excalibur-windows-${{ github.ref }}
-  cancel-in-progress: true
+  group: excalibur-windows-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest

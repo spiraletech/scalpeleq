@@ -1033,6 +1033,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     loudIntegratedPublication_.reset();
     bandTerritoryMeters[0].store(1); bandTerritoryMeters[1].store(0); bandTerritoryMeters[2].store(0); bandTerritoryMeters[3].store(1); bandTerritoryMeters[4].store(0);
     for(auto& peak:bandPeakDb_)peak.store(-144.f);
+    for(auto& value:bandAppliedCompDb_)value.store(0.f);
     for(auto& band:bandDynamics_){
         band[0].store(-144.f);band[1].store(0.f);band[2].store(0.f);
     }
@@ -1686,6 +1687,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
         values[0].store(measuring?(float)dynamics.detectorDb:-144.f,std::memory_order_relaxed);
         values[1].store(measuring?(float)dynamics.reductionDb:0.f,std::memory_order_relaxed);
         values[2].store(measuring?(float)dynamics.liftDb:0.f,std::memory_order_relaxed);
+        bandAppliedCompDb_[(size_t)bandOrdinal].store(measuring?(float)dynamics.appliedDb:0.f,std::memory_order_relaxed);
     }
     // UI may consume a measurement only once. Otherwise stopping the host
     // after a loud block would refresh the red warning indefinitely.
@@ -1820,6 +1822,7 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
         // Discard the final partially powered analyzer window immediately.
         if(previousAnalyzerSource_>=0){analyzerTransport_.skip(1);previousAnalyzerSource_=-1;}
         for(auto& values:bandDynamics_){values[0].store(-144.f);values[1].store(0.f);values[2].store(0.f);}
+        for(auto& value:bandAppliedCompDb_)value.store(0.f);
     }
     updateMeters(buffer, bandPeakEpoch);
 }

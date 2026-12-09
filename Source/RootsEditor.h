@@ -4,6 +4,7 @@
 #include "ScalpelHeartbeat.h"
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "ExcaliburDynamicsControl.h"
 #include "SurgerySpectrumFill.h"
 #include "SurgeryWeatherField.h"
 #include "SurgeryStormChassis.h"
@@ -63,6 +64,29 @@ private:
     bool dragging_=false,writing_=false;
     float gain_=0.0f,cut_=0.0f;
     juce::ParameterAttachment signedGain_,legacyCut_;
+};
+
+// Invert the physical control, not merely its printed value. Legacy host
+// automation and presets retain their original numeric interpretation.
+class ExcaliburCompAttachment final : private juce::Slider::Listener {
+public:
+    ExcaliburCompAttachment(juce::RangedAudioParameter& p,juce::Slider& s)
+        :slider_(s),attachment_(p,[this](float value){
+            slider_.setValue(excalibur::dynamics::displayFromLegacy(value),juce::dontSendNotification);
+        },nullptr){
+        slider_.setRange(-9.,9.,.1);
+        slider_.setDoubleClickReturnValue(true,0.);
+        attachment_.sendInitialUpdate();slider_.addListener(this);
+    }
+    ~ExcaliburCompAttachment() override {slider_.removeListener(this);if(dragging_)attachment_.endGesture();}
+private:
+    void sliderValueChanged(juce::Slider*) override {
+        const float v=(float)excalibur::dynamics::legacyFromDisplay(slider_.getValue());
+        if(dragging_)attachment_.setValueAsPartOfGesture(v);else attachment_.setValueAsCompleteGesture(v);
+    }
+    void sliderDragStarted(juce::Slider*) override {if(!dragging_){dragging_=true;attachment_.beginGesture();}}
+    void sliderDragEnded(juce::Slider*) override {if(dragging_){attachment_.endGesture();dragging_=false;}}
+    juce::Slider& slider_;bool dragging_=false;juce::ParameterAttachment attachment_;
 };
 
 class BandSelectorButton final : public juce::TextButton {
@@ -285,6 +309,12 @@ public:
         if(peakWarnings_!=levels){peakWarnings_=levels;repaint();}
     }
     void refreshCarveDomain(){bindCarveRepaints();responseOverlayValid_=false;repaint();}
+    void refreshCompressorMeter(){
+        auto values=processor_.getBandDynamics(selected_/2);
+        for(auto& value:values)value=std::round(value*10.f)*.1f;
+        const float applied=std::round(processor_.getBandAppliedCompDb(selected_/2)*10.f)*.1f;
+        if(values!=dynamicsReadout_||applied!=appliedCompDb_){dynamicsReadout_=values;appliedCompDb_=applied;repaint();}
+    }
     void setPresentation(int mode,int slot) {
         if(mode_!=mode||slot_!=slot){mode_=mode;slot_=slot;mercuryPaintCount_=0;repaint();}
     }
@@ -308,6 +338,7 @@ private:
     scalpel::bands::Model dragStartModel_ {},dragOriginalModel_ {};
     bool fineDragging_=false;
     bool bodyDragGlobal_=false;
+    bool releasedMagnetDrag_=false;
     int mode_=0,slot_=0;
     surgery::LiveSpectrumEnvelope<PRISMVSTAudioProcessor::labBars> spectrumEnvelope_;
     int displayDomain_=0;
@@ -321,6 +352,7 @@ private:
     bool hover_=false,frozen_=false,xrayActive_=false,bloodActive_=false;
     juce::Point<float> mouse_;
     std::array<float,3> dynamicsReadout_{-144.f,0.f,0.f};
+    float appliedCompDb_=0.f;
     std::array<float,2049> responseDb_{};
     struct ResponseProbe {float x=0;std::complex<double> z1;};
     std::array<ResponseProbe,2049> responseProbes_;
@@ -464,7 +496,8 @@ private:
     juce::Label title_,selection_,status_,gainLabel_,thresholdLabel_,
         analyzerDepthLabel_,analyzerSlopeLabel_,analyzerMemoryLabel_,analyzerLegend_,traceMorphLabel_,displayRangeLabel_;
     using ComboA=juce::AudioProcessorValueTreeState::ComboBoxAttachment;
-    std::unique_ptr<SliderA> gainA_,thresholdA_,limitAmountA_,analyzerSlopeA_,analyzerMemoryA_,traceMorphA_,displayRangeA_;
+    std::unique_ptr<SliderA> gainA_,limitAmountA_,analyzerSlopeA_,analyzerMemoryA_,traceMorphA_,displayRangeA_;
+    std::unique_ptr<ExcaliburCompAttachment> thresholdA_;
     std::unique_ptr<ComboA> analyzerDepthA_;
     std::unique_ptr<ButtonA> monoA_,onA_,soloA_,phaseA_,limitA_;
     juce::TextButton bypass_{"BYPASS"},compare_{"A / B: A"},copy_{"COPY A > B"};

@@ -162,6 +162,7 @@ public:
         return {values[0].load(std::memory_order_relaxed),values[1].load(std::memory_order_relaxed),
                 values[2].load(std::memory_order_relaxed)};
     }
+    float getBandAppliedCompDb(int band) const noexcept {return bandAppliedCompDb_[(size_t)juce::jlimit(0,numSections-1,band)].load(std::memory_order_relaxed);}
     std::uint64_t getBandPeakRevision() const noexcept {
         return bandPeakRevision_.load(std::memory_order_acquire);
     }
@@ -245,6 +246,7 @@ private:
     std::array<std::atomic<double>, 5> bandTerritoryMeters { 1.0, 0.0, 0.0, 1.0, 0.0 };
     std::array<std::atomic<float>,numSections> bandPeakDb_ {};
     std::array<std::array<std::atomic<float>,3>,numSections> bandDynamics_ {};
+    std::array<std::atomic<float>,numSections> bandAppliedCompDb_ {};
     // Each published hold carries its reset epoch, so an in-flight audio block
     // cannot repopulate a cleared reading from before RESET.
     std::atomic<std::uint32_t> bandPeakEpoch_ {1};

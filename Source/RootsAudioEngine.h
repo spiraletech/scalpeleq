@@ -13,6 +13,7 @@
 #include "ScalpelTerritoryGain.h"
 #include "ScalpelDynamics.h"
 #include "SurgeryCarveEngine.h"
+#include "ExcaliburDynamicsControl.h"
 #include "Experimental/ScalpelBandStop.h"
 
 namespace prism::bands::v2 {
@@ -32,7 +33,7 @@ struct Config {
     double compOffsetDb=0.0,compRatio=0.0;
     bool muted=false; // independent of processing enable and presence
 };
-struct DynamicsMeter {double detectorDb=-144.0,reductionDb=0.0,liftDb=0.0;};
+struct DynamicsMeter {double detectorDb=-144.0,reductionDb=0.0,liftDb=0.0,appliedDb=0.0;};
 struct Meter {
     double correlation=1.0,midRms=0.0,sideRms=0.0,spaceApplied=1.0,largestGrDb=0.0;
     std::array<double,kTerritories> bandTerritoryPeakDb{};
@@ -160,7 +161,7 @@ public:
             node.g1=node.g2=node.releaseMemory=0.0;
             node.detectorDb=-144.0;
             node.e1=node.e2=node.sideEnergy=node.midEnergy=0.0;
-            node.optoEnvelope=0.0;node.phaseMix=0.0;node.limitAmount=0.0;
+            node.optoEnvelope=0.0;node.phaseMix=0.0;node.limitAmount=0.0;node.appliedCompDb=0.0;
             node.phaseLeft.reset();node.phaseRight.reset();
             node.phaseReal=node.phaseImag=node.phaseLeftPower=
                 node.phaseRightPower=node.phaseAngle=0.0;
@@ -305,11 +306,14 @@ public:
                     if(node.config.domain!=Domain::mid)fs=gain.filters[3].sample(fs);
                 }
                 processedM[(size_t)bandOrdinal]=fm;processedS[(size_t)bandOrdinal]=fs;
+                // Measure the audible local audition contribution, including
+                // mute/mono. A held historical peak is not a present overload.
+                const double audibleSide=fs*(1.-node.monoMix*node.enableMix);
                 const double bandPeak=node.config.domain==Domain::mid?std::abs(fm):
-                    node.config.domain==Domain::side?std::abs(fs):
-                    std::max(std::abs(fm+fs),std::abs(fm-fs));
+                    node.config.domain==Domain::side?std::abs(audibleSide):
+                    std::max(std::abs(fm+audibleSide),std::abs(fm-audibleSide));
                 blockBandTerritoryPeak[(size_t)bandOrdinal]=std::max(blockBandTerritoryPeak[(size_t)bandOrdinal],
-                    node.presenceMix*node.enableMix*bandPeak);
+                    node.presenceMix*(1.-node.muteMix)*bandPeak);
             }
             for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
                 auto& gain=gainBands_[(size_t)bandOrdinal];
@@ -403,7 +407,7 @@ public:
             const auto& node=nodes_[(size_t)(bandOrdinal*2)];
             meter_.bandTerritoryPeakDb[(size_t)bandOrdinal]=20.0*std::log10(std::max(1.0e-12,blockBandTerritoryPeak[(size_t)bandOrdinal]));
             const double wet=node.compMix*node.presenceMix*node.enableMix;
-            meter_.dynamics[(size_t)bandOrdinal]={node.detectorDb,node.g2*wet,node.g1*wet};
+            meter_.dynamics[(size_t)bandOrdinal]={node.detectorDb,node.g2*wet,node.g1*wet,node.appliedCompDb};
         }
     }
 private:
@@ -414,7 +418,7 @@ private:
         Quadrature phaseLeft,phaseRight;
         double g1=0,g2=0,compOffset=0,ratioSlope=0.75,releaseMemory=0.0,detectorDb=-144.0;
         double e1=0.0,e2=0.0,midEnergy=0.0,sideEnergy=0.0;
-        double optoEnvelope=0.0,phaseMix=0.0,limitAmount=0.0;
+        double optoEnvelope=0.0,phaseMix=0.0,limitAmount=0.0,appliedCompDb=0.0;
         double phaseReal=0.0,phaseImag=0.0,phaseLeftPower=0.0,
                phaseRightPower=0.0,phaseAngle=0.0;
         double phaseDirectPower=0.0,phaseQuadraturePower=0.0,phaseSelfCross=0.0;
@@ -556,6 +560,11 @@ private:
             s+=node.compMix*tapS*(sg-1.0);
             }
         }
+        // Exact scalar of the applied parallel compressor tap, not total
+        // mix gain. Modern profiles link both lanes; legacy dual detectors
+        // do not have a unique scalar, so report only the modern profiles.
+        const bool modernComp=node.profile==Compressor::dynamics176E||node.profile==Compressor::dynamicsCE1B;
+        node.appliedCompDb=modernComp?excalibur::dynamics::appliedGainDb(compressorMidGain,node.presenceMix*node.enableMix):0.;
         // LIMIT: one-knob, program-dependent optical leveling. This is NOT
         // a brickwall or true-peak limiter. Amount 0 is exact bypass.
         const double incoming=std::max(std::abs(tapM+tapS),std::abs(tapM-tapS));

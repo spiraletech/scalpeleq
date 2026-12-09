@@ -897,7 +897,15 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         g.setColour(scalpel::finish::accent.withAlpha(.8f));
         const float dashes[]{3.f,3.f};
         g.drawDashedLine({left,thresholdY,right,thresholdY},dashes,2,1.f);
-        // Detector telemetry remains available to the GR readout; no moving dot.
+        // Gain bar is signed measured compressor action, separate from threshold.
+        const float gainY=scalpel::dbaxis::responseY(appliedCompDb_,r.getY(),r.getHeight());
+        const float zeroY=scalpel::dbaxis::responseY(0.f,r.getY(),r.getHeight());
+        const auto ink=scalpel::finish::accent;
+        g.setColour(ink.withAlpha(.22f));
+        g.fillRect(left,std::min(zeroY,gainY),right-left,std::abs(gainY-zeroY));
+        g.setColour(ink.withAlpha(.9f));
+        g.drawHorizontalLine(juce::roundToInt(gainY),left,right);
+        // No bouncing detector dot.
     }
     // No engineering telemetry or legacy SONAR prose over the primary lens.
     // Detailed numbers are available through the parameter shelf and hover.
@@ -1099,7 +1107,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 "AUTO","2:1","3:1","4:1","6:1","8:1","12:1","20:1"};
             const int ratioIndex=juce::jlimit(0,7,juce::roundToInt(pval(processor_.apvts,rid("comp_ratio"))));
             const auto dynamics="COMP "+juce::String(ratioText[(size_t)ratioIndex])+"  /  THR "+
-                juce::String(threshold,1)+" dBFS  /  GR "+juce::String(-dynamicsReadout_[1],1)+" dB";
+                juce::String(threshold,1)+" dBFS  /  NET "+juce::String(appliedCompDb_>0?"+":"")+juce::String(appliedCompDb_,1)+" dB";
             g.setColour(scalpel::finish::accent.withAlpha(.82f));
             g.setFont(juce::Font(juce::FontOptions("Segoe UI",9.0f,juce::Font::bold)));
             auto status=r.reduced(10.f).removeFromTop(30.f);status.removeFromTop(15.f);
@@ -1264,6 +1272,7 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
         dragStartX_=e.position.x;
         dragStartHz_=param(dragging_,"hz");
         dragStartModel_=dragOriginalModel_=loadBandModel();
+        releasedMagnetDrag_=dragStartModel_.isReleased(dragging_/2,dragging_%2?scalpel::bands::Anchor::right:scalpel::bands::Anchor::left);
         setMouseCursor(juce::MouseCursor::DraggingHandCursor);
         repaint();
     }else{
@@ -1326,13 +1335,19 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
     const auto anchor=dragging_%2?scalpel::bands::Anchor::right:
                                   scalpel::bands::Anchor::left;
     const double pointerHz=xToFreq(freqToX(dragStartHz_)+e.position.x-dragStartX_);
-    const double next=snappedFrequency(pointerHz,e.mods.isCtrlDown(),bandOrdinal,anchor);
+    const double next=snappedFrequency(pointerHz,e.mods.isCtrlDown()||releasedMagnetDrag_,bandOrdinal,anchor);
     // Resolve the first contact even when pointer events skip across a seam.
     // Ctrl retains the protected unsnapped, non-latching fine gesture.
-    const bool complete=e.mods.isCtrlDown()?model.moveSeam(bandOrdinal,anchor,next):model.moveMagnet(bandOrdinal,anchor,next);
-    if(!complete){
-        if(!e.mods.isCtrlDown())model.relinkTouching(bandOrdinal);
-        model.moveAnchorClamped(bandOrdinal,anchor,next,true);
+    if(releasedMagnetDrag_){
+        // Entire gesture is detached: no snap-back or automatic re-latching
+        // when a tiny initial separation is followed by another mouse event.
+        model.moveAnchorClamped(bandOrdinal,anchor,next,false);
+    }else{
+        const bool complete=e.mods.isCtrlDown()?model.moveSeam(bandOrdinal,anchor,next):model.moveMagnet(bandOrdinal,anchor,next);
+        if(!complete){
+            if(!e.mods.isCtrlDown())model.relinkTouching(bandOrdinal);
+            model.moveAnchorClamped(bandOrdinal,anchor,next,true);
+        }
     }
     if(model.frequency(bandOrdinal,anchor)!=next){
         // Discard pointer overshoot at a stop/contact: reversal responds at once.
@@ -1354,7 +1369,7 @@ void BandsGraph::mouseUp(const juce::MouseEvent& e){
     }
     endBandGesture();
     // Geometry changes park CARVEs in DSP; never overwrite stored frequencies.
-    dragging_=-1;draggingInterior_=-1;snapTargetHz_=0.0;
+    dragging_=-1;draggingInterior_=-1;snapTargetHz_=0.0;releasedMagnetDrag_=false;
     // Refresh hover/cursor even if the pointer stays stationary after release.
     mouseMove(e);
 }
@@ -1462,7 +1477,7 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
     }else{
         if(bandButton==nullptr)return;
         auto trial=model;
-        menu.addItem(6,"ADD BAND",trial.restore(bandOrdinal));
+        menu.addItem(6,"ADD BAND",trial.restoreInFreeGap(bandOrdinal));
     }
     const juce::Component::SafePointer<BandsGraph> safe(this);
     auto options=juce::PopupMenu::Options().withTargetComponent(
@@ -1510,7 +1525,7 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
                 if(id==40){if(!layout.releaseMagnet(bandOrdinal,anchor))return;}
                 else if(!layout.insertAtSeam(id-50,bandOrdinal,anchor))return;
             }else if(id==3)layout.remove(bandOrdinal);
-            else if(id==6){if(!layout.restore(bandOrdinal))return;}
+            else if(id==6){if(!layout.restoreInFreeGap(bandOrdinal))return;}
             else return;
             graph.storeBandModel(layout);
             if(id==6)graph.selectNode(bandOrdinal*2);
@@ -1602,8 +1617,8 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     gainLabel_.setText("BAND GAIN",juce::dontSendNotification);
     gain_.setTooltip("Selected BAND frequency range gain: -60 to +60 dB");
 
-    thresholdLabel_.setText("COMP THRESHOLD",juce::dontSendNotification);
-    threshold_.setTooltip("-9 dB lowers the loud-signal threshold to -27 dBFS. +9 dB raises it to -9 dBFS and increases quiet-signal lift. Double-click for the -18 dBFS reference.");
+    thresholdLabel_.setText("COMP CONTROL",juce::dontSendNotification);
+    threshold_.setTooltip("+9 dB lowers the threshold to -27 dBFS and favors reduction. -9 dB raises it to -9 dBFS and favors quiet-signal lift. Double-click for the -18 dBFS reference.");
     limitAmount_.setTextValueSuffix(" %");
     limitAmount_.setDoubleClickReturnValue(true,0.0);
     limitAmount_.setTooltip("LA-2A-inspired optical leveling depth. Program-dependent attack/release; not brickwall limiting.");
@@ -1877,7 +1892,7 @@ void BandsEditor::bindNode(int n){
     gainA_=std::make_unique<SliderA>(processor_.apvts,
        PRISMVSTAudioProcessor::bandTerritoryGainId(node_/2),gain_);
 
-    thresholdA_=std::make_unique<SliderA>(processor_.apvts,rid("comp_offset"),threshold_);
+    thresholdA_=std::make_unique<ExcaliburCompAttachment>(*processor_.apvts.getParameter(rid("comp_offset")),threshold_);
     threshold_.textFromValueFunction=[](double db){
         return (db>0?juce::String("+"):juce::String())+juce::String(db,1);
     };
@@ -2047,8 +2062,12 @@ void BandsEditor::updateBandTerritoryButtons(){
         auto& button=bandTerritoryButtons_[(size_t)bandOrdinal];
         button.setToggleState(selected,juce::dontSendNotification);
         button.advanceAura(nowMs);
-        if(fresh&&processor_.getBandPeakDb(bandOrdinal)>=-0.01f)
-            peakWarningUntilMs_[(size_t)bandOrdinal]=nowMs+750.0;
+        const float peakDb=processor_.getBandPeakDb(bandOrdinal);
+        const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
+        const bool limit=pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"limit_on"))>=.5f;
+        if(!powered)peakWarningUntilMs_[(size_t)bandOrdinal]=0.;
+        else if(fresh&&peakDb>=-0.01f)peakWarningUntilMs_[(size_t)bandOrdinal]=nowMs+750.0;
+        else if(fresh&&limit&&peakDb<=-.3f)peakWarningUntilMs_[(size_t)bandOrdinal]=0.;
         const bool peak=nowMs<peakWarningUntilMs_[(size_t)bandOrdinal];
         const float pulse=.35f+.25f*(float)std::sin(nowMs*.0043);
         warnings[(size_t)bandOrdinal]=peak?pulse:0.f;
@@ -2058,6 +2077,7 @@ void BandsEditor::updateBandTerritoryButtons(){
             peak?juce::Colour(0xffde1714).withAlpha(pulse):juce::Colour(0xffdbc5ac));
     }
     graph_.setPeakWarnings(warnings);
+    graph_.refreshCompressorMeter();
 }
 void BandsEditor::setOpticalHostValue(const char* id,float value){
     if(auto* p=processor_.apvts.getParameter(id)){
@@ -2191,7 +2211,7 @@ void BandsEditor::timerCallback(){
     phase_.setEnabled(trackAvailable);
     phase_.setToggleState(trackAvailable&&trackRequested,juce::dontSendNotification);
     // Button hover remains empty under the protected no-tooltip contract.
-thresholdLabel_.setText("COMP THRESHOLD",
+thresholdLabel_.setText("COMP CONTROL",
                             juce::dontSendNotification);
     updateBandTerritoryButtons();
     updateCarveTightness();

@@ -311,6 +311,52 @@ struct Model {
         return restoreBetween(slot,left,right);
     }
 
+    // ADD BAND is non-destructive: use the remembered interval if possible,
+    // otherwise the nearest legal free interval. Explicit INSERT BAND retains
+    // the old seam-splitting behavior. Never stretch another band's magnets.
+    bool restoreInFreeGap(int slot) noexcept {
+        if(slot<0||slot>=count||bands[(size_t)slot].present||!valid())return false;
+        const auto old=bands[(size_t)slot];
+        if(!std::isfinite(old.left)||!std::isfinite(old.right)||old.left<20.||
+           old.right>20000.||old.right<old.left*minimumRatio)return false;
+        auto attempt=[&](double lo,double hi,Model& result){
+            lo=std::ceil(lo*100.-1.e-8)/100.;hi=std::floor(hi*100.+1.e-8)/100.;
+            if(hi<lo*minimumRatio)return false;
+            result=*this;result.bands[(size_t)slot]={true,lo,hi,old.domain,{}};
+            if(!result.valid())return false;
+            result.relinkTouching(slot);return result.valid();
+        };
+        Model candidate;
+        if(attempt(old.left,old.right,candidate)){*this=candidate;return true;}
+        std::array<int,count> order{};int n=0;
+        for(int i=0;i<count;++i)if(bands[(size_t)i].present)order[(size_t)n++]=i;
+        // Bounded insertion sort on seven slots.
+        for(int i=1;i<n;++i){int v=order[(size_t)i],j=i;
+            while(j>0&&bands[(size_t)order[(size_t)(j-1)]].left>bands[(size_t)v].left){
+                order[(size_t)j]=order[(size_t)(j-1)];--j;
+            }order[(size_t)j]=v;
+        }
+        const double oldCenter=std::sqrt(old.left*old.right),desired=old.right/old.left;
+        double distance=1.e100,lower=20.;Model best;bool found=false;
+        for(int i=0;i<=n;++i){
+            const double upper=i<n?bands[(size_t)order[(size_t)i]].left:20000.;
+            const double gl=std::ceil(lower*100.-1.e-8)/100.,gh=std::floor(upper*100.+1.e-8)/100.;
+            if(gh>=gl*minimumRatio){
+                const double ratio=std::min(desired,gh/gl);
+                const double start=std::clamp(oldCenter/std::sqrt(ratio),gl,std::max(gl,gh/ratio));
+                bool ok=attempt(start,std::min(gh,start*ratio),candidate);
+                if(!ok)ok=attempt(gl,gh,candidate);
+                if(ok){
+                    const auto& added=candidate.bands[(size_t)slot];
+                    const double d=std::abs(std::log(std::sqrt(added.left*added.right)/oldCenter));
+                    if(d<distance){distance=d;best=candidate;found=true;}
+                }
+            }
+            if(i<n)lower=bands[(size_t)order[(size_t)i]].right;
+        }
+        if(!found)return false;*this=best;return true;
+    }
+
     bool restore(int slot) noexcept {
         if(slot<0||slot>=count||bands[(size_t)slot].present||!valid())return false;
         const auto previous=bands[(size_t)slot];
