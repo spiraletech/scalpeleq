@@ -306,6 +306,7 @@ private:
     std::array<bool,prism::bands::v2::kNodes> bandGestures_ {};
     scalpel::bands::Model dragStartModel_ {},dragOriginalModel_ {};
     bool fineDragging_=false;
+    bool bodyDragGlobal_=false;
     int mode_=0,slot_=0;
     surgery::LiveSpectrumEnvelope<PRISMVSTAudioProcessor::labBars> spectrumEnvelope_;
     int displayDomain_=0;
@@ -437,7 +438,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reducedMotionA_;
     OmnisClackButton heatToggle_{"SONAR ON"},freezeButton_{"FREEZE"};
     OmnisClackButton mono_{"MONO"},on_{"ON"},off_{"OFF"},solo_{"SOLO"},
-        phase_{"TRACK"},limit_{"LIMIT"};
+        phase_{"DECAY"},limit_{"LIMIT"};
     int mode_=0,carveSlot_=0;
     std::array<OmnisClackButton,3> modeButtons_;
     std::array<OmnisClackButton,3> masterButtons_;

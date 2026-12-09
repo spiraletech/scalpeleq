@@ -6,6 +6,7 @@
 #include "ScalpelIcePsiR05.h"
 #include "ScalpelPsionicR04.h"
 #include "RootsEditor.h"
+#include "ExcaliburMagnetMotion.h"
 #include "ScalpelCustomWheel.h"
 #include <optional>
 #include "RootsSpectrumColours.h"
@@ -1097,12 +1098,14 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         }
     }
     // Hover is a pointer readout, not another magnetic boundary.
-    // Suppress it during manipulation: the authoritative colored boundaries
-    // already follow the committed model, including packed/shared magnets.
-    if(hover_&&r.contains(mouse_)&&dragging_<0&&draggingInterior_<0&&draggingCarve_<0){
-        const int bar=prism::analysis::LabBands::indexForFrequency(xToFreq(mouse_.x));
-        const float freq=xToFreq(mouse_.x);
-        if(hitNode(mouse_)<0){
+    // During a magnet drag report committed geometry, not pointer overshoot.
+    const bool magnetTip=dragging_>=0||draggingInterior_>=0;
+    if((magnetTip||(hover_&&r.contains(mouse_)))&&draggingCarve_<0){
+        const float freq=dragging_>=0?(float)bandModel.frequency(dragging_/2,
+            dragging_%2?scalpel::bands::Anchor::right:scalpel::bands::Anchor::left)
+            :xToFreq(std::clamp(mouse_.x,r.getX(),r.getRight()));
+        const int bar=prism::analysis::LabBands::indexForFrequency(freq);
+        if(!magnetTip&&hitNode(mouse_)<0){
             g.setColour(juce::Colours::white.withAlpha(0.26f));
             g.drawVerticalLine(juce::roundToInt(mouse_.x),r.getY(),r.getBottom());
         }
@@ -1126,6 +1129,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                  juce::String(pval(processor_.apvts,id("q")),2)+" / GAIN "+
                  juce::String(processor_.getCarveGainDb(bandOrdinal,hoveredCarve),1)+" dB";
         }
+        if(dragging_>=0)text=hzText(freq)+" Hz";
+        else if(draggingInterior_>=0){
+            const auto& moved=bandModel.bands[(size_t)draggingInterior_];
+            text=hzText((float)moved.left)+" Hz - "+hzText((float)moved.right)+" Hz";
+        }
         const auto hoverFont=scalpel::omnis::font(11);
         juce::GlyphArrangement glyphs;
         glyphs.addLineOfText(hoverFont,text,0,0);
@@ -1135,7 +1143,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         const float y=mouse_.y-height-9.f>=r.getY()?mouse_.y-height-9.f:mouse_.y+9.f;
         const juce::Rectangle<float> tip{std::clamp(x,r.getX(),r.getRight()-width),
             std::clamp(y,r.getY(),r.getBottom()-height),width,height};
-        g.setColour(juce::Colour::fromRGB(6,11,18).withAlpha(0.97f));
+        g.setColour(juce::Colours::black.withAlpha(0.97f));
         g.fillRoundedRectangle(tip,4.f);
         g.setColour(juce::Colour::fromRGB(236,243,247));
         g.setFont(hoverFont);
@@ -1254,6 +1262,7 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
             selectNode(draggingInterior_*2);
             dragStartX_=e.position.x;
             dragStartModel_=dragOriginalModel_=loadBandModel();
+            bodyDragGlobal_=e.mods.isCtrlDown();
             repaint();
         }
     }
@@ -1288,12 +1297,17 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
         repaint();return;
     }
     if(draggingInterior_>=0){
+        const bool global=e.mods.isCtrlDown();
+        if(global!=bodyDragGlobal_){
+            dragStartModel_=loadBandModel();dragStartX_=e.position.x;
+            bodyDragGlobal_=global;
+        }
         auto model=dragStartModel_;
         const double start=xToFreq(dragStartX_);
         const double now=xToFreq(e.position.x);
-        const bool complete=model.moveGroup(draggingInterior_,std::log2(now/start));
+        scalpel::excalibur::translate(model,draggingInterior_,std::log2(now/start),global,
+            scalpel::bands::Anchor::left,scalpel::bands::Anchor::right);
         storeBandModel(model);
-        if(!complete){dragStartX_=e.position.x;dragStartModel_=loadBandModel();}
         repaint();return;
     }
     if(dragging_<0)return;
@@ -1869,7 +1883,7 @@ void BandsEditor::bindNode(int n){
     threshold_.setTextValueSuffix(" dB");
     threshold_.updateText();
     limitAmountA_=std::make_unique<SliderA>(processor_.apvts,rid("limit_amount"),limitAmount_);
-    phaseA_=std::make_unique<ButtonA>(processor_.apvts,rid("track"),phase_);
+    phaseA_=std::make_unique<ButtonA>(processor_.apvts,rid("decay"),phase_);
     limitA_=std::make_unique<ButtonA>(processor_.apvts,rid("limit_on"),limit_);
     monoA_=std::make_unique<ButtonA>(processor_.apvts,rid("mono"),mono_);
     // ON/OFF issue explicit parameter commands; a ButtonAttachment would
@@ -2153,13 +2167,13 @@ void BandsEditor::timerCallback(){
         label->setColour(juce::Label::textColourId,labelColour);
     // Threshold remains editable while OFF without activating compression.
     threshold_.setEnabled(true);
-    // TRACK is an independent armed request, not an activity meter.
+    // DECAY is an independent armed request, not an activity meter.
     // Frequency, domain and signal eligibility belong to the audio engine.
     const auto layout=processor_.magneticBandModel();
     const auto& phaseBand=layout.bands[(size_t)(node_/2)];
     const bool trackAvailable=phaseBand.present;
     const bool trackRequested=pval(processor_.apvts,
-        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"track"))>=.5f;
+        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"decay"))>=.5f;
     phase_.setEnabled(trackAvailable);
     phase_.setToggleState(trackAvailable&&trackRequested,juce::dontSendNotification);
     // Button hover remains empty under the protected no-tooltip contract.

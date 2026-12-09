@@ -271,7 +271,7 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
       apvts(*this, nullptr, "PARAMETERS", createParameterLayout())
 {
     for(int i=0;i<numSections;++i)
-        trackParameters_[(size_t)i]=apvts.getRawParameterValue(bandTerritoryControlId(i,"track"));
+        decayParameters_[(size_t)i]=apvts.getRawParameterValue(bandTerritoryControlId(i,"decay"));
     const char* bandTerritoryNames[] = { "gain_db", "mono", "on", "domain", "comp", "detector", "threshold",
         "onyx_sparkle", "onyx_shine", "onyx_smooth", "onyx_tape", "solo",
         "color_dynamic", "phase", "limit_amount", "limit_on", "present" };
@@ -561,9 +561,8 @@ void PRISMVSTAudioProcessor::reconcileExclusiveSolo()
 
 void PRISMVSTAudioProcessor::resetTrackOwners() noexcept
 {
-    // Called only with host audio quiescent, before replacing queue storage.
-    trackCurrent_=nullptr;
-    trackLive_.reset();trackOffline_.reset();
+    // Called with host audio quiescent.
+    decay_.reset();
 }
 
 void PRISMVSTAudioProcessor::releaseResources()
@@ -910,6 +909,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
         p.push_back(std::make_unique<juce::AudioParameterBool>(
             juce::ParameterID{bandTerritoryControlId(i,"track"),1},
             juce::String("BAND ")+juce::String(i+1)+" TRACK",false));
+    // TRACK remains stored but is not reinterpreted as DECAY.
+    for(int i=0;i<numSections;++i)
+        p.push_back(std::make_unique<juce::AudioParameterBool>(
+            juce::ParameterID{bandTerritoryControlId(i,"decay"),1},
+            juce::String("BAND ")+juce::String(i+1)+" DECAY",false));
     return { p.begin(), p.end() };
 }
 
@@ -943,10 +947,8 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
         band[0].store(-144.f);band[1].store(0.f);band[2].store(0.f);
     }
     bandTerritoriesEngine.prepare(sampleRate);
-    // Both modes are prepared outside the callback. Runtime host offline
-    // switches select the preallocated owner, without starting a thread.
-    trackLive_=std::make_unique<implant::TrackWorkerOwner>(sampleRate,false);
-    trackOffline_=std::make_unique<implant::TrackWorkerOwner>(sampleRate,true);
+    // Fixed-storage DECAY; no detection worker is required.
+    decay_.prepare(sampleRate);
     carveEngine.prepare(sampleRate);
     signedCarveEngine.prepare(sampleRate);
     sanitizeCrossovers();
@@ -1506,22 +1508,12 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     bandTerritoriesEngine.setMono(false);
     analyzerChunkSoloMixed_=bandTerritoriesEngine.bandSoloMask()!=soloMask||bandTerritoriesEngine.soloTransitionSamplesRemaining()>0;
     bandTerritoriesEngine.setBandSoloMask(soloMask);
-    auto* owner=isNonRealtime()?trackOffline_.get():trackLive_.get();
-    auto* selectedTrack=owner?&owner->audioOnly():nullptr;
-    if(selectedTrack!=trackCurrent_){
-        if(trackCurrent_)trackCurrent_->suspendAudio();
-        if(selectedTrack)selectedTrack->suspendAudio();
-        trackCurrent_=selectedTrack;
-    }
-    if(trackCurrent_){
-        for(int i=0;i<numSections;++i){
-            const auto& band=layout.bands[(size_t)i];
-            trackCurrent_->configure(i,band.left,band.right,(int)band.domain,
-                bandTerritoryParameters[(size_t)i].values[2]->load()>=.5f,
-                band.present,bandMuteParameters[(size_t)i]->load()>=.5f,
-                trackParameters_[(size_t)i]->load()>=.5f);
-        }
-        trackCurrent_->beginBlock();
+    const bool decayPowered=bypassMix.getCurrentValue()<1.f||bypassMix.getTargetValue()<1.f;
+    for(int i=0;i<numSections;++i){
+        const auto& band=layout.bands[(size_t)i];
+        decay_.configure(i,band.left,band.right,(int)band.domain,
+            decayPowered&&band.present&&bandTerritoryParameters[(size_t)i].values[2]->load()>=.5f
+            &&bandMuteParameters[(size_t)i]->load()<.5f&&decayParameters_[(size_t)i]->load()>=.5f);
     }
     for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
         bandTerritoriesEngine.setBandTerritoryGain(bandOrdinal,bandTerritoryParameters[(size_t)bandOrdinal].values[0]->load());
@@ -1591,7 +1583,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     if(buffer.getNumChannels()>=2)
         bandTerritoriesEngine.process(buffer.getWritePointer(0),buffer.getWritePointer(1),
                             (size_t)buffer.getNumSamples(),&signedCarveEngine,
-                            trackCurrent_&&trackCurrent_->needsProcessing()?trackCurrent_:nullptr);
+                            decay_.needsProcessing()?&decay_:nullptr);
     if(buffer.getNumChannels()>=2)
         carveEngine.processBandSoloMask(buffer.getWritePointer(0),buffer.getWritePointer(1),
                             (size_t)buffer.getNumSamples(),soloMask);
@@ -1654,7 +1646,7 @@ void PRISMVSTAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         const bool bypassed=bypassMix.getCurrentValue()>=1.f;
         if (modern) processBandsEngine(chunk, bandPeakEpoch);
         else {
-            if(trackCurrent_){trackCurrent_->suspendAudio();trackCurrent_=nullptr;}
+            decay_.reset();
             processSevenSectionEngine(chunk);
         }
         const unsigned capturedSolo=modern?bandTerritoriesEngine.bandSoloMask():getBandSoloMask();
@@ -1837,6 +1829,7 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
                 addDefault(bandTerritoryControlId(bandOrdinal,"comp_ratio"));
                 addDefault(bandTerritoryControlId(bandOrdinal,"band_q"),1.0);
                 addDefault(bandTerritoryControlId(bandOrdinal,"track"));
+                addDefault(bandTerritoryControlId(bandOrdinal,"decay"));
                 // Old BAND OFF meant spectral mute. Preserve that sound on
                 // recall, while new saves explicitly store independent MUTE.
                 const auto* oldOn=xml->getChildByAttribute("id",bandTerritoryControlId(bandOrdinal,"on"));
