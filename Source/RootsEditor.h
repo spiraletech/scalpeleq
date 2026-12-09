@@ -390,13 +390,13 @@ private:
     float mercuryPhase_=0;
     scalpel::xray::LiquidSurface<> mercurySurface_;
     juce::Image responseOverlay_;
-    std::array<double,40> responseOverlayKey_{};
+    std::array<double,7*40> responseOverlayKey_{};
     bool responseOverlayValid_=false;
     // The graph observes the same host parameters as the controls. Carve
     // edits must invalidate it even when FFT frames are silent or frozen.
     static constexpr std::array<const char*,6> carveRepaintFields_{"on","hz","depth","gain_db","q","steepness"};
     std::array<std::unique_ptr<juce::ParameterAttachment>,
-               surgery::kSlots*carveRepaintFields_.size()+9> carveRepaintAttachments_;
+               7*(surgery::kSlots*carveRepaintFields_.size()+11)> carveRepaintAttachments_;
     void bindCarveRepaints();
 
     juce::Rectangle<float> area() const;

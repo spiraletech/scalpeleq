@@ -43,6 +43,26 @@ inline bool verifyScalpelDimensions(){
         for(int y=80;y<neutral.getHeight()&&!differs;++y)for(int x=0;x<neutral.getWidth();++x)
             if(neutral.getPixelAt(x,y)!=carved.getPixelAt(x,y)){differs=true;break;}
         if(!differs)return fail(__LINE__);
+        // R08: the enabled CARVE must remain visible when focus moves to
+        // any of the other six bands, on every shelf, even with FFT frozen.
+        const auto active=PRISMVSTAudioProcessor::carveId(1,0,"on");
+        const auto stored=fixture.apvts.getRawParameterValue(PRISMVSTAudioProcessor::carveId(1,0,"hz"))->load();
+        for(int mode=0;mode<3;++mode){
+            graph.setPresentation(mode,0);
+            for(int band=0;band<7;++band){
+                graph.selectNode(band*2);
+                if(!set(active,1.f))return fail(__LINE__);
+                const auto withCarve=graph.createComponentSnapshot(graph.getLocalBounds());
+                if(!set(active,0.f))return fail(__LINE__);
+                const auto withoutCarve=graph.createComponentSnapshot(graph.getLocalBounds());
+                int changed=0;
+                for(int y=80;y<withCarve.getHeight();++y)for(int x=0;x<withCarve.getWidth();++x)
+                    changed+=withCarve.getPixelAt(x,y)!=withoutCarve.getPixelAt(x,y);
+                if(changed<80){std::cerr<<"R08 CARVE lost on shelf "<<mode<<" focus "<<band<<'\n';return fail(__LINE__);}
+                if(fixture.apvts.getRawParameterValue(PRISMVSTAudioProcessor::carveId(1,0,"hz"))->load()!=stored)return fail(__LINE__);
+            }
+        }
+        std::cout<<"R08: CARVE visibility across all seven band selections and three shelves PASS\n";
     }
     PRISMVSTAudioProcessor p;p.prepareToPlay(48000,512);
     if(p.apvts.getRawParameterValue("aura_color")->load()!=0.f||
