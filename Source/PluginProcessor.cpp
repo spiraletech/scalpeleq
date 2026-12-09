@@ -94,6 +94,23 @@ juce::String PRISMVSTAudioProcessor::carveBankId(int band,int slot,int bank,cons
 {
     return bank==0?carveId(band,slot,suffix):carveId(band,slot,"omnis"+juce::String(bank)+"_"+suffix);
 }
+juce::String PRISMVSTAudioProcessor::polyBandBankId(int band,int bank,const juce::String& suffix)
+{
+    if(band<0||band>=numSections||bank<0||bank>=excalibur::routing::polyDomains)return {};
+    return bank==0?bandTerritoryControlId(band,suffix):
+        bandTerritoryControlId(band,"poly"+juce::String(bank)+"_"+suffix);
+}
+juce::String PRISMVSTAudioProcessor::polyBandId(int band,int logicalDomain,const juce::String& suffix) const
+{
+    return polyBandBankId(band,excalibur::routing::polyStorage(getPolyBandLegacyDomain(band),logicalDomain),suffix);
+}
+juce::String PRISMVSTAudioProcessor::polyCarveId(int band,int slot,int logicalDomain,const juce::String& suffix) const
+{
+    if(band<0||band>=numSections||slot<0||slot>=4)return {};
+    const int legacy=legacyCarveRoute_[(size_t)(band*4+slot)].load();
+    const int bank=excalibur::routing::polyStorage(legacy,logicalDomain);
+    return bank<0?juce::String{}:carveBankId(band,slot,bank,suffix);
+}
 juce::String PRISMVSTAudioProcessor::domainCarveId(int band,int slot,int domain,const juce::String& suffix) const
 {
     const int legacy=legacyCarveRoute_[(size_t)(band*4+slot)].load();
@@ -1040,6 +1057,35 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
         p.push_back(std::make_unique<juce::AudioParameterChoice>(
             juce::ParameterID{carveBankId(band,slot,bank,"filter_type"),1},
             juce::String("CARVE ")+juce::String(band+1)+"/"+juce::String(slot+1)+" Bank "+juce::String(bank+1)+" Type",filterTypes,0));
+    // R13.1: append-only storage. Existing physical bank zero remains the
+    // legacy host ID; new banks are neutral and are not yet consumed by DSP.
+    for(int band=0;band<numSections;++band)for(int bank=1;bank<4;++bank){
+        const auto id=[&](const char* field){return juce::ParameterID{polyBandBankId(band,bank,field),1};};
+        const auto name="BAND "+juce::String(band+1)+" Poly Bank "+juce::String(bank)+" ";
+        p.push_back(std::make_unique<juce::AudioParameterFloat>(id("gain_db"),name+"Gain",juce::NormalisableRange<float>(-60.f,60.f,.01f),0.f));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>(id("band_q"),name+"Relative Q",juce::NormalisableRange<float>(.5f,4.f,.01f),1.f));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>(id("comp_offset"),name+"Comp Calibration",juce::NormalisableRange<float>(-9.f,9.f,.1f),0.f));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>(id("dynamics_mode"),name+"Dynamics Mode",juce::StringArray{"Disabled","Off","176E","CE1B"},1));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>(id("comp_ratio"),name+"Compressor Ratio",juce::StringArray{"AUTO","2:1","3:1","4:1","6:1","8:1","12:1","20:1"},0));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>(id("detector"),name+"Compression Domain",juce::StringArray{"STEREO LINK","DUAL MID/SIDE","MID ONLY","SIDE ONLY"},0));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>(id("limit_amount"),name+"LIMIT Optical Amount",juce::NormalisableRange<float>(0.f,100.f,.1f),0.f));
+    }
+    for(int band=0;band<numSections;++band)for(int slot=0;slot<4;++slot){
+        const auto id=[&](const char* field){return juce::ParameterID{carveBankId(band,slot,3,field),1};};
+        const auto name="CARVE "+juce::String(band+1)+"/"+juce::String(slot+1)+" MASTER ";
+        juce::NormalisableRange<float> hz(20.f,20000.f,.01f);hz.setSkewForCentre(1000.f);
+        juce::NormalisableRange<float> q(.3f,96.f,.001f);q.setSkewForCentre(4.f);
+        p.push_back(std::make_unique<juce::AudioParameterBool>(id("occupied"),name+"Occupied",false));
+        p.push_back(std::make_unique<juce::AudioParameterBool>(id("on"),name+"Enabled",false));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>(id("hz"),name+"Frequency",hz,surgery::defaultCarveHz(band,slot)));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>(id("depth"),name+"Depth",juce::NormalisableRange<float>(0.f,36.f,.01f),0.f));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>(id("q"),name+"Q",q,surgery::precision::defaultCarveQ));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>(id("threshold"),name+"Threshold",juce::NormalisableRange<float>(-60.f,0.f,.1f),-24.f));
+        p.push_back(std::make_unique<juce::AudioParameterBool>(id("dynamic"),name+"Dynamic",false));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>(id("gain_db"),name+"Gain",juce::NormalisableRange<float>(-40.f,40.f,.01f),0.f));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>(id("steepness"),name+"Steepness",juce::StringArray{"CLASSIC","PRECISE","STEEP","SURGICAL"},0));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>(id("filter_type"),name+"Type",filterTypes,0));
+    }
     return { p.begin(), p.end() };
 }
 
@@ -1894,6 +1940,9 @@ void PRISMVSTAudioProcessor::getStateInformation(juce::MemoryBlock& dest)
     if (auto xml = apvts.copyState().createXml()){
         writeMagneticMetadata(*xml);
         xml->setAttribute("excaliburCarveSchema",1);
+        xml->setAttribute("excaliburPolyMemorySchema",1);
+        for(int band=0;band<numSections;++band)
+            xml->setAttribute("excaliburPolyBandLegacyDomain"+juce::String(band),getPolyBandLegacyDomain(band));
         xml->setAttribute("excaliburEditDomain",getCarveEditDomain());
         // Legacy field retained for older hosts/builds, never save a diagnostic tap.
         xml->setAttribute("excaliburInputAnalysis",0);
@@ -2066,6 +2115,24 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
                     if(auto* p=apvts.getParameter(id))addDefault(id,p->convertFrom0to1(p->getDefaultValue()));
                 }
             }
+            // R13.1: keep legacy IDs at their original logical processing domain.
+            // The bank route is a migration snapshot, not the selected monitor.
+            const bool polyMigrated=xml->getIntAttribute("excaliburPolyMemorySchema",0)>=1;
+            std::array<int,numSections> polyRoutes{};
+            const auto fillPolyDefault=[&](const juce::String& id){
+                if(auto* p=apvts.getParameter(id))addDefault(id,p->convertFrom0to1(p->getDefaultValue()));
+            };
+            for(int band=0;band<numSections;++band){
+                const int legacy=juce::jlimit(0,2,juce::roundToInt(value(bandTerritoryControlId(band,"domain"),0.)));
+                polyRoutes[(size_t)band]=polyMigrated?
+                    juce::jlimit(0,2,xml->getIntAttribute("excaliburPolyBandLegacyDomain"+juce::String(band),legacy)):legacy;
+                for(int bank=1;bank<4;++bank)
+                    for(const auto* field:{"gain_db","band_q","comp_offset","dynamics_mode","comp_ratio","detector","limit_amount"})
+                        fillPolyDefault(polyBandBankId(band,bank,field));
+                for(int slot=0;slot<4;++slot)
+                    for(const auto* field:{"on","hz","depth","q","threshold","dynamic","gain_db","occupied","steepness","filter_type"})
+                        fillPolyDefault(carveBankId(band,slot,3,field));
+            }
             addDefault("master_output_domain");
             addDefault("black_blood_optics",0.0);
             addDefault("black_blood_enabled",0.0);
@@ -2079,6 +2146,7 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             magneticEditSequence.fetch_add(1);
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             for(int i=0;i<28;++i)legacyCarveRoute_[(size_t)i].store(recalledRoutes[(size_t)i]);
+            for(int band=0;band<numSections;++band)polyBandLegacyDomain_[(size_t)band].store(polyRoutes[(size_t)band]);
             setCarveEditDomain(xml->getIntAttribute("excaliburEditDomain",0));
             // Migrate old INPUT sessions to the fixed processed-output analyzer.
             setInputAnalysis(false);

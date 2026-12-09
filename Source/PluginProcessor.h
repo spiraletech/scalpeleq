@@ -119,6 +119,13 @@ public:
     static juce::String bandNodeId(int node, const juce::String& suffix);
     static juce::String carveId(int bandOrdinal, int slot, const juce::String& suffix);
     static juce::String carveBankId(int band,int slot,int bank,const juce::String& suffix);
+    // R13.1 research: append-only memory, not yet bound to the active editor/DSP.
+    static juce::String polyBandBankId(int band,int bank,const juce::String& suffix);
+    juce::String polyBandId(int band,int logicalDomain,const juce::String& suffix) const;
+    juce::String polyCarveId(int band,int slot,int logicalDomain,const juce::String& suffix) const;
+    int getPolyBandLegacyDomain(int band) const noexcept {
+        return band>=0&&band<numSections?polyBandLegacyDomain_[(size_t)band].load():-1;
+    }
     juce::String domainCarveId(int band,int slot,int domain,const juce::String& suffix) const;
     juce::String editCarveId(int band,int slot,const juce::String& suffix) const {
         return domainCarveId(band,slot,getCarveEditDomain(),suffix);
@@ -240,6 +247,7 @@ private:
     std::array<std::array<std::atomic<float>*, 7>, 28> carveParameters {};
     std::array<std::array<std::atomic<float>*,10>,84> omnisCarveParameters_{};
     std::array<std::atomic<int>,28> legacyCarveRoute_{};
+    std::array<std::atomic<int>,numSections> polyBandLegacyDomain_{};
     std::atomic<int> carveEditDomain_{0};
     std::atomic<unsigned> carveRouteRevision_{0};
     std::atomic<float>* engineMode = nullptr;

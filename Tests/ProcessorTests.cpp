@@ -84,6 +84,56 @@ int main(int argc,char** argv)
 #if JUCE_WINDOWS && JUCE_PLUGINHOST_VST3
     if(argc>2&&juce::String(argv[1])=="--capture-vst3")return captureScalpelModule(argv[2])?0:76;
 #endif
+    // R13.1 memory proof: unique IDs, independent writes, state recall, and
+    // migration of legacy band gain to the original processing domain.
+    {
+        PRISMVSTAudioProcessor p;
+        juce::StringArray ids;
+        for(int band=0;band<7;++band)for(int domain=0;domain<4;++domain){
+            for(const auto* field:{"gain_db","band_q","comp_offset","dynamics_mode","comp_ratio","detector","limit_amount"}){
+                const auto id=p.polyBandId(band,domain,field);
+                if(ids.contains(id)||!p.apvts.getParameter(id)){std::cerr<<"R13.1 BAND ID alias or missing field\n";return 82;}
+                ids.add(id);
+            }
+            for(int slot=0;slot<4;++slot)
+                for(const auto* field:{"on","hz","depth","q","threshold","dynamic","gain_db","occupied","steepness","filter_type"}){
+                    const auto id=p.polyCarveId(band,slot,domain,field);
+                    if(ids.contains(id)||!p.apvts.getParameter(id)){std::cerr<<"R13.1 CARVE ID alias or missing field\n";return 82;}
+                    ids.add(id);
+                }
+        }
+        for(int d=0;d<4;++d){
+            if(!setActual(p,p.polyBandId(0,d,"gain_db"),float(d*3))||
+               !setActual(p,p.polyCarveId(0,0,d,"gain_db"),float(d*2)))return 82;
+        }
+        juce::MemoryBlock data;p.getStateInformation(data);
+        PRISMVSTAudioProcessor recalled;recalled.setStateInformation(data.getData(),(int)data.getSize());
+        for(int d=0;d<4;++d)
+            if(std::abs(recalled.apvts.getRawParameterValue(recalled.polyBandId(0,d,"gain_db"))->load()-float(d*3))>.01f||
+               std::abs(recalled.apvts.getRawParameterValue(recalled.polyCarveId(0,0,d,"gain_db"))->load()-float(d*2))>.01f)return 82;
+        PRISMVSTAudioProcessor legacy;
+        setActual(legacy,PRISMVSTAudioProcessor::bandTerritoryControlId(0,"domain"),2.f);
+        setActual(legacy,PRISMVSTAudioProcessor::bandTerritoryGainId(0),6.f);
+        juce::MemoryBlock old;legacy.getStateInformation(old);
+        auto xml=juce::AudioProcessor::getXmlFromBinary(old.getData(),(int)old.getSize());
+        if(!xml)return 82;
+        xml->removeAttribute("excaliburPolyMemorySchema");
+        for(int band=0;band<7;++band)xml->removeAttribute("excaliburPolyBandLegacyDomain"+juce::String(band));
+        for(auto* child=xml->getFirstChildElement();child!=nullptr;){
+            auto* next=child->getNextElement();
+            const auto id=child->getStringAttribute("id");
+            if(id.contains("_poly")||id.contains("_omnis3_"))xml->removeChildElement(child,true);
+            child=next;
+        }
+        juce::AudioProcessor::copyXmlToBinary(*xml,old);
+        recalled.setStateInformation(old.getData(),(int)old.getSize());
+        if(recalled.getPolyBandLegacyDomain(0)!=2||
+           recalled.polyBandId(0,2,"gain_db")!=PRISMVSTAudioProcessor::bandTerritoryGainId(0)||
+           std::abs(recalled.apvts.getRawParameterValue(recalled.polyBandId(0,2,"gain_db"))->load()-6.f)>.01f||
+           std::abs(recalled.apvts.getRawParameterValue(recalled.polyBandId(0,3,"gain_db"))->load())>.01f||
+           std::abs(recalled.apvts.getRawParameterValue(recalled.polyCarveId(0,0,3,"gain_db"))->load())>.01f)return 82;
+        std::cout<<"R13.1 memory: "<<ids.size()<<" unique parameter IDs, four-bank recall and legacy route migration PASS\n";
+    }
     // New/reset CARVEs start at 0% tightness without migrating existing Q.
     {
         PRISMVSTAudioProcessor p;
