@@ -70,13 +70,18 @@ inline bool designType(double sr,double hz,double q,double db,int profile,int ty
  if(type==1||type==3){
     next.order=n;for(int i=0;i<n;++i)next.sections[i]=shelf(hz,db/n,type==3);
  }else if(type==7){
-    // Opposing low/high shelves: gain is the total low-to-high difference.
-    next.order=2;next.sections[0]=shelf(hz,-db*.5,false);next.sections[1]=shelf(hz,db*.5,true);
+    // Equal endpoints with profile-specific slope: n cascaded high
+    // shelves plus a constant half-gain normalization.
+    next.order=n;
+    for(int i=0;i<n;++i)next.sections[i]=shelf(hz,db/n,true);
+    const double scale=std::pow(10.,-db/40.);
+    next.sections[0].b0*=scale;next.sections[0].b1*=scale;next.sections[0].b2*=scale;
  }else if(type==8){
     // Four distributed monotonic shelves approximate a smooth flat dB tilt
     // across the local frequency neighborhood. Not an exact power-law filter.
     next.order=4;
-    for(int i=0;i<4;++i)next.sections[i]=shelf(std::clamp(hz*std::pow(2.,i-1.5),20.,std::min(20000.,sr*.45)),db*.25,true);
+    const double spacing=1.0/(1.+.5*profile);
+    for(int i=0;i<4;++i)next.sections[i]=shelf(std::clamp(hz*std::pow(2.,(i-1.5)*spacing),20.,std::min(20000.,sr*.45)),db*.25,true);
     const double scale=std::pow(10.,-db/40.);
     next.sections[0].b0*=scale;next.sections[0].b1*=scale;next.sections[0].b2*=scale;
  }else{

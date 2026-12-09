@@ -47,7 +47,7 @@ inline bool verifyScalpelDimensions(){
         // any of the other six bands, on every shelf, even with FFT frozen.
         const auto active=PRISMVSTAudioProcessor::carveId(1,0,"on");
         const auto stored=fixture.apvts.getRawParameterValue(PRISMVSTAudioProcessor::carveId(1,0,"hz"))->load();
-        for(int mode=0;mode<3;++mode){
+        for(int mode:{0,1,3}){
             graph.setPresentation(mode,0);
             for(int band=0;band<7;++band){
                 graph.selectNode(band*2);
@@ -63,6 +63,31 @@ inline bool verifyScalpelDimensions(){
             }
         }
         std::cout<<"R08: CARVE visibility across all seven band selections and three shelves PASS\n";
+        // R12: test contour changes, not merely the presence of a marker.
+        graph.selectNode(2);graph.setPresentation(1,0);
+        const auto id=[&](const char* name){return PRISMVSTAudioProcessor::carveId(1,0,name);};
+        if(!set(active,1)||!set(id("gain_db"),-18)||!set(id("filter_type"),0)||!set(id("steepness"),0)||!set(id("q"),.7f))return fail(__LINE__);
+        const auto wide=graph.createComponentSnapshot(graph.getLocalBounds());
+        if(!set(id("q"),6.f))return fail(__LINE__);
+        const auto narrow=graph.createComponentSnapshot(graph.getLocalBounds());
+        auto pixels=[](const juce::Image& a,const juce::Image& b){
+            int n=0;for(int y=80;y<a.getHeight();++y)for(int x=0;x<a.getWidth();++x)n+=a.getPixelAt(x,y)!=b.getPixelAt(x,y);return n;
+        };
+        if(pixels(wide,narrow)<80){std::cerr<<"R12 Bell Q contour unchanged\n";return fail(__LINE__);}
+        if(!set(id("steepness"),3.f))return fail(__LINE__);
+        const auto surgical=graph.createComponentSnapshot(graph.getLocalBounds());
+        if(pixels(narrow,surgical)<80)return fail(__LINE__);
+        for(int mode:{0,1,3}){
+            graph.setPresentation(mode,0);
+            for(int type=0;type<10;++type){
+                if(!set(id("filter_type"),(float)type)||!set(active,1))return fail(__LINE__);
+                const auto on=graph.createComponentSnapshot(graph.getLocalBounds());
+                if(!set(active,0))return fail(__LINE__);
+                const auto off=graph.createComponentSnapshot(graph.getLocalBounds());
+                if(pixels(on,off)<80){std::cerr<<"R12 invisible type "<<type<<" shelf "<<mode<<'\n';return fail(__LINE__);}
+            }
+        }
+        std::cout<<"R12: actual shelf IDs, ten visible types, Q and steepness contour changes PASS\n";
     }
     // Exact slot identity across all 21 band/domain owners. Disabled
     // occupied records must never be overwritten by auto-allocation.

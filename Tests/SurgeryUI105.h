@@ -43,15 +43,20 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
     }
     if(!click("BAND MODE"))return false;
     const auto masterMode=processor.apvts.getRawParameterValue("master_output_domain");
-    const float originalOutput=masterMode->load();
+    const std::array<const char*,6> monitorNames{"MASTER","STEREO","MID","SIDE","INPUT","OUTPUT"};
+    const auto exclusive=[&](const juce::String& expected){
+        int count=0;for(auto* name:monitorNames){auto* b=findButton(name);if(!b||!b->isVisible())return false;
+            if(b->getToggleState()){++count;if(b->getButtonText()!=expected)return false;}}
+        return count==1;
+    };
     for(int mode=0;mode<3;++mode){
         const char* names[]{"STEREO","MID","SIDE"};
         auto* key=findButton(names[mode]);
         if(key==nullptr||!key->isVisible()||key->getBounds()!=scalpel::reference::masterButton(mode))
             return false;
         key->onClick();
-        if(processor.getCarveEditDomain()!=mode||masterMode->load()!=originalOutput||!key->getToggleState()){
-            std::cerr<<"UI105: edit selection altered output routing\n";return false;
+        if(processor.getCarveEditDomain()!=mode||masterMode->load()!=mode||!exclusive(names[mode])){
+            std::cerr<<"R12: nonexclusive or incorrect monitor selection\n";return false;
         }
     }
     if(!click("STEREO"))return false;
@@ -62,12 +67,15 @@ inline bool verifyUI105(PRISMVSTAudioProcessor& processor, juce::AudioProcessorE
     }
     if(processor.getAuditionSoloMask()!=0)return false;
     master->onClick();
-    if(processor.getBandSoloMask()!=0||processor.wantsInputAnalysis())return false;
+    if(processor.getBandSoloMask()!=0||processor.wantsInputAnalysis()||processor.getMasterDomain()!=0||!exclusive("MASTER"))return false;
     for(int mode=0;mode<3;++mode){
         const char* names[]{"STEREO","MID","SIDE"};
-        if(!click(names[mode])||processor.getMasterDomain()!=mode||processor.getCarveEditDomain()!=mode)return false;
+        if(!click(names[mode])||processor.getMasterDomain()!=mode||processor.getCarveEditDomain()!=mode||!exclusive(names[mode]))return false;
     }
-    if(!click("STEREO"))return false;
+    if(!click("INPUT")||!processor.wantsInputAnalysis()||processor.getMasterDomain()!=0||!exclusive("INPUT"))return false;
+    if(!click("OUTPUT")||processor.wantsInputAnalysis()||!exclusive("OUTPUT"))return false;
+    if(!click("MASTER")||!exclusive("MASTER")||processor.getMasterDomain()!=0)return false;
+    if(!click("STEREO")||!exclusive("STEREO"))return false;
     auto* track=findButton("DECAY");
     auto* reset=findButton("RESET");
     if(track==nullptr||!track->isVisible()||findButton("PHASE CORRECTION")!=nullptr||

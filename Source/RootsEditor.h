@@ -492,8 +492,12 @@ private:
     int boundEditDomain_=-1;
     unsigned boundCarveRevision_=0;
     OmnisClackButton masterLabel_{"MASTER"};
-    bool masterMonitoring_=false;
-    OmnisClackButton analysisSource_{"INPUT"};
+    // One six-position monitor selector, not independently latched buttons.
+    enum class MonitorView {master,stereo,mid,side,input,output};
+    MonitorView monitorView_=MonitorView::master;
+    OmnisClackButton analysisSource_{"INPUT"},analysisOutput_{"OUTPUT"};
+    void selectMonitorView(MonitorView view);
+    void refreshMonitorButtons();
     std::array<OmnisClackButton,4> carveSlotButtons_;
     juce::Slider carveFrequency_,carveDepth_;
     SurgeryFineWheelSlider carveQ_;

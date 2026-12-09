@@ -829,7 +829,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         k[8]=pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryGainId(band));
         k[9]=bounds.present&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(band,"on"))>=.5f;
         k[10]=overlayScale;
-        k[11]=bounds.present&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(band))<.5f;
+        k[11]=bounds.present;
+        k[28]=pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(band))>=.5f;
         for(int slot=0;slot<4;++slot){
             int i=12+slot*4;
             for(const auto* field:{"on","hz","q"})k[i++]=pval(processor_.apvts,processor_.editCarveId(band,slot,field));
@@ -866,7 +867,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             const auto* k=overlayKey.data()+44*band;
             if(k[11]<.5)continue;
             const double lo=k[4],hi=k[5];
-            const bool enabled=k[9]>=.5;
+            const bool enabled=k[9]>=.5&&k[28]<.5;
             std::array<std::optional<excalibur::precision::Bell>,4> carves;
             std::array<double,4> weights{};
             std::array<int,4> types{};
@@ -874,7 +875,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             for(int slot=0;slot<4;++slot){
                 const int i=12+slot*4;const double fc=k[i+1];
                 const int type=juce::jlimit(0,9,juce::roundToInt(k[35+slot]));types[(size_t)slot]=type;
-                if(!enabled||k[i]<.5||(excalibur::precision::usesGain(type)&&std::abs(k[i+3])<.001)||fc<lo||fc>hi||fc>sr*.45)continue;
+                if(k[i]<.5||fc<lo||fc>hi||fc>sr*.45)continue;
                 excalibur::precision::Bell bell;
                 if(!excalibur::precision::designType(sr,fc,k[i+2],k[i+3],
                     juce::jlimit(0,3,juce::roundToInt(k[30+slot])),type,bell))continue;
@@ -883,7 +884,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             }
             if(!focused&&!hasResponse)continue;
             const scalpel::bands::TerritoryGainResponse bandLevel(sr,lo,hi,enabled?k[8]:0.);
-            std::array<juce::Path,4> nodes;
+            std::array<juce::Path,4> nodes,effective;
+            const float xlo=freqToX((float)lo),xhi=freqToX((float)hi);
             for(size_t i=0;i<responseProbes_.size();++i){
                 const auto& probe=responseProbes_[i];
                 auto response=focused?bandLevel.transfer(probe.z1):std::complex<double>(1.);
@@ -894,23 +896,47 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                         excalibur::precision::localContribution(*carves[slot],sr,lo,hi,weights[slot],probe.z1);
                     // Static isolated contribution, including finite tap skirts.
                     // This is not a measurement of the nonlinear full mix.
-                    if(focused)response*=contribution;
-                    const auto y=responseY(magnitudeDb(contribution));
-                    if(nodes[slot].isEmpty())nodes[slot].startNewSubPath(probe.x,y);
-                    else nodes[slot].lineTo(probe.x,y);
+                    if(focused&&enabled)response*=contribution;
+                    const auto target=excalibur::precision::transfer(*carves[slot],probe.z1);
+                    const bool bell=types[slot]==0;
+                    const bool neutral=std::abs(k[12+slot*4+3])<.001&&excalibur::precision::usesGain(types[slot]);
+                    // Classic bell: full signature response, directly driven by Q.
+                    // Other shapes show their designed target inside the owning
+                    // territory; the thinner continuous line is the local-mix estimate.
+                    const bool visibleTarget=(bell&&!neutral)||(probe.x>=xlo&&probe.x<=xhi);
+                    if(visibleTarget){
+                        const auto y=responseY(magnitudeDb(target));
+                        if(nodes[slot].isEmpty())nodes[slot].startNewSubPath(probe.x,y);
+                        else nodes[slot].lineTo(probe.x,y);
+                    }
+                    if(!bell&&enabled&&focused&&slot==(size_t)slot_){
+                        const auto y=responseY(magnitudeDb(contribution));
+                        if(effective[slot].isEmpty())effective[slot].startNewSubPath(probe.x,y);
+                        else effective[slot].lineTo(probe.x,y);
+                    }
                 }
                 if(focused)responseDb_[i]=magnitudeDb(response);
             }
             for(size_t slot=0;slot<nodes.size();++slot){
                 if(nodes[slot].isEmpty())continue;
                 const bool selected=focused&&slot==(size_t)slot_;
-                overlay.setColour(colour(band).brighter(.65f).withAlpha(selected?.92f:.64f));
-                overlay.strokePath(nodes[slot],juce::PathStrokeType(selected?1.6f:1.2f));
+                if(!effective[slot].isEmpty()){
+                    overlay.setColour(colour(band).brighter(.65f).withAlpha(.38f));
+                    overlay.strokePath(effective[slot],juce::PathStrokeType(1.f));
+                }
+                const auto tint=colour(band).brighter(.65f);
+                overlay.setColour(tint.withAlpha(enabled?(selected?.98f:.78f):.32f));
+                const juce::PathStrokeType stroke(selected?2.f:1.5f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded);
+                if(types[slot]==9){
+                    // All-pass has a flat magnitude; dashed is the phase-only
+                    // target, not a fabricated boost or cut.
+                    juce::Path dashed;const float dash[]{5.f,3.f};
+                    stroke.createDashedStroke(dashed,nodes[slot],dash,2);overlay.fillPath(dashed);
+                }else overlay.strokePath(nodes[slot],stroke);
             }
         }
         responseOverlayKey_=overlayKey;responseOverlayValid_=true;
     }
-    g.setOpacity(1.f);g.drawImage(responseOverlay_,full);
     const bool compActive=bandEnabled&&pval(processor_.apvts,rid("dynamics_mode"))>=2.f;
     const auto threshold=scalpel::dynamics::threshold(pval(processor_.apvts,rid("comp_offset")));
     if(mode_==0&&compActive){
@@ -1009,6 +1035,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         g.setColour(juce::Colour(0xfff5f7ff));
         g.strokePath(spectrumPath,juce::PathStrokeType(1.35f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     }
+    // CARVE response remains above optical traces and selection glass, below
+    // native handles. Every shelf uses the same cached response layer.
+    g.setOpacity(1.f);g.drawImage(responseOverlay_,full);
     // Both boundary handles always live on one horizontal rail.
     g.setColour(scalpel::finish::text.withAlpha(.65f));
     g.drawHorizontalLine(juce::roundToInt(r.getCentreY()),r.getX(),r.getRight());
@@ -1670,23 +1699,20 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         addAndMakeVisible(b);
     }
     masterLabel_.setComponentID("master-caption");
-    masterLabel_.setTitle("Master monitor — return to full mix");
-    masterLabel_.onClick=[this]{
-        masterMonitoring_=true;
-        processor_.selectMasterMonitor(processor_.getCarveEditDomain());
-        processor_.setInputAnalysis(false);
-        timerCallback();graph_.repaint();
-    };
+    masterLabel_.setTitle("Master override: full processed stereo mix");
+    masterLabel_.onClick=[this]{selectMonitorView(MonitorView::master);};
     addAndMakeVisible(masterLabel_);
     analysisSource_.setComponentID("analyzer-source");
-    // Preserve the established no-button-tooltip contract.
-    analysisSource_.setTitle("Spectrum source: input or output; solo uses output audition");
-    analysisSource_.onClick=[this]{
-        if(processor_.getAuditionSoloMask()!=0)return;
-        processor_.setInputAnalysis(!processor_.wantsInputAnalysis());
-        timerCallback();
-    };
-    addAndMakeVisible(analysisSource_);
+    analysisOutput_.setComponentID("analyzer-output");
+    analysisSource_.setTitle("Raw input spectrum — full stereo audio remains processed");
+    analysisOutput_.setTitle("Processed output spectrum");
+    analysisSource_.onClick=[this]{selectMonitorView(MonitorView::input);};
+    analysisOutput_.onClick=[this]{selectMonitorView(MonitorView::output);};
+    addAndMakeVisible(analysisSource_);addAndMakeVisible(analysisOutput_);
+    // Reflect recalled host routing without writing it during editor creation.
+    const int recalledDomain=processor_.getMasterDomain();
+    monitorView_=recalledDomain==1?MonitorView::mid:recalledDomain==2?MonitorView::side:
+        processor_.wantsInputAnalysis()?MonitorView::input:MonitorView::master;
     const char* domains[]{"STEREO","MID","SIDE"};
     for(int i=0;i<3;++i){
         auto& button=masterButtons_[(size_t)i];
@@ -1696,11 +1722,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         button.setColour(juce::TextButton::buttonOnColourId,juce::Colour(0xff393b3f));
         button.setColour(juce::TextButton::textColourOffId,juce::Colour(0xffcdd3da));
         button.setColour(juce::TextButton::textColourOnId,juce::Colour(0xffecf0f3));
-        button.onClick=[this,i]{
-            processor_.setCarveEditDomain(i);
-            if(masterMonitoring_)processor_.selectMasterMonitor(i);
-            timerCallback();
-        };
+        button.onClick=[this,i]{selectMonitorView(static_cast<MonitorView>(i+1));};
         addAndMakeVisible(button);
     }
     for(int i=0;i<4;++i){
@@ -2243,6 +2265,35 @@ void BandsEditor::chooseOpticalCompanion(int slot,bool on){
     }
     timerCallback();
 }
+void BandsEditor::selectMonitorView(MonitorView view){
+    // MASTER is an override, not an additional mode latch. All other
+    // choices are equally exclusive and leave the master button unlit.
+    monitorView_=view;
+    const int domain=view==MonitorView::mid?1:view==MonitorView::side?2:0;
+    processor_.selectMasterMonitor(domain);
+    processor_.setCarveEditDomain(domain);
+    processor_.setAnalyzerDomain(domain);
+    processor_.setInputAnalysis(view==MonitorView::input);
+    refreshMonitorButtons();timerCallback();graph_.repaint();
+}
+void BandsEditor::refreshMonitorButtons(){
+    // Host automation and explicit MUTE-to-output changes may supersede
+    // the last editor command. Never display an inconsistent monitor mode.
+    const int domain=processor_.getMasterDomain();
+    if(domain==1)monitorView_=MonitorView::mid;
+    else if(domain==2)monitorView_=MonitorView::side;
+    else if(processor_.wantsInputAnalysis())monitorView_=MonitorView::input;
+    else if(monitorView_==MonitorView::input||monitorView_==MonitorView::mid||monitorView_==MonitorView::side)
+        monitorView_=MonitorView::output;
+    const bool audition=processor_.getAuditionSoloMask()!=0;
+    masterLabel_.setToggleState(!audition&&monitorView_==MonitorView::master,juce::dontSendNotification);
+    for(int i=0;i<3;++i)
+        masterButtons_[(size_t)i].setToggleState(!audition&&monitorView_==static_cast<MonitorView>(i+1),juce::dontSendNotification);
+    analysisSource_.setToggleState(!audition&&monitorView_==MonitorView::input,juce::dontSendNotification);
+    analysisOutput_.setToggleState(!audition&&monitorView_==MonitorView::output,juce::dontSendNotification);
+    // All six remain actionable during SOLO; MASTER returns full mix.
+    analysisSource_.setEnabled(true);analysisOutput_.setEnabled(true);
+}
 void BandsEditor::timerCallback(){
     const int editDomain=processor_.getCarveEditDomain();
     const unsigned routeRevision=processor_.getCarveRouteRevision();
@@ -2260,12 +2311,9 @@ void BandsEditor::timerCallback(){
     for(auto& b:modeButtons_)b.advanceClack(auraNow,clackReduced);
     for(auto& b:masterButtons_)b.advanceClack(auraNow,clackReduced);
     analysisSource_.advanceClack(auraNow,clackReduced);
-    const bool soloOutput=processor_.getAuditionSoloMask()!=0;
-    if(soloOutput)masterMonitoring_=false;
+    analysisOutput_.advanceClack(auraNow,clackReduced);
     masterLabel_.advanceClack(auraNow,clackReduced);
-    masterLabel_.setToggleState(!soloOutput,juce::dontSendNotification);
-    analysisSource_.setButtonText(soloOutput?"SOLO OUT":processor_.wantsInputAnalysis()?"INPUT":"OUTPUT");
-    analysisSource_.setEnabled(!soloOutput);
+    refreshMonitorButtons();
     for(auto* b:{&graphPower_,&xrayButton_,&peakHold_})b->advanceClack(auraNow,clackReduced);
     for(auto& b:carveSlotButtons_)b.advanceClack(auraNow,clackReduced);
     for(int i:{0,1,3})opticalButtons_[(size_t)i].advanceClack(auraNow,clackReduced);
@@ -2320,9 +2368,8 @@ thresholdLabel_.setText("COMP CONTROL",
     heatToggle_.setButtonText("HEAT MAP");
     graph_.setPresentation(mode_,carveSlot_);
     std::array<float,PRISMVSTAudioProcessor::labBars> bars{},peaks{};
-    const int masterMode=processor_.getCarveEditDomain();
-    for(int i=0;i<3;++i)
-        masterButtons_[(size_t)i].setToggleState(i==masterMode,juce::dontSendNotification);
+    // The exclusive monitor selector owns button states. Editing focus
+    // alone must never light another monitor control.
     // Follow the validated routing snapshot; rejected automation must not
     // project a different analyzer domain than the accepted band layout.
     processor_.setAnalyzerDomain(processor_.getCarveEditDomain());
@@ -2445,7 +2492,8 @@ void BandsEditor::layoutRack(){
     for(int i=0;i<3;++i){modeButtons_[(size_t)i].setBounds(scalpel::reference::tab(scalpel::reference::modePages[(size_t)i]));masterButtons_[(size_t)i].setBounds(scalpel::reference::masterButton(i));}
     masterLabel_.setBounds(21,160,89,30);graphPower_.setBounds(33,394,64,34);graphPower_.toFront(false);
     xrayButton_.setBounds(1084,190,124,34);peakHold_.setBounds(1084,362,124,34);
-    analysisSource_.setBounds(21,345,89,30);
+    analysisSource_.setBounds(21,345,43,30);
+    analysisOutput_.setBounds(67,345,43,30);
     outputLabel_.setBounds(1084,296,124,18);
     output_.setBounds(1084,315,124,42);
     output_.toFront(false);outputLabel_.toFront(false);
