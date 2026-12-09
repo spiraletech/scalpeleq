@@ -14,6 +14,9 @@ using prism::bands::v2::TrackDeltaSource;
 // is applied only by the last stage. No host calls in the realtime path.
 class Matrix final {
     struct Stage {
+        // Engine has an explicit sample-rate constructor, so initialize it
+        // directly instead of relying on aggregate copy-list initialization.
+        Stage() noexcept : bands(48000.0) {}
         Engine bands;
         surgery::CarveEngine signedBell, localShape, legacyDepth;
     };
