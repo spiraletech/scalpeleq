@@ -576,7 +576,7 @@ bool runQualityTests(){
         }
         bool thresholdFound=false;
         for(auto* child:ui->getChildren())if(auto* label=dynamic_cast<juce::Label*>(child)){
-            if(label->getText()=="COMP THRESHOLD"){
+            if(label->getText()=="COMP CONTROL"){
                 for(auto* candidate:ui->getChildren())if(auto* slider=dynamic_cast<juce::Slider*>(candidate)){
                     if(std::abs(slider->getBounds().getCentreX()-label->getBounds().getCentreX())<25&&slider->isVisible()){
                         thresholdFound=true;
@@ -595,7 +595,7 @@ bool runQualityTests(){
         // update the actual host/DSP parameter, not merely illuminate.
         int visibleBandDials=0;
         for(auto* child:ui->getChildren()){
-            if(dynamic_cast<juce::Slider*>(child)&&child->isVisible())++visibleBandDials;
+            if(dynamic_cast<juce::Slider*>(child)&&child->isVisible()&&child->getComponentID()!="master-output-trim")++visibleBandDials;
             if(child->isVisible())if(auto* b=dynamic_cast<juce::TextButton*>(child)){
                 const auto name=b->getButtonText();
                 if(name=="BYPASS"||name=="SAVE"||name=="LOAD"||name.startsWith("COPY "))return false;
@@ -908,7 +908,10 @@ bool runQualityTests(){
     std::cout<<"QUALITY: SOLO processes dynamics; CARVE switching clears stale ringing\n";
 
     auto analyzer=std::make_unique<PRISMVSTAudioProcessor>();
-    set(*analyzer,"surgery_bypass",1); // Calibrate input, not the default active BAND compressors.
+    // Input spectrum is calibrated with the plugin powered on. Power OFF
+    // now suspends FFT submission, so bypass is not a calibration source.
+    set(*analyzer,"surgery_bypass",0);
+    analyzer->setInputAnalysis(true);
     auto spectralPeak=[&](bool antiPhase){
         analyzer->prepareToPlay(48000,512);
         juce::AudioBuffer<float> b(2,512);
@@ -939,6 +942,42 @@ bool runQualityTests(){
         std::cerr<<"Visible analyzer Hann normalization incorrect\n";return false;
     }
     std::cout<<"QUALITY: calibrated stereo analyzer shows in-phase and anti-phase tones equally\n";
+    // Distinguish raw input from processed output without resetting the FFT
+    // between source switches. The frame tag must agree with its samples.
+    {
+        set(*analyzer,"surgery_output_db",-12.f);
+        analyzer->setAnalyzerDomain(0);
+        juce::AudioBuffer<float> source(2,512);
+        int position=0;
+        const auto acquire=[&](bool input,float target){
+            analyzer->setInputAnalysis(input);
+            for(int n=0;n<160;++n){
+                for(int i=0;i<512;++i,++position){
+                    const float x=float(.2*std::sin(position*750.*juce::MathConstants<double>::twoPi/48000.));
+                    source.setSample(0,i,x);source.setSample(1,i,x);
+                }
+                analyzer->processBlock(source,midi);
+                if(n%8==7){
+                    juce::Thread::sleep(10);
+                    int projection=0;scalpel::analysis::AnalyzerFrameContext context;
+                    analyzer->copyPrismLabBars(lab,peaks,projection,&context);
+                    const float maximum=*std::max_element(lab.begin(),lab.end());
+                    if(n>=32&&context.current&&context.routing.input()==input&&projection==0&&
+                       std::abs(maximum-target)<.6f)return true;
+                }
+            }
+            std::cerr<<"EXCALIBUR analyzer source "<<input<<" expected "<<target<<" dB, measured "
+                     <<*std::max_element(lab.begin(),lab.end())<<'\n';
+            return false;
+        };
+        if(!acquire(true,-13.9794f)||!acquire(false,-25.9794f)||!acquire(true,-13.9794f))return false;
+        set(*analyzer,"surgery_bypass",1.f);
+        for(int n=0;n<4;++n){tone(source,n*512);analyzer->processBlock(source,midi);}
+        if(analyzer->isAnalyzerFrameCurrent()){
+            std::cerr<<"EXCALIBUR bypass retained a current analyzer frame\n";return false;
+        }
+        std::cout<<"EXCALIBUR INPUT/OUTPUT: live source switch, independent trim and suspended power-off analysis passed\n";
+    }
 
     set(*p,"surgery_bypass",0);set(*p,gain,0);p->prepareToPlay(48000,512);
     for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){

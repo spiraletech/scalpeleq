@@ -1653,7 +1653,8 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     masterLabel_.setColour(juce::Label::textColourId,juce::Colour(0xffcdd3da));
     addAndMakeVisible(masterLabel_);
     analysisSource_.setComponentID("analyzer-source");
-    analysisSource_.setTooltip("Select raw input or processed output spectrum. SOLO always displays output audition.");
+    // Preserve the established no-button-tooltip contract.
+    analysisSource_.setTitle("Spectrum source: input or output; solo uses output audition");
     analysisSource_.onClick=[this]{processor_.setInputAnalysis(!processor_.wantsInputAnalysis());timerCallback();};
     addAndMakeVisible(analysisSource_);
     const char* domains[]{"STEREO","MID","SIDE"};
