@@ -395,7 +395,7 @@ void BandsGraph::bindCarveRepaints(){
     const auto observe=[this,&index](const juce::String& id){
         if(auto* parameter=processor_.apvts.getParameter(id))
             carveRepaintAttachments_[index++]=std::make_unique<juce::ParameterAttachment>(
-                *parameter,[this](float){repaint();},nullptr);
+                *parameter,[this](float){responseOverlayValid_=false;repaint();},nullptr);
     };
     for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
         for(int slot=0;slot<surgery::kSlots;++slot)
@@ -885,6 +885,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             if(!focused&&!hasResponse)continue;
             const scalpel::bands::TerritoryGainResponse bandLevel(sr,lo,hi,enabled?k[8]:0.);
             std::array<juce::Path,4> nodes,effective;
+            // A move-only JUCE Path may still be empty. Explicit start flags
+            // guarantee that the second and all later samples append lines.
+            std::array<bool,4> targetStarted{},effectiveStarted{};
             const float xlo=freqToX((float)lo),xhi=freqToX((float)hi);
             for(size_t i=0;i<responseProbes_.size();++i){
                 const auto& probe=responseProbes_[i];
@@ -906,12 +909,12 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const bool visibleTarget=(bell&&!neutral)||(probe.x>=xlo&&probe.x<=xhi);
                     if(visibleTarget){
                         const auto y=responseY(magnitudeDb(target));
-                        if(nodes[slot].isEmpty())nodes[slot].startNewSubPath(probe.x,y);
+                        if(!targetStarted[slot]){nodes[slot].startNewSubPath(probe.x,y);targetStarted[slot]=true;}
                         else nodes[slot].lineTo(probe.x,y);
                     }
                     if(!bell&&enabled&&focused&&slot==(size_t)slot_){
                         const auto y=responseY(magnitudeDb(contribution));
-                        if(effective[slot].isEmpty())effective[slot].startNewSubPath(probe.x,y);
+                        if(!effectiveStarted[slot]){effective[slot].startNewSubPath(probe.x,y);effectiveStarted[slot]=true;}
                         else effective[slot].lineTo(probe.x,y);
                     }
                 }

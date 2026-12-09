@@ -73,10 +73,15 @@ inline bool verifyScalpelDimensions(){
         auto pixels=[](const juce::Image& a,const juce::Image& b){
             int n=0;for(int y=80;y<a.getHeight();++y)for(int x=0;x<a.getWidth();++x)n+=a.getPixelAt(x,y)!=b.getPixelAt(x,y);return n;
         };
-        if(pixels(wide,narrow)<80){std::cerr<<"R12 Bell Q contour unchanged\n";return fail(__LINE__);}
+        const int qPixels=pixels(wide,narrow);
+        std::cout<<"R12.1 Bell Q contour changed pixels "<<qPixels<<" raw Q "
+                 <<fixture.apvts.getRawParameterValue(id("q"))->load()<<'\n';
+        if(qPixels<80){std::cerr<<"R12 Bell Q contour unchanged\n";return fail(__LINE__);}
         if(!set(id("steepness"),3.f))return fail(__LINE__);
         const auto surgical=graph.createComponentSnapshot(graph.getLocalBounds());
-        if(pixels(narrow,surgical)<80)return fail(__LINE__);
+        const int steepPixels=pixels(narrow,surgical);
+        std::cout<<"R12.1 Bell steepness changed pixels "<<steepPixels<<'\n';
+        if(steepPixels<80)return fail(__LINE__);
         for(int mode:{0,1,3}){
             graph.setPresentation(mode,0);
             for(int type=0;type<10;++type){
