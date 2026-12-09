@@ -1761,8 +1761,8 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
         }
         const bool warming=!powerOff&&warmupRemaining_>0;
         if(warming)count=std::min(count,warmupRemaining_);
-        // Split the shutdown ramp at its exact end; avoid running the wet
-        // engine for an arbitrarily large host buffer after reaching dry.
+        // Bound the shutdown work to a nominal five-millisecond quantum;
+        // the last processed chunk may extend beyond the exact fade end.
         if(powerOff&&bypassMix.isSmoothing())count=std::min(count,std::max(1,(int)std::ceil(currentSampleRate*.005)));
         for (int c = 0; c < 2; ++c)
             dryScratch.copyFrom(c, 0, buffer, c, offset, count);

@@ -1,0 +1,63 @@
+name: EXCALIBUR integration - Windows VST3
+on:
+  push:
+    branches:
+      - integration/excalibur-r01
+permissions:
+  contents: read
+concurrency:
+  group: excalibur-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DPRISMVST_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+      - name: Native regression
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Regression evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXCALIBUR-regression-${{ github.sha }}
+          path: |
+            build/Testing/Temporary/
+            build/**/*.csv
+          if-no-files-found: warn
+      - name: Stage VST3
+        shell: pwsh
+        run: |
+          $plugin = Get-ChildItem -Path build -Directory -Recurse -Filter 'SCALPEL +.vst3' | Select-Object -First 1
+          if (-not $plugin) { throw "VST3 bundle not found" }
+          New-Item -Path dist -ItemType Directory -Force | Out-Null
+          Copy-Item -LiteralPath $plugin.FullName -Destination dist -Recurse
+      - name: Validate VST3
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip" -OutFile pluginval.zip -MaximumRetryCount 4 -RetryIntervalSec 5
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          New-Item -Path validation -ItemType Directory -Force | Out-Null
+          $exe = Get-ChildItem pluginval -Filter pluginval.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "pluginval not found" }
+          $process = Start-Process -FilePath $exe.FullName -ArgumentList @('--strictness-level', '8', '--random-seed', '12345', '--skip-gui-tests', '--output-dir', "`"$PWD\validation`"", '--validate', "`"$PWD\dist\SCALPEL +.vst3`"") -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) { throw "pluginval failed with exit code $($process.ExitCode)" }
+          $logs = Get-ChildItem validation -Recurse -File -Filter '*.txt'
+          if (-not $logs -or -not (Select-String -Path $logs.FullName -Pattern '^SUCCESS$')) { throw "pluginval did not report SUCCESS" }
+      - name: Host validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXCALIBUR-pluginval-${{ github.sha }}
+          path: validation/
+          if-no-files-found: warn
+      - name: Verified CI candidate (not production)
+        uses: actions/upload-artifact@v4
+        with:
+          name: EXCALIBUR-Windows-x64-candidate-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
