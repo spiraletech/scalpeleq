@@ -27,6 +27,7 @@ struct CarveConfig {
     double gainDb=0.0; // Signed EQ; legacy depth stays positive for old automation.
     bool independentChannel=false; // OMNIS records carry explicit processing domains.
     int steepness=0;
+    int filterType=0;
 };
 class Biquad final {
 public:
@@ -94,7 +95,7 @@ public:
         c.q=std::clamp(c.q,0.3,96.0);
         c.thresholdDb=std::clamp(c.thresholdDb,-60.0,0.0);
         auto& n=nodes_[(size_t)(bandOrdinal*kEngineSlots+slot)];
-        const bool changed=n.config.hz!=c.hz||n.config.q!=c.q||n.config.depthDb!=c.depthDb||n.config.gainDb!=c.gainDb||n.config.steepness!=c.steepness;
+        const bool changed=n.config.hz!=c.hz||n.config.q!=c.q||n.config.depthDb!=c.depthDb||n.config.gainDb!=c.gainDb||n.config.steepness!=c.steepness||n.config.filterType!=c.filterType;
         n.config=c;
         if(changed)n.countdown=0;
     }
@@ -118,7 +119,7 @@ public:
             for(int slot=0;slot<kEngineSlots;++slot){
                 auto& n=nodes_[(size_t)(bandOrdinal*kEngineSlots+slot)];
                 const auto& c=n.config;
-                const bool active=bandTerritoryActive&&c.enabled&&std::abs(gain(c))>=0.001;
+                const bool active=bandTerritoryActive&&c.enabled&&(!excalibur::precision::usesGain(c.filterType)||std::abs(gain(c))>=0.001);
                 n.running=active||n.mix>=1e-8;
                 n.weight=active?boundaryWeight(c.hz,low_[(size_t)bandOrdinal],high_[(size_t)bandOrdinal]):0.0;
                 if(!n.running&&n.mix>0.0){
@@ -188,7 +189,7 @@ private:
     }
     void update(Node& n) noexcept {
         for(auto& f:n.eq)f.configure(sr_,std::clamp(n.hz,20.,std::min(20000.,sr_*.45)),
-            std::clamp(n.q,.3,96.),std::clamp(n.depth,-40.,40.),std::clamp(n.config.steepness,0,3));
+            std::clamp(n.q,.3,96.),std::clamp(n.depth,-40.,40.),std::clamp(n.config.steepness,0,3),std::clamp(n.config.filterType,0,9));
         for(auto& f:n.detector)f.bandpass(sr_,n.hz,n.q);
     }
     std::array<Node,kBandTerritories*kEngineSlots> nodes_{};

@@ -136,6 +136,16 @@ private:
 class OmnisClackButton final : public juce::TextButton {
 public:
     using juce::TextButton::TextButton;
+    std::function<void()> onContext;
+    void mouseDown(const juce::MouseEvent& e) override {
+        contextPress_=bool(onContext)&&e.mods.isPopupMenu();
+        if(contextPress_){onContext();return;}
+        juce::TextButton::mouseDown(e);
+    }
+    void mouseUp(const juce::MouseEvent& e) override {
+        if(contextPress_){contextPress_=false;return;}
+        juce::TextButton::mouseUp(e);
+    }
     void advanceClack(double now,bool reduced){
         reduced_=reduced;
         if(!isVisible()||!isEnabled()){motion_.reset(false,now);recall_.clear(now);}
@@ -162,7 +172,7 @@ protected:
 private:
     scalpel::omnis::ClackMotion motion_;
     scalpel::omnis::RecallMotion recall_;
-    double last_=0.,lastConfirmation_=0.;bool reduced_=false;
+    double last_=0.,lastConfirmation_=0.;bool reduced_=false,contextPress_=false;
 };
 
 // A touch-first rotary carousel: arrows, wheel, keyboard and horizontal swipe
@@ -390,11 +400,11 @@ private:
     float mercuryPhase_=0;
     scalpel::xray::LiquidSurface<> mercurySurface_;
     juce::Image responseOverlay_;
-    std::array<double,7*40> responseOverlayKey_{};
+    std::array<double,7*44> responseOverlayKey_{};
     bool responseOverlayValid_=false;
     // The graph observes the same host parameters as the controls. Carve
     // edits must invalidate it even when FFT frames are silent or frozen.
-    static constexpr std::array<const char*,6> carveRepaintFields_{"on","hz","depth","gain_db","q","steepness"};
+    static constexpr std::array<const char*,7> carveRepaintFields_{"on","hz","depth","gain_db","q","steepness","filter_type"};
     std::array<std::unique_ptr<juce::ParameterAttachment>,
                7*(surgery::kSlots*carveRepaintFields_.size()+11)> carveRepaintAttachments_;
     void bindCarveRepaints();
@@ -476,6 +486,7 @@ private:
     int mode_=0,carveSlot_=0;
     std::array<std::array<int,3>,7> carveFocus_{};
     void selectCarveSlot(int slot);
+    void showCarveTypeMenu(int slot);
     std::array<OmnisClackButton,3> modeButtons_;
     std::array<OmnisClackButton,3> masterButtons_;
     int boundEditDomain_=-1;

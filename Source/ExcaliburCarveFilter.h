@@ -36,6 +36,71 @@ inline bool designBell(double sr,double hz,double q,double db,Shape shape,Bell& 
  if(n%2){const auto z=roots(-rz),a=roots(-rp);if(!add(i++,z[0],z[1],a[0],a[1]))return false;}
  out=next;return true;
 }
+// Stable append-only choice indices. Bell retains the approved R03 design.
+enum class Type:int {bell,lowShelf,lowCut,highShelf,highCut,notch,bandPass,tiltShelf,flatTilt,allPass};
+inline constexpr std::array<const char*,10> typeNames{
+ "Bell","Low Shelf","Low Cut","High Shelf","High Cut","Notch","Band Pass","Tilt Shelf","Flat Tilt","All Pass"};
+inline bool usesGain(int type) noexcept {return type==0||type==1||type==3||type==7||type==8;}
+inline double markerDb(int type,double gain) noexcept {
+ switch(type){case 1:case 3:return gain*.5;case 2:case 4:return -3.;case 5:return -36.;
+ case 6:case 7:case 8:case 9:return 0.;default:return gain;}
+}
+inline bool designType(double sr,double hz,double q,double db,int profile,int type,Bell& out) noexcept {
+ if(type==0)return designBell(sr,hz,q,db,Shape(profile),out);
+ if(type<1||type>9||profile<0||profile>3||!std::isfinite(sr)||sr<8000||
+    !std::isfinite(hz)||hz<20||hz>20000||hz>sr*.45||!std::isfinite(q)||q<.3||q>96||
+    !std::isfinite(db)||std::abs(db)>40)return false;
+ Bell next;
+ const int n=profile+1;
+ const double w=2.*std::numbers::pi*hz/sr,c=std::cos(w),s=std::sin(w);
+ const auto normalized=[](double b0,double b1,double b2,double a0,double a1,double a2){
+    return Section{b0/a0,b1/a0,b2/a0,a1/a0,a2/a0};
+ };
+ const auto shelf=[&](double frequency,double gain,bool high){
+    const double A=std::pow(10.,gain/40.),cw=std::cos(2.*std::numbers::pi*frequency/sr);
+    const double sw=std::sin(2.*std::numbers::pi*frequency/sr);
+    // S=1: monotonic RBJ shelf, no resonant overshoot.
+    const double t=std::sqrt(2.*A)*sw;
+    if(high)return normalized(A*((A+1)+(A-1)*cw+t),-2*A*((A-1)+(A+1)*cw),A*((A+1)+(A-1)*cw-t),
+      (A+1)-(A-1)*cw+t,2*((A-1)-(A+1)*cw),(A+1)-(A-1)*cw-t);
+    return normalized(A*((A+1)-(A-1)*cw+t),2*A*((A-1)-(A+1)*cw),A*((A+1)-(A-1)*cw-t),
+      (A+1)+(A-1)*cw+t,-2*((A-1)+(A+1)*cw),(A+1)+(A-1)*cw-t);
+ };
+ if(usesGain(type)&&db==0.){out=next;return true;}
+ if(type==1||type==3){
+    next.order=n;for(int i=0;i<n;++i)next.sections[i]=shelf(hz,db/n,type==3);
+ }else if(type==7){
+    // Opposing low/high shelves: gain is the total low-to-high difference.
+    next.order=2;next.sections[0]=shelf(hz,-db*.5,false);next.sections[1]=shelf(hz,db*.5,true);
+ }else if(type==8){
+    // Four distributed monotonic shelves approximate a smooth flat dB tilt
+    // across the local frequency neighborhood. Not an exact power-law filter.
+    next.order=4;
+    for(int i=0;i<4;++i)next.sections[i]=shelf(std::clamp(hz*std::pow(2.,i-1.5),20.,std::min(20000.,sr*.45)),db*.25,true);
+    const double scale=std::pow(10.,-db/40.);
+    next.sections[0].b0*=scale;next.sections[0].b1*=scale;next.sections[0].b2*=scale;
+ }else{
+    next.order=n;
+    for(int i=0;i<n;++i){
+        const double butterQ=1./(2.*std::cos(std::numbers::pi*(2.*i+1)/(4.*n)));
+        const double alpha=s/(2.*((type==2||type==4)?butterQ:q));
+        const double a0=1.+alpha,a1=-2.*c,a2=1.-alpha;
+        if(type==2)next.sections[i]=normalized((1+c)*.5,-(1+c),(1+c)*.5,a0,a1,a2);
+        else if(type==4)next.sections[i]=normalized((1-c)*.5,1-c,(1-c)*.5,a0,a1,a2);
+        else if(type==5)next.sections[i]=normalized(1.,-2.*c,1.,a0,a1,a2);
+        else if(type==6)next.sections[i]=normalized(alpha,0.,-alpha,a0,a1,a2);
+        else if(type==9)next.sections[i]=normalized(a2,a1,a0,a0,a1,a2);
+        else return false;
+    }
+ }
+ for(int i=0;i<next.order;++i){
+    const auto& v=next.sections[i];
+    if(!std::isfinite(v.b0)||!std::isfinite(v.b1)||!std::isfinite(v.b2)||
+       !std::isfinite(v.a1)||!std::isfinite(v.a2)||std::abs(v.a2)>=1.||
+       1.+v.a1+v.a2<=0.||1.-v.a1+v.a2<=0.)return false;
+ }
+ out=next;return true;
+}
 inline double responseDb(const Bell& b,double sr,double hz) noexcept {
  const Complex z=std::polar(1.,-2*std::numbers::pi*hz/sr),z2=z*z;
  double db=0;for(int i=0;i<b.order;i++){const auto& s=b.sections[i];db+=20*std::log10(std::abs((s.b0+s.b1*z+s.b2*z2)/(1.+s.a1*z+s.a2*z2)));}return db;
@@ -58,13 +123,14 @@ class LiveBell {
  double sr_=0,hz_=0,q_=0,db_=0;int profile_=-1;
  public:
  void reset() noexcept {state_.reset();oldState_.reset();remaining_=0;ready_=false;profile_=-1;}
- bool configure(double sr,double hz,double q,double db,int profile) noexcept {
-  if(ready_&&sr==sr_&&hz==hz_&&q==q_&&db==db_&&profile==profile_)return true;
-  if(remaining_>0&&profile!=profile_)return true;
-  Bell next;if(!designBell(sr,hz,q,db,Shape(profile),next))return false;
+ bool configure(double sr,double hz,double q,double db,int profile,int type=0) noexcept {
+  const int key=profile+4*type;
+  if(ready_&&sr==sr_&&hz==hz_&&q==q_&&db==db_&&key==profile_)return true;
+  if(remaining_>0&&key!=profile_)return true;
+  Bell next;if(!designType(sr,hz,q,db,profile,type,next))return false;
   if(!ready_){state_.reset();ready_=true;}
-  else if(profile!=profile_){old_=current_;oldState_=state_;state_.reset();total_=remaining_=std::max(1,int(sr*.020));}
-  current_=next;sr_=sr;hz_=hz;q_=q;db_=db;profile_=profile;return true;
+  else if(key!=profile_){old_=current_;oldState_=state_;state_.reset();total_=remaining_=std::max(1,int(sr*.020));}
+  current_=next;sr_=sr;hz_=hz;q_=q;db_=db;profile_=key;return true;
  }
  double sample(double x) noexcept {
   const double y=state_.sample(current_,x);if(remaining_<=0)return y;

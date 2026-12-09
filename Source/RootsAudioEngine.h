@@ -239,9 +239,10 @@ public:
     }
     Meter meter() const noexcept {return meter_;}
     int soloTransitionSamplesRemaining() const noexcept {return soloFadeLeft_;}
-    void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr, TrackDeltaSource* track=nullptr) noexcept {
+    void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr, TrackDeltaSource* track=nullptr,surgery::CarveEngine* localShapes=nullptr) noexcept {
         if(!l||!r||count==0)return;
         if(carves)carves->beginBlock();
+        if(localShapes)localShapes->beginBlock();
         const unsigned requestedMask=bandSoloMask_;
         // All seven selected is the ordinary processed output, not a sum
         // of seven non-complementary audition filters.
@@ -280,8 +281,10 @@ public:
                 node.sideEnergy+=ea*(bandSide*bandSide-node.sideEnergy);
                 const double beforeMid=carveMid,beforeSide=carveSide;
                 if(carves)carves->processBandTerritorySample(bandOrdinal,carveMid,carveSide);
-                const double shapedMid=bandMid+(carveMid-beforeMid);
-                const double shapedSide=bandSide+(carveSide-beforeSide);
+                double localMid=bandMid,localSide=bandSide;
+                if(localShapes)localShapes->processBandTerritorySample(bandOrdinal,localMid,localSide);
+                const double shapedMid=localMid+(carveMid-beforeMid);
+                const double shapedSide=localSide+(carveSide-beforeSide);
                 double fm=shapedMid,fs=shapedSide;
                 applyBandTerritoryEffects(bandOrdinal,shapedMid,shapedSide,fm,fs,greatestGr);
                 m+=fm-bandMid;s+=fs-bandSide;

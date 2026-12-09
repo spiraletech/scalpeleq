@@ -236,7 +236,7 @@ private:
     std::array<std::atomic<float>*,numSections> dynamicsModeParameters {}, dynamicsOffsetParameters {}, dynamicsRatioParameters {};
     std::array<std::atomic<float>*,numSections> bandMuteParameters {}, bandQParameters {};
     std::array<std::array<std::atomic<float>*, 7>, 28> carveParameters {};
-    std::array<std::array<std::atomic<float>*,9>,84> omnisCarveParameters_{};
+    std::array<std::array<std::atomic<float>*,10>,84> omnisCarveParameters_{};
     std::array<std::atomic<int>,28> legacyCarveRoute_{};
     std::atomic<int> carveEditDomain_{0};
     std::atomic<unsigned> carveRouteRevision_{0};
@@ -267,7 +267,7 @@ private:
     std::array<std::atomic<float>*,numSections> decayParameters_{};
     excalibur::orca::NativeDecay decay_;
     void resetTrackOwners() noexcept;
-    surgery::CarveEngine carveEngine, signedCarveEngine;
+    surgery::CarveEngine carveEngine, signedCarveEngine, localShapeEngine_;
     std::array<std::atomic<float>, numSections> stereoActivity {};
     std::array<juce::String, numSections> soloParameterIds {};
     std::array<juce::String, numSections> bandSoloParameterIds {};

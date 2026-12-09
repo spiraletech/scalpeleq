@@ -817,10 +817,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const float overlayScale=juce::jlimit(.5f,4.f,g.getInternalContext().getPhysicalPixelScaleFactor());
     // One cached raster for all seven territories in the current edit domain.
     // Focus changes emphasis, never the visibility of another band's CARVEs.
-    std::array<double,7*40> overlayKey{};
+    std::array<double,7*44> overlayKey{};
     for(int band=0;band<7;++band){
         const auto& bounds=bandModel.bands[(size_t)band];
-        auto* k=overlayKey.data()+40*band;
+        auto* k=overlayKey.data()+44*band;
         k[0]=sr;k[1]=getWidth();k[2]=getHeight();k[3]=selectedBandTerritory;
         k[4]=bounds.left;k[5]=bounds.right;k[6]=slot_;k[7]=mode_;
         k[8]=pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryGainId(band));
@@ -832,6 +832,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             for(const auto* field:{"on","hz","q"})k[i++]=pval(processor_.apvts,processor_.editCarveId(band,slot,field));
             k[i]=processor_.getEditCarveGainDb(band,slot);
             k[30+slot]=pval(processor_.apvts,processor_.editCarveId(band,slot,"steepness"));
+            k[35+slot]=pval(processor_.apvts,processor_.editCarveId(band,slot,"filter_type"));
         }
         k[29]=processor_.getCarveEditDomain();k[34]=colour(band).getARGB();
     }
@@ -859,19 +860,21 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         for(int pass=0;pass<7;++pass){
             const int band=(selectedBandTerritory+pass+1)%7;
             const bool focused=band==selectedBandTerritory;
-            const auto* k=overlayKey.data()+40*band;
+            const auto* k=overlayKey.data()+44*band;
             if(k[11]<.5)continue;
             const double lo=k[4],hi=k[5];
             const bool enabled=k[9]>=.5;
             std::array<std::optional<excalibur::precision::Bell>,4> carves;
             std::array<double,4> weights{};
+            std::array<int,4> types{};
             bool hasResponse=false;
             for(int slot=0;slot<4;++slot){
                 const int i=12+slot*4;const double fc=k[i+1];
-                if(!enabled||k[i]<.5||std::abs(k[i+3])<.001||fc<lo||fc>hi||fc>sr*.45)continue;
+                const int type=juce::jlimit(0,9,juce::roundToInt(k[35+slot]));types[(size_t)slot]=type;
+                if(!enabled||k[i]<.5||(excalibur::precision::usesGain(type)&&std::abs(k[i+3])<.001)||fc<lo||fc>hi||fc>sr*.45)continue;
                 excalibur::precision::Bell bell;
-                if(!excalibur::precision::designBell(sr,fc,k[i+2],k[i+3],
-                    static_cast<excalibur::precision::Shape>(juce::jlimit(0,3,juce::roundToInt(k[30+slot]))),bell))continue;
+                if(!excalibur::precision::designType(sr,fc,k[i+2],k[i+3],
+                    juce::jlimit(0,3,juce::roundToInt(k[30+slot])),type,bell))continue;
                 carves[(size_t)slot]=bell;hasResponse=true;
                 weights[(size_t)slot]=surgery::CarveEngine::boundaryWeight(fc,lo,hi);
             }
@@ -884,9 +887,12 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 for(size_t slot=0;slot<carves.size();++slot){
                     if(!carves[slot])continue;
                     const auto contribution=1.+weights[slot]*(excalibur::precision::transfer(*carves[slot],probe.z1)-1.);
-                    if(focused)response*=contribution;
+                    // New shapes visualize their local tap transfer, not an
+                    // invented whole-mix response. Draw only within its band.
+                    if(types[slot]!=0&&(probe.x<freqToX((float)lo)||probe.x>freqToX((float)hi)))continue;
+                    if(focused&&types[slot]==0)response*=contribution;
                     const auto y=responseY(magnitudeDb(contribution));
-                    if(i==0)nodes[slot].startNewSubPath(probe.x,y);
+                    if(nodes[slot].isEmpty())nodes[slot].startNewSubPath(probe.x,y);
                     else nodes[slot].lineTo(probe.x,y);
                 }
                 if(focused)responseDb_[i]=magnitudeDb(response);
@@ -1076,7 +1082,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             if(pval(processor_.apvts,id("on"))<.5f)continue;
             const float hz=pval(processor_.apvts,id("hz"));
             if(hz<territory.left||hz>territory.right||hz>sr*.45)continue;
-            const float x=freqToX(hz),y=responseY(processor_.getEditCarveGainDb(band,slot));
+            const int type=juce::roundToInt(pval(processor_.apvts,id("filter_type")));
+            const float x=freqToX(hz),y=responseY((float)excalibur::precision::markerDb(type,processor_.getEditCarveGainDb(band,slot)));
             const bool selected=focused&&slot==slot_;
             g.setColour(tint.withAlpha(audible?.42f:.18f));
             g.drawVerticalLine(juce::roundToInt(x),y,r.getBottom());
@@ -1148,7 +1155,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             const auto id=[this,bandOrdinal,slot](const char* suffix){
                 return processor_.editCarveId(bandOrdinal,slot,suffix);
             };
-            text="BAND "+juce::String(bandOrdinal+1)+" / C"+juce::String(slot+1)+" / "+
+            const int type=juce::jlimit(0,9,juce::roundToInt(pval(processor_.apvts,id("filter_type"))));
+            text="BAND "+juce::String(bandOrdinal+1)+" / C"+juce::String(slot+1)+" / "+excalibur::precision::typeNames[(size_t)type]+" / "+
                  hzText(pval(processor_.apvts,id("hz")))+" Hz / Q "+
                  juce::String(pval(processor_.apvts,id("q")),2)+" / GAIN "+
                  juce::String(processor_.getEditCarveGainDb(bandOrdinal,slot),1)+" dB";
@@ -1191,7 +1199,8 @@ int BandsGraph::hitCarveNode(juce::Point<float> point) const {
             const float hz=pval(processor_.apvts,id("hz"));
             if(hz<bounds.left||hz>bounds.right||hz>sr*.45)continue;
             const auto plot=area();
-            const float y=scalpel::dbaxis::responseY(processor_.getEditCarveGainDb(band,slot),plot.getY(),plot.getHeight());
+            const int type=juce::roundToInt(pval(processor_.apvts,id("filter_type")));
+            const float y=scalpel::dbaxis::responseY((float)excalibur::precision::markerDb(type,processor_.getEditCarveGainDb(band,slot)),plot.getY(),plot.getHeight());
             const float distance=point.getDistanceFrom({freqToX(hz),y});
             const int candidate=band*4+slot;
             const bool selected=band==selected_/2&&slot==slot_;
@@ -1316,10 +1325,11 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
             dragStartHz_,e.position.x-dragStartX_,xToFreq(e.position.x),
             fine,a,b);
         change(processor_,id("hz"),next);
-        if(!fine){
+        const int type=juce::roundToInt(pval(processor_.apvts,id("filter_type")));
+        if(!fine&&excalibur::precision::usesGain(type)){
             const auto plot=area();
             const auto gain=scalpel::dbaxis::responseDb(e.position.y,plot.getY(),plot.getHeight());
-            change(processor_,id("gain_db"),std::clamp(gain,-40.f,40.f));
+            change(processor_,id("gain_db"),std::clamp((type==1||type==3)?2.f*gain:gain,-40.f,40.f));
             change(processor_,id("depth"),0.0f);
         }
         repaint();return;
@@ -1685,6 +1695,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         auto& b=carveSlotButtons_[(size_t)i];
         b.setButtonText("C"+juce::String(i+1));
         b.onClick=[this,i]{selectCarveSlot(i);};
+        b.onContext=[this,i]{showCarveTypeMenu(i);};
         addAndMakeVisible(b);
     }
     for(auto* s:{&carveFrequency_,&carveDepth_,static_cast<juce::Slider*>(&carveQ_)}){
@@ -1880,6 +1891,40 @@ void BandsEditor::choosePreset(bool saving){
         safe->timerCallback();
     });
 }
+void BandsEditor::showCarveTypeMenu(int slot){
+    if(slot<0||slot>=4)return;
+    selectCarveSlot(slot);
+    const int band=node_/2,domain=processor_.getCarveEditDomain();
+    const auto revision=processor_.getCarveRouteRevision();
+    if(!processor_.magneticBandModel().bands[(size_t)band].present)return;
+    const auto parameter=processor_.domainCarveId(band,slot,domain,"filter_type");
+    const int current=juce::roundToInt(pval(processor_.apvts,parameter));
+    juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+    for(int type=0;type<10;++type)
+        menu.addItem(100+type,excalibur::precision::typeNames[(size_t)type],true,type==current);
+    menu.addSeparator();
+    juce::PopupMenu profiles;profiles.setLookAndFeel(&getLookAndFeel());
+    const int steepness=juce::roundToInt(pval(processor_.apvts,processor_.domainCarveId(band,slot,domain,"steepness")));
+    const char* names[]{"CLASSIC","PRECISE","STEEP","SURGICAL"};
+    for(int i=0;i<4;++i)profiles.addItem(120+i,names[i],true,i==steepness);
+    menu.addSubMenu("STEEPNESS",profiles);
+    menu.addSeparator();menu.addItem(130,"REMOVE CARVE",processor_.isCarveOccupied(band,slot,domain));
+    juce::Component::SafePointer<BandsEditor> safe(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&carveSlotButtons_[(size_t)slot])
+        .withMaximumNumColumns(1).withStandardItemHeight(28),[safe,band,slot,domain,revision](int id){
+        if(!safe||id<=0||safe->processor_.getCarveRouteRevision()!=revision||
+            !safe->processor_.magneticBandModel().bands[(size_t)band].present)return;
+        auto& editor=*safe;
+        if(id==130)editor.processor_.removeCarve(band,slot,domain);
+        else if((id>=100&&id<110)||(id>=120&&id<124)){
+            editor.processor_.setCarveOccupied(band,slot,domain);
+            const bool type=id<110;
+            change(editor.processor_,editor.processor_.domainCarveId(band,slot,domain,type?"filter_type":"steepness"),(float)(id-(type?100:120)));
+        }
+        if(editor.node_/2==band&&editor.processor_.getCarveEditDomain()==domain)editor.selectCarveSlot(slot);
+        editor.graph_.repaint();
+    });
+}
 void BandsEditor::selectCarveSlot(int slot){
     carveSlot_=juce::jlimit(0,3,slot);
     carveFocus_[(size_t)(node_/2)][(size_t)processor_.getCarveEditDomain()]=carveSlot_;
@@ -1941,7 +1986,8 @@ void BandsEditor::bindCarve(){
     carveQA_.reset();
     carveOnA_.reset();carveDynamicA_.reset();
     const int bandOrdinal=node_/2,slot=carveSlot_;
-    selection_.setText("BAND "+juce::String(bandOrdinal+1)+"  /  CARVE "+juce::String(slot+1),
+    const int filterType=juce::jlimit(0,9,juce::roundToInt(pval(processor_.apvts,processor_.editCarveId(bandOrdinal,slot,"filter_type"))));
+    selection_.setText("BAND "+juce::String(bandOrdinal+1)+"  /  C"+juce::String(slot+1)+"  /  "+excalibur::precision::typeNames[(size_t)filterType],
                        juce::dontSendNotification);
     const float a=pval(processor_.apvts,PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2,"hz"));
     const float b=pval(processor_.apvts,PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2+1,"hz"));
@@ -2060,6 +2106,8 @@ void BandsEditor::setSelectedEnabled(bool carve,bool enabled){
     on.repaint();off.repaint();graph_.repaint();
 }
 void BandsEditor::updateCarveButtons(){
+    const int type=juce::roundToInt(pval(processor_.apvts,processor_.editCarveId(node_/2,carveSlot_,"filter_type")));
+    carveDepth_.setEnabled(excalibur::precision::usesGain(type));
     for(int i=0;i<4;++i){
         auto& button=carveSlotButtons_[(size_t)i];
         button.setToggleState(i==carveSlot_,juce::dontSendNotification);

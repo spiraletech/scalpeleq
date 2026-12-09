@@ -111,7 +111,7 @@ bool PRISMVSTAudioProcessor::isCarveOccupied(int band,int slot,int domain) const
     if(read(apvts,id("occupied"))>=.5f||read(apvts,id("on"))>=.5f)return true;
     // Preserve modified disabled legacy records. Compare against the actual
     // registered, quantized defaults instead of an independently computed Hz.
-    for(const auto* field:{"hz","gain_db","depth","q","threshold","dynamic","steepness"}){
+    for(const auto* field:{"hz","gain_db","depth","q","threshold","dynamic","steepness","filter_type"}){
         auto* p=apvts.getParameter(id(field));
         if(!p)return true;
         const auto& range=p->getNormalisableRange();
@@ -149,14 +149,14 @@ int PRISMVSTAudioProcessor::addNeutralCarve(int band,int domain,double hz)
         }
     };
     assign("on",0);assign("hz",(float)hz);assign("gain_db",0);assign("depth",0);
-    assign("q",surgery::precision::defaultCarveQ);assign("dynamic",0);assign("threshold",-24);assign("steepness",0);
+    assign("q",surgery::precision::defaultCarveQ);assign("dynamic",0);assign("threshold",-24);assign("steepness",0);assign("filter_type",0);
     setCarveOccupied(band,slot,domain);assign("on",1);
     return slot;
 }
 void PRISMVSTAudioProcessor::removeCarve(int band,int slot,int domain)
 {
     if(band<0||band>=7||slot<0||slot>=4||domain<0||domain>2)return;
-    for(const auto* field:{"on","gain_db","depth","hz","q","dynamic","threshold","steepness","occupied"})
+    for(const auto* field:{"on","gain_db","depth","hz","q","dynamic","threshold","steepness","filter_type","occupied"})
         if(auto* p=apvts.getParameter(domainCarveId(band,slot,domain,field))){
             p->beginChangeGesture();p->setValueNotifyingHost(p->getDefaultValue());p->endChangeGesture();
         }
@@ -368,9 +368,9 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
         for(int slot=0;slot<4;++slot)
             carveGainParameters[(size_t)(bandOrdinal*4+slot)]=apvts.getRawParameterValue(carveId(bandOrdinal,slot,"gain_db"));
     }
-    constexpr const char* omnisFields[]{"on","hz","depth","q","threshold","dynamic","gain_db","occupied","steepness"};
+    constexpr const char* omnisFields[]{"on","hz","depth","q","threshold","dynamic","gain_db","occupied","steepness","filter_type"};
     for(int band=0;band<7;++band)for(int slot=0;slot<4;++slot)for(int bank=0;bank<3;++bank)
-        for(int field=0;field<9;++field)
+        for(int field=0;field<10;++field)
             omnisCarveParameters_[(size_t)((band*4+slot)*3+bank)][(size_t)field]=
                 apvts.getRawParameterValue(carveBankId(band,slot,bank,omnisFields[field]));
     engineMode = apvts.getRawParameterValue("roots_engine_mode");
@@ -1014,6 +1014,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
             juce::ParameterID{carveBankId(band,slot,bank,"steepness"),1},
             juce::String("CARVE ")+juce::String(band+1)+"/"+juce::String(slot+1)+" Bank "+juce::String(bank+1)+" Steepness",
             juce::StringArray{"CLASSIC","PRECISE","STEEP","SURGICAL"},0));
+    juce::StringArray filterTypes;
+    for(const auto* name:excalibur::precision::typeNames)filterTypes.add(name);
+    for(int band=0;band<7;++band)for(int slot=0;slot<4;++slot)for(int bank=0;bank<3;++bank)
+        p.push_back(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID{carveBankId(band,slot,bank,"filter_type"),1},
+            juce::String("CARVE ")+juce::String(band+1)+"/"+juce::String(slot+1)+" Bank "+juce::String(bank+1)+" Type",filterTypes,0));
     return { p.begin(), p.end() };
 }
 
@@ -1053,6 +1059,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     decay_.prepare(sampleRate);
     carveEngine.prepare(sampleRate);
     signedCarveEngine.prepare(sampleRate);
+    localShapeEngine_.prepare(sampleRate);
     sanitizeCrossovers();
 
     for (auto& section : sectionStates)
@@ -1656,7 +1663,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     for(int bandOrdinal=0;bandOrdinal<surgery::kBandTerritories;++bandOrdinal) {
         const auto& band=layout.bands[(size_t)bandOrdinal];
         const bool enabled=band.present&&bandTerritoryParameters[(size_t)bandOrdinal].values[2]->load()>=0.5f;
-        for(auto* engine:{&carveEngine,&signedCarveEngine}){
+        for(auto* engine:{&carveEngine,&signedCarveEngine,&localShapeEngine_}){
             engine->bounds(bandOrdinal,(float)band.left,(float)band.right);
             engine->bandTerritoryEnabled(bandOrdinal,enabled);
             engine->bandTerritoryDomain(bandOrdinal,static_cast<surgery::Channel>(band.domain));
@@ -1672,15 +1679,21 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
             c.steepness=juce::jlimit(0,3,juce::roundToInt(values[8]->load()));
             const double signedGain=values[6]->load();const bool active=c.enabled;
             const int index=excalibur::routing::engineSlot(slot,domain);
-            c.enabled=active&&signedGain==0.;carveEngine.configure(bandOrdinal,index,c);
-            c.enabled=active&&signedGain!=0.;c.gainDb=signedGain;c.depthDb=0.;
+            const int filterType=juce::jlimit(0,9,juce::roundToInt(values[9]->load()));
+            // Non-bell shapes operate only on the existing local territory
+            // tap. Legacy bells keep their approved signal path and gain.
+            auto local=c;local.filterType=filterType;local.enabled=active&&filterType!=0;
+            local.gainDb=signedGain;
+            localShapeEngine_.configure(bandOrdinal,index,local);
+            c.enabled=active&&filterType==0&&signedGain==0.;carveEngine.configure(bandOrdinal,index,c);
+            c.enabled=active&&filterType==0&&signedGain!=0.;c.gainDb=signedGain;c.depthDb=0.;
             signedCarveEngine.configure(bandOrdinal,index,c);
         }
     }
     if(buffer.getNumChannels()>=2)
         bandTerritoriesEngine.process(buffer.getWritePointer(0),buffer.getWritePointer(1),
                             (size_t)buffer.getNumSamples(),&signedCarveEngine,
-                            decay_.needsProcessing()?&decay_:nullptr);
+                            decay_.needsProcessing()?&decay_:nullptr,&localShapeEngine_);
     if(buffer.getNumChannels()>=2)
         carveEngine.processBandSoloMask(buffer.getWritePointer(0),buffer.getWritePointer(1),
                             (size_t)buffer.getNumSamples(),soloMask);
@@ -1713,6 +1726,7 @@ void PRISMVSTAudioProcessor::resetWetPathForWake() noexcept
     bandTerritoriesEngine.prepare(currentSampleRate);
     carveEngine.prepare(currentSampleRate);
     signedCarveEngine.prepare(currentSampleRate);
+    localShapeEngine_.prepare(currentSampleRate);
     decay_.reset();
     for(auto& section:sectionStates)section={};
     for(auto& pair:splitters)for(auto& filter:pair)filter.reset();
@@ -2025,7 +2039,7 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
                 const int ch=juce::jlimit(0,2,juce::roundToInt(value(carveId(band,slot,"domain"),0.)));
                 recalledRoutes[(size_t)i]=migrated?juce::jlimit(0,2,xml->getIntAttribute("excaliburLegacyCarveRoute"+juce::String(i),0)):
                     excalibur::routing::migrate(d,ch,value(carveId(band,slot,"gain_db"),0.));
-                for(int bank=0;bank<3;++bank)for(const auto* field:{"on","hz","depth","q","threshold","dynamic","gain_db","occupied","steepness"}){
+                for(int bank=0;bank<3;++bank)for(const auto* field:{"on","hz","depth","q","threshold","dynamic","gain_db","occupied","steepness","filter_type"}){
                     const auto id=carveBankId(band,slot,bank,field);
                     if(auto* p=apvts.getParameter(id))addDefault(id,p->convertFrom0to1(p->getDefaultValue()));
                 }
