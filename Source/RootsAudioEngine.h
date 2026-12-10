@@ -204,8 +204,9 @@ public:
     void setSpace(double value) noexcept {space_=std::clamp(value,0.0,100.0);}
     // Only fixed MATRIX stages opt into skipping unreachable phase analysis
     // and deferring the meter-only logarithm until the end of the block.
-    void setMatrixOptimization(bool enabled,bool fixedMono) noexcept {
+    void setMatrixOptimization(bool enabled,bool fixedMono,bool finalStage=true) noexcept {
         matrixOptimized_=enabled;fixedMonoStage_=enabled&&fixedMono;
+        matrixFinalStage_=finalStage;
     }
     // Exactly seven parent-band gains. Frequency handles never own gain.
     void setBandTerritoryGain(int bandOrdinal,double gainDb) noexcept {
@@ -257,6 +258,11 @@ public:
             soloFadeLeft_=soloFadeTotal_=std::max(1,(int)std::lround(sr_*0.008));
             soloStartNormal_=normalSoloMix_;soloStartBands_=bandSoloMix_;
         }
+        // The first three fixed MATRIX stages never audition. Only the
+        // final MASTER publishes the post-processing band-peak meter.
+        // Retain the full legacy and final-stage audition/measurement path.
+        const bool measureAudition=!matrixOptimized_||matrixFinalStage_||
+            groupAudition||normalSoloMix_!=1.0||soloFadeLeft_>0;
         double sumL=0.0,sumR=0.0,sumCross=0.0,sumM=0.0,sumS=0.0;
         double greatestGr=0.0;
         std::array<double,kTerritories> blockBandTerritoryPeak{};
@@ -308,6 +314,7 @@ public:
                         }
                     }
                 }
+                if(measureAudition){
                 auto& gain=gainBands_[(size_t)bandOrdinal];
                 if(gain.db!=0.0){
                     if(node.config.domain!=Domain::side)fm=gain.filters[2].sample(fm);
@@ -322,6 +329,7 @@ public:
                     std::max(std::abs(fm+audibleSide),std::abs(fm-audibleSide));
                 blockBandTerritoryPeak[(size_t)bandOrdinal]=std::max(blockBandTerritoryPeak[(size_t)bandOrdinal],
                     node.presenceMix*(1.-node.muteMix)*bandPeak);
+                }
             }
             for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
                 auto& gain=gainBands_[(size_t)bandOrdinal];
@@ -592,7 +600,9 @@ private:
             (node.optoEnvelope>0.15?optoReleaseDeepAlpha_:optoReleaseAlpha_);
         node.optoEnvelope=coeff*node.optoEnvelope+(1.0-coeff)*incoming;
         node.limitAmount+=a*(std::clamp(c.limit,0.0,1.0)-node.limitAmount);
-        if(node.limitAmount>1.0e-7){
+        // LIMIT's threshold cannot fall below -30 dBFS. At envelope
+        // <= .03 (-30.46 dBFS) the original reduction is exactly zero.
+        if(node.limitAmount>1.0e-7&&(!matrixOptimized_||node.optoEnvelope>.03)){
             const double amount=node.limitAmount;
             const double threshold=-6.0-24.0*amount;
             const double signalDb=20.0*std::log10(std::max(1.0e-12,node.optoEnvelope));
@@ -720,7 +730,7 @@ private:
     int soloFadeLeft_=0,soloFadeTotal_=1;
     std::array<double,kTerritories> bandSoloMix_{},soloStartBands_{};
     double normalSoloMix_=1.0,soloStartNormal_=1.0;
-    bool matrixOptimized_=false,fixedMonoStage_=false;
+    bool matrixOptimized_=false,fixedMonoStage_=false,matrixFinalStage_=true;
     Meter meter_{};
 };
 } // namespace prism::bands::v2

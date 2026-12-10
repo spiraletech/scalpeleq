@@ -31,8 +31,9 @@ public:
         for(int d=0;d<4;++d){
             auto& s=stages_[(size_t)d];
             const bool fixedMono=d==1||d==2;
-            s.bands.setMatrixOptimization(optimize,fixedMono);
-            for(auto* e:{&s.signedBell,&s.localShape,&s.legacyDepth})e->setMatrixOptimization(optimize,optimize&&fixedMono);
+            s.bands.setMatrixOptimization(optimize,fixedMono,d==3);
+            for(auto* e:{&s.signedBell,&s.localShape,&s.legacyDepth})
+                e->setMatrixOptimization(optimize,optimize&&fixedMono,surgery::kSlots);
             s.bands.prepare(rate);
             s.bands.setSpace(50.0);s.bands.setMono(false);
             s.signedBell.prepare(rate);s.localShape.prepare(rate);s.legacyDepth.prepare(rate);
