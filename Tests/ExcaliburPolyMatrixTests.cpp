@@ -109,6 +109,25 @@ int main(){
     // against block deadlines across common rates and host block sizes.
     std::ofstream evidence("polyprecision-realtime-budget.csv");
     evidence<<"rate,block,active_bands,active_carves,mean_deadline_fraction,p95_deadline_fraction,maximum_deadline_fraction,peak\n";
+    // Exact coefficient and packed-lane checks independent of the full DSP.
+    for(double rate:{44100.,48000.,96000.})for(double db:{-60.,-6.,-.75,0.,.75,6.,60.}){
+        for(int b=0;b<7;++b){
+            const double lo=Engine::defaults[b*2],hi=Engine::defaults[b*2+1];
+            scalpel::bands::TerritoryGainGeometry geometry;geometry.configure(rate,lo,hi);
+            const scalpel::bands::TerritoryGainResponse dense(rate,lo,hi,db),cached(geometry,db);
+            scalpel::bands::TerritoryGainFilter l,r;
+            scalpel::bands::TerritoryGainPair pair;
+            l.setResponse(dense);r.setResponse(dense);pair.setResponse(cached);
+            for(int i=0;i<2048;++i){
+                double a=.1*std::sin(.13*i),b=.07*std::cos(.19*i);
+                const auto al=l.sample(a),br=r.sample(b);
+                pair.sample(a,b);
+                if(a!=al||b!=br){std::cerr<<"Cached geometry / packed gain mismatch\n";return 11;}
+            }
+        }
+    }
+    std::ofstream profile("polyprecision-stage-profile.csv");
+    profile<<"rate,block,stage,mean_deadline_fraction\n";
     bool budgetPass=true;
     for(double rate:{44100.,48000.,96000.})for(int block:{64,256,512}){
         auto engine=std::make_unique<Matrix>();engine->prepare(rate);
@@ -159,6 +178,28 @@ int main(){
         // Mean must remain within realtime; p95 must also meet the block
         // deadline. Retain max separately because shared CI can preempt.
         if(mean>=1.||p95>=1.||peak>4.)budgetPass=false;
+        // Untimed by the acceptance gate: independent stage attribution.
+        // Fresh engine reproduces the settling window used by the gate.
+        if(rate==96000.&&block==64){
+            auto probe=std::make_unique<Matrix>();probe->prepare(rate);configure(*probe);
+            std::array<double,4> stageSum{};
+            for(int n=0;n<224;++n){
+                for(int i=0;i<block;++i){
+                    const double t=(n*block+i)/rate;
+                    l[(size_t)i]=float(.018*std::sin(2.*std::numbers::pi*110.*t)+.01*std::cos(2.*std::numbers::pi*1731.*t));
+                    r[(size_t)i]=float(.015*std::sin(2.*std::numbers::pi*110.*t)-.012*std::cos(2.*std::numbers::pi*1731.*t));
+                }
+                for(int d=0;d<4;++d){
+                    const auto start=std::chrono::steady_clock::now();
+                    probe->processStageForDiagnostics(d,l.data(),r.data(),l.size());
+                    if(n>=32)stageSum[(size_t)d]+=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()*rate/block;
+                }
+            }
+            for(int d=0;d<4;++d){
+                profile<<rate<<','<<block<<','<<d<<','<<stageSum[(size_t)d]/192.<<'\n';
+                std::cout<<"MATRIX stage "<<d<<" mean deadline fraction="<<stageSum[(size_t)d]/192.<<'\n';
+            }
+        }
     }
     if(!budgetPass)return 9;
 }

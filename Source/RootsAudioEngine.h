@@ -317,8 +317,12 @@ public:
                 if(measureAudition){
                 auto& gain=gainBands_[(size_t)bandOrdinal];
                 if(gain.db!=0.0){
-                    if(node.config.domain!=Domain::side)fm=gain.filters[2].sample(fm);
-                    if(node.config.domain!=Domain::mid)fs=gain.filters[3].sample(fs);
+                    if(matrixOptimized_&&!fixedMonoStage_&&node.config.domain==Domain::stereo)
+                        gain.auditionPair.sample(fm,fs);
+                    else{
+                        if(node.config.domain!=Domain::side)fm=gain.filters[2].sample(fm);
+                        if(node.config.domain!=Domain::mid)fs=gain.filters[3].sample(fs);
+                    }
                 }
                 processedM[(size_t)bandOrdinal]=fm;processedS[(size_t)bandOrdinal]=fs;
                 // Measure the audible local audition contribution, including
@@ -335,8 +339,12 @@ public:
                 auto& gain=gainBands_[(size_t)bandOrdinal];
                 if(gain.db==0.0)continue;
                 const auto domain=nodes_[(size_t)(bandOrdinal*2)].config.domain;
-                if(domain!=Domain::side)m=gain.filters[0].sample(m);
-                if(domain!=Domain::mid)s=gain.filters[1].sample(s);
+                if(matrixOptimized_&&!fixedMonoStage_&&domain==Domain::stereo)
+                    gain.outputPair.sample(m,s);
+                else{
+                    if(domain!=Domain::side)m=gain.filters[0].sample(m);
+                    if(domain!=Domain::mid)s=gain.filters[1].sample(s);
+                }
             }
             // Retarget the current mix, not an obsolete previous selection.
             // Existing members stay at unity; adding/removing other members
@@ -638,6 +646,7 @@ private:
         tap[2].setEdge(sr_,low,true); tap[3].setEdge(sr_,high,false);
         auto& gain=gainBands_[(size_t)bandOrdinal];
         gain.low=low;gain.high=high;
+        if(matrixOptimized_)gain.geometry.configure(sr_,low,high);
         gain.dirty=true;
         auto& fxTap=bandTerritoryFxBands_[(size_t)bandOrdinal].filters;
         fxTap[0].setEdge(sr_,low,true);fxTap[1].setEdge(sr_,high,false);
@@ -660,8 +669,14 @@ private:
             if(next==gain.db&&!gain.dirty)continue;
             gain.dirty=false;
             gain.db=next;
-            const scalpel::bands::TerritoryGainResponse response(sr_,gain.low,gain.high,next);
-            for(auto& filter:gain.filters){
+            const auto response=matrixOptimized_?
+                scalpel::bands::TerritoryGainResponse(gain.geometry,next):
+                scalpel::bands::TerritoryGainResponse(sr_,gain.low,gain.high,next);
+            if(matrixOptimized_&&!fixedMonoStage_&&c.domain==Domain::stereo){
+                gain.outputPair.setResponse(response);
+                if(matrixFinalStage_)gain.auditionPair.setResponse(response);
+                if(next==0.0){gain.outputPair.reset();gain.auditionPair.reset();}
+            }else for(auto& filter:gain.filters){
                 filter.setResponse(response);
                 if(next==0.0)filter.reset();
             }
@@ -707,6 +722,8 @@ private:
     struct BandGain {
         double low=20.0,high=20000.0;
         std::array<scalpel::bands::TerritoryGainFilter,4> filters;
+        scalpel::bands::TerritoryGainGeometry geometry{};
+        scalpel::bands::TerritoryGainPair outputPair{},auditionPair{};
         double db=0.0;
         bool dirty=true;
     };
