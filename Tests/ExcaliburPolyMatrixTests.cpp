@@ -109,21 +109,25 @@ int main(){
     // against block deadlines across common rates and host block sizes.
     std::ofstream evidence("polyprecision-realtime-budget.csv");
     evidence<<"rate,block,active_bands,active_carves,mean_deadline_fraction,p95_deadline_fraction,maximum_deadline_fraction,peak\n";
+    bool budgetPass=true;
     for(double rate:{44100.,48000.,96000.})for(int block:{64,256,512}){
         auto engine=std::make_unique<Matrix>();engine->prepare(rate);
+        auto reference=std::make_unique<Matrix>();reference->prepare(rate,false);
+        const auto configure=[&](Matrix& target){
         for(int d=0;d<4;++d)for(int b=0;b<7;++b){
             const double lo=Engine::defaults[b*2],hi=Engine::defaults[b*2+1];
             Config c;c.comp=d%2?prism::bands::v2::Compressor::dynamics176E:prism::bands::v2::Compressor::dynamicsCE1B;
             c.compOffsetDb=-3.;c.limit=.15;
-            engine->configureBand(d,b,lo,hi,c,(b+d)%2?-.75:.75,1.);
+            target.configureBand(d,b,lo,hi,c,(b+d)%2?-.75:.75,1.);
             for(int slot=0;slot<4;++slot){
                 surgery::CarveConfig cv;cv.enabled=true;cv.hz=lo*std::pow(hi/lo,(slot+1.)/5.);
                 cv.q=2.+slot;cv.gainDb=slot%2?-2.:1.;cv.steepness=3;
                 cv.filterType=slot%2?0:3;cv.dynamic=slot==3;cv.thresholdDb=-48.;
-                engine->configureCarve(d,b,slot,cv);
+                target.configureCarve(d,b,slot,cv);
             }
-        }
-        std::vector<float> l((size_t)block),r(l.size());
+        }};
+        configure(*engine);configure(*reference);
+        std::vector<float> l((size_t)block),r(l.size()),rl(l.size()),rr(l.size());
         std::vector<double> timings;timings.reserve(192);double peak=0.,sum=0.;
         for(int n=0;n<224;++n){
             for(int i=0;i<block;++i){
@@ -131,10 +135,17 @@ int main(){
                 l[(size_t)i]=float(.018*std::sin(2.*std::numbers::pi*110.*t)+.01*std::cos(2.*std::numbers::pi*1731.*t));
                 r[(size_t)i]=float(.015*std::sin(2.*std::numbers::pi*110.*t)-.012*std::cos(2.*std::numbers::pi*1731.*t));
             }
+            // Compare the first 32 warmup blocks with the unchanged dense
+            // computation, including all four stages and dynamic slots.
+            if(n<32){rl=l;rr=r;reference->process(rl.data(),rr.data(),rl.size());}
             const auto start=std::chrono::steady_clock::now();
             engine->process(l.data(),r.data(),l.size());
             const double ratio=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()*rate/block;
             if(n>=32){timings.push_back(ratio);sum+=ratio;}
+            else for(size_t i=0;i<l.size();++i)
+                if(l[i]!=rl[i]||r[i]!=rr[i]){
+                    std::cerr<<"MATRIX optimized/dense sample mismatch "<<rate<<" "<<block<<" "<<n<<" "<<i<<"\n";return 10;
+                }
             for(size_t i=0;i<l.size();++i){
                 if(!std::isfinite(l[i])||!std::isfinite(r[i]))return 9;
                 peak=std::max({peak,std::abs(double(l[i])),std::abs(double(r[i]))});
@@ -147,6 +158,7 @@ int main(){
         std::cout<<"MATRIX stress "<<rate<<" Hz "<<block<<" samples mean="<<mean<<" p95="<<p95<<" max="<<maximum<<" peak="<<peak<<'\n';
         // Mean must remain within realtime; p95 must also meet the block
         // deadline. Retain max separately because shared CI can preempt.
-        if(mean>=1.||p95>=1.||peak>4.)return 9;
+        if(mean>=1.||p95>=1.||peak>4.)budgetPass=false;
     }
+    if(!budgetPass)return 9;
 }

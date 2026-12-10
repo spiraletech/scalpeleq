@@ -202,6 +202,11 @@ public:
     }
     Config get(int index) const noexcept {return nodes_[(size_t)std::clamp(index,0,kNodes-1)].config;}
     void setSpace(double value) noexcept {space_=std::clamp(value,0.0,100.0);}
+    // Only fixed MATRIX stages opt into skipping unreachable phase analysis
+    // and deferring the meter-only logarithm until the end of the block.
+    void setMatrixOptimization(bool enabled,bool fixedMono) noexcept {
+        matrixOptimized_=enabled;fixedMonoStage_=enabled&&fixedMono;
+    }
     // Exactly seven parent-band gains. Frequency handles never own gain.
     void setBandTerritoryGain(int bandOrdinal,double gainDb) noexcept {
         if(bandOrdinal>=0&&bandOrdinal<kTerritories)
@@ -412,7 +417,8 @@ public:
         meter_.spaceApplied=appliedSpace_;
         meter_.largestGrDb=greatestGr;
         for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
-            const auto& node=nodes_[(size_t)(bandOrdinal*2)];
+            auto& node=nodes_[(size_t)(bandOrdinal*2)];
+            if(matrixOptimized_)node.appliedCompDb=excalibur::dynamics::appliedGainDb(node.appliedMeterGain,node.appliedMeterWet);
             meter_.bandTerritoryPeakDb[(size_t)bandOrdinal]=20.0*std::log10(std::max(1.0e-12,blockBandTerritoryPeak[(size_t)bandOrdinal]));
             const double wet=node.compMix*node.presenceMix*node.enableMix;
             meter_.dynamics[(size_t)bandOrdinal]={node.detectorDb,node.g2*wet,node.g1*wet,node.appliedCompDb};
@@ -427,6 +433,7 @@ private:
         double g1=0,g2=0,compOffset=0,ratioSlope=0.75,releaseMemory=0.0,detectorDb=-144.0;
         double e1=0.0,e2=0.0,midEnergy=0.0,sideEnergy=0.0;
         double optoEnvelope=0.0,phaseMix=0.0,limitAmount=0.0,appliedCompDb=0.0;
+        double appliedMeterGain=1.,appliedMeterWet=0.;
         double phaseReal=0.0,phaseImag=0.0,phaseLeftPower=0.0,
                phaseRightPower=0.0,phaseAngle=0.0;
         double phaseDirectPower=0.0,phaseQuadraturePower=0.0,phaseSelfCross=0.0;
@@ -463,6 +470,7 @@ private:
         // Analyze the complex L/R cross-power at this band's center. Split
         // the correction between channels to keep the common phase reference.
         // Only stereo bands can rotate L/R without crossing a domain boundary.
+        if(!fixedMonoStage_){
         const double bandL=bandMid+bandSide;
         const double bandR=bandMid-bandSide;
         const double quadL=node.phaseLeft.sample(bandL);
@@ -514,6 +522,7 @@ private:
             node.phaseMix=0.0;
             node.phaseAngle=0.0;
         }
+        } // fixed MID/SIDE stages cannot enter phase rotation
         const double tapM=c.domain==Domain::side?0.0:correctedMid;
         const double tapS=c.domain==Domain::mid?0.0:correctedSide;
         // Track each domain's compressor gain for multiplicative LIMIT composition.
@@ -572,7 +581,10 @@ private:
         // mix gain. Modern profiles link both lanes; legacy dual detectors
         // do not have a unique scalar, so report only the modern profiles.
         const bool modernComp=node.profile==Compressor::dynamics176E||node.profile==Compressor::dynamicsCE1B;
-        node.appliedCompDb=modernComp?excalibur::dynamics::appliedGainDb(compressorMidGain,node.presenceMix*node.enableMix):0.;
+        if(matrixOptimized_){
+            node.appliedMeterGain=modernComp?compressorMidGain:1.;
+            node.appliedMeterWet=modernComp?node.presenceMix*node.enableMix:0.;
+        }else node.appliedCompDb=modernComp?excalibur::dynamics::appliedGainDb(compressorMidGain,node.presenceMix*node.enableMix):0.;
         // LIMIT: one-knob, program-dependent optical leveling. This is NOT
         // a brickwall or true-peak limiter. Amount 0 is exact bypass.
         const double incoming=std::max(std::abs(tapM+tapS),std::abs(tapM-tapS));
@@ -586,7 +598,7 @@ private:
             const double signalDb=20.0*std::log10(std::max(1.0e-12,node.optoEnvelope));
             const double over=std::max(0.0,signalDb-threshold);
             const double reductionDb=amount*0.70*over; // soft ~3.3:1 slope
-            const double gain=std::pow(10.0,-reductionDb/20.0);
+            const double gain=matrixOptimized_&&reductionDb==0.?1.:std::pow(10.0,-reductionDb/20.0);
             // Apply leveling to the compressor-scaled contribution, not a
             // second independent subtraction from the uncompressed tap.
             m+=(gain-1.0)*compressorMidGain*tapM;
@@ -708,6 +720,7 @@ private:
     int soloFadeLeft_=0,soloFadeTotal_=1;
     std::array<double,kTerritories> bandSoloMix_{},soloStartBands_{};
     double normalSoloMix_=1.0,soloStartNormal_=1.0;
+    bool matrixOptimized_=false,fixedMonoStage_=false;
     Meter meter_{};
 };
 } // namespace prism::bands::v2

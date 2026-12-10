@@ -54,14 +54,20 @@ private:
 };
 class CarveEngine final {
 public:
+    // Fixed-lane specialization is opt-in; legacy routing can still switch
+    // channels and must keep both detector and filter states warm.
+    void setMatrixOptimization(bool sparse,bool fixedMonoLane) noexcept {
+        sparse_=sparse;fixedMonoLane_=fixedMonoLane;
+    }
     void prepare(double sr) noexcept {
         sr_=std::max(8000.0,sr);
         attack_=std::exp(-1.0/(0.003*sr_));
         release_=std::exp(-1.0/(0.065*sr_));
         blendAlpha_=std::exp(-1.0/(0.004*sr_));
         coefficientAlpha_=1.0-std::exp(-32.0/(0.008*sr_));
+        runningCounts_.fill(0);
         for(auto& n:nodes_){
-            n.env=0.0;n.mix=0.0;n.countdown=0;
+            n.env=0.0;n.mix=0.0;n.countdown=0;n.detectorHz=-1.;n.detectorQ=-1.;
             n.hz=n.config.hz;n.q=n.config.q;n.depth=gain(n.config);
             for(auto& f:n.eq)f.reset();
             for(auto& f:n.detector)f.reset();
@@ -115,12 +121,15 @@ public:
     }
     void beginBandSoloBlock(unsigned mask) noexcept {
         for(int bandOrdinal=0;bandOrdinal<kBandTerritories;++bandOrdinal){
+            auto& count=runningCounts_[(size_t)bandOrdinal];count=0;
+            auto& indices=runningIndices_[(size_t)bandOrdinal];
             const bool bandTerritoryActive=enabled_[(size_t)bandOrdinal]&&(mask==0||(mask&(1u<<bandOrdinal)));
             for(int slot=0;slot<kEngineSlots;++slot){
                 auto& n=nodes_[(size_t)(bandOrdinal*kEngineSlots+slot)];
                 const auto& c=n.config;
                 const bool active=bandTerritoryActive&&c.enabled&&(!excalibur::precision::usesGain(c.filterType)||std::abs(gain(c))>=0.001);
                 n.running=active||n.mix>=1e-8;
+                if(n.running)indices[(size_t)count++]=slot;
                 n.weight=active?boundaryWeight(c.hz,low_[(size_t)bandOrdinal],high_[(size_t)bandOrdinal]):0.0;
                 if(!n.running&&n.mix>0.0){
                     n.mix=0.0;n.env=0.0;
@@ -131,7 +140,10 @@ public:
         }
     }
     void processBandTerritorySample(int bandOrdinal,double& mid,double& side) noexcept {
-        for(int slot=0;slot<kEngineSlots;++slot){
+        const int count=sparse_?runningCounts_[(size_t)bandOrdinal]:kEngineSlots;
+        const auto& indices=runningIndices_[(size_t)bandOrdinal];
+        for(int index=0;index<count;++index){
+            const int slot=sparse_?indices[(size_t)index]:index;
             auto& n=nodes_[(size_t)(bandOrdinal*kEngineSlots+slot)];
             if(!n.running) continue;
             const auto& c=n.config;
@@ -145,9 +157,10 @@ public:
             const double dl=channel==Channel::mid?mid:channel==Channel::side?side:mid+side;
             const double dr=channel==Channel::stereo?mid-side:dl;
             double target=n.weight;
+            const bool singleLane=fixedMonoLane_&&channel!=Channel::stereo;
             if(c.dynamic){
-                const double detected=std::max(std::abs(n.detector[0].sample(dl)),
-                                               std::abs(n.detector[1].sample(dr)));
+                const double detectedL=std::abs(n.detector[0].sample(dl));
+                const double detected=singleLane?detectedL:std::max(detectedL,std::abs(n.detector[1].sample(dr)));
                 const double a=detected>n.env?attack_:release_;
                 n.env=a*n.env+(1.0-a)*detected;
                 const double db=20.0*std::log10(std::max(1e-12,n.env));
@@ -155,7 +168,7 @@ public:
             }
             n.mix=blendAlpha_*n.mix+(1.0-blendAlpha_)*target;
             const double yl=dl+n.mix*(n.eq[0].sample(dl)-dl);
-            const double yr=dr+n.mix*(n.eq[1].sample(dr)-dr);
+            const double yr=singleLane?yl:dr+n.mix*(n.eq[1].sample(dr)-dr);
             if(channel==Channel::mid)mid=yl;
             else if(channel==Channel::side)side=yl;
             else{
@@ -181,6 +194,7 @@ private:
         std::array<excalibur::precision::LiveBell,2> eq;
         std::array<Biquad,2> detector;
         double env=0,mix=0,hz=1000,q=2,depth=0,weight=0;
+        double detectorHz=-1.,detectorQ=-1.;
         bool running=false;
         int countdown=0;
     };
@@ -190,9 +204,17 @@ private:
     void update(Node& n) noexcept {
         for(auto& f:n.eq)f.configure(sr_,std::clamp(n.hz,20.,std::min(20000.,sr_*.45)),
             std::clamp(n.q,.3,96.),std::clamp(n.depth,-40.,40.),std::clamp(n.config.steepness,0,3),std::clamp(n.config.filterType,0,9));
-        for(auto& f:n.detector)f.bandpass(sr_,n.hz,n.q);
+        // Coefficients depend only on sample rate, frequency and Q.
+        // prepare invalidates this cache; state reset does not change coefficients.
+        if(!sparse_||n.hz!=n.detectorHz||n.q!=n.detectorQ){
+            for(auto& f:n.detector)f.bandpass(sr_,n.hz,n.q);
+            n.detectorHz=n.hz;n.detectorQ=n.q;
+        }
     }
     std::array<Node,kBandTerritories*kEngineSlots> nodes_{};
+    std::array<std::array<int,kEngineSlots>,kBandTerritories> runningIndices_{};
+    std::array<int,kBandTerritories> runningCounts_{};
+    bool sparse_=false,fixedMonoLane_=false;
     std::array<double,kBandTerritories> low_{20,60,120,250,500,2000,6000};
     std::array<double,kBandTerritories> high_{60,120,250,500,2000,6000,20000};
     std::array<bool,kBandTerritories> enabled_{true,true,true,true,true,true,true};
