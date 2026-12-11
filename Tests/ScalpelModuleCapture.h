@@ -66,7 +66,23 @@ inline bool verifyPolyHostedAudio(const juce::String& modulePath){
         if(!reopened)return false;
         plugin=std::move(reopened);
         plugin->setStateInformation(saved.getData(),(int)saved.getSize());
-        plugin->prepareToPlay(48000,512);ok=measure(2.,11.);plugin->releaseResources();
+        plugin->prepareToPlay(48000,512);ok=measure(2.,11.);
+        // Exercise actual hosted CARVE automation, including the SIDE bank,
+        // rather than relying on BAND gain as a substitute.
+        const auto setCarve=[&](const juce::String& prefix,float gain){
+            return set(prefix+"Frequency",1000.)&&set(prefix+"Q",2.)&&
+                set(prefix+"Gain",gain)&&set(prefix+"Enabled",1.);
+        };
+        ok=ok&&set("BAND 5 Gain",0.)&&set("BAND 5 Poly Bank 1 Gain",0.)&&
+            set("BAND 5 Poly Bank 2 Gain",0.)&&set("BAND 5 Poly Bank 3 Gain",0.)&&measure(0.,0.);
+        ok=ok&&setCarve("CARVE 5/1 Bank 3 ",6.)&&measure(0.,6.)&&
+            setCarve("CARVE 5/1 Bank 2 ",-3.)&&measure(-3.,6.)&&
+            setCarve("CARVE 5/1 MASTER ",3.)&&measure(0.,9.);
+        // Legacy output-domain host automation must not isolate MATRIX.
+        for(auto* param:plugin->getParameters())if(param->getName(128)=="Master Output Domain")
+            param->setValueNotifyingHost(1.f);
+        ok=ok&&measure(0.,9.);
+        plugin->releaseResources();
     }
     return ok;
 }

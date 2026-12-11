@@ -207,8 +207,11 @@ bool PRISMVSTAudioProcessor::resetCarveNode(int bandOrdinal,int slot)
     const float high=juce::jmax(low,std::max(a,b));
     const float frequency=juce::jlimit(20.0f,20000.0f,
         (float)std::exp(std::log((double)low)+fraction*std::log(high/low)));
-    const auto assign=[this,bandOrdinal,slot](const char* suffix,float value) {
-        if(auto* parameter=apvts.getParameter(carveId(bandOrdinal,slot,suffix))) {
+    const int editDomain=getCarveEditDomain();
+    const bool poly=isPolyMatrixActive();
+    const auto assign=[this,bandOrdinal,slot,editDomain,poly](const char* suffix,float value) {
+        const auto id=poly?polyCarveId(bandOrdinal,slot,editDomain,suffix):carveId(bandOrdinal,slot,suffix);
+        if(auto* parameter=apvts.getParameter(id)) {
             parameter->beginChangeGesture();
             parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
             parameter->endChangeGesture();
@@ -220,7 +223,7 @@ bool PRISMVSTAudioProcessor::resetCarveNode(int bandOrdinal,int slot)
     assign("q",surgery::precision::defaultCarveQ);
     assign("threshold",-24.0f);
     assign("dynamic",0.0f);
-    assign("domain",0.0f);
+    if(!poly)assign("domain",0.0f);
     // ON stays unchanged so the selected node does not disappear on reset.
     return true;
 }
@@ -1840,6 +1843,9 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
                             decay_.needsProcessing()?&decay_:nullptr,&localShapeEngine_,&carveEngine);
     }
     const auto meters = usePoly?polyMatrix_->meter(3):bandTerritoriesEngine.meter();
+    // Local dynamics readouts must follow their edit bank; output peak and
+    // correlation continue to describe the final MASTER stage.
+    const auto editMeters=usePoly?polyMatrix_->meter(getCarveEditDomain()):meters;
     bandTerritoryMeters[0].store(meters.correlation); bandTerritoryMeters[1].store(meters.midRms);
     bandTerritoryMeters[2].store(meters.sideRms); bandTerritoryMeters[3].store(meters.spaceApplied);
     bandTerritoryMeters[4].store(meters.largestGrDb);
@@ -1848,7 +1854,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
         const auto peak = measuring ? std::max(kFloorDb, (float)meters.bandTerritoryPeakDb[(size_t)bandOrdinal]) : kFloorDb;
         bandPeakDb_[(size_t)bandOrdinal].store(peak, std::memory_order_relaxed);
         recordPeak(bandOrdinal, peak, bandPeakEpoch);
-        const auto& dynamics=meters.dynamics[(size_t)bandOrdinal];
+        const auto& dynamics=editMeters.dynamics[(size_t)bandOrdinal];
         auto& values=bandDynamics_[(size_t)bandOrdinal];
         values[0].store(measuring?(float)dynamics.detectorDb:-144.f,std::memory_order_relaxed);
         values[1].store(measuring?(float)dynamics.reductionDb:0.f,std::memory_order_relaxed);

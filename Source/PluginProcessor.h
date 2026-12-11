@@ -136,7 +136,11 @@ public:
         return domainCarveId(band,slot,getCarveEditDomain(),suffix);
     }
     int getCarveEditDomain() const noexcept {return carveEditDomain_.load();}
-    void setCarveEditDomain(int d) noexcept {carveEditDomain_.store(juce::jlimit(0,3,d));}
+    void setCarveEditDomain(int d) noexcept {
+        const int domain=juce::jlimit(0,3,d);
+        carveEditDomain_.store(domain);
+        if(isPolyMatrixActive())setAnalyzerDomain(domain==3?0:domain);
+    }
     juce::String editBandId(int band,const juce::String& suffix) const {
 #if defined(SCALPEL_POLY_RESEARCH_BUILD)
         if(!isPolyMatrixActive())return polyBandBankId(band,0,suffix);
@@ -162,7 +166,11 @@ public:
                  bandTerritoryMeters[3].load(), bandTerritoryMeters[4].load() };
     }
     void setAnalyzerDomain(int domain) noexcept { analyzerDomain_.store(juce::jlimit(0,2,domain)); }
-    int getMasterDomain() const noexcept { return juce::roundToInt(masterDomainValue_->load()); }
+    // Historical host automation remains stored, but cannot isolate the
+    // output of MATRIX. Explicit BAND solo is a separate audition path.
+    int getMasterDomain() const noexcept {
+        return isPolyMatrixActive()?0:juce::roundToInt(masterDomainValue_->load());
+    }
     int getAnalyzerDomain() const noexcept { return measuredAnalyzerDomain_.load(); }
     bool wantsInputAnalysis() const noexcept {return inputAnalysis_.load();}
     void setInputAnalysis(bool input) noexcept {inputAnalysis_.store(input);}

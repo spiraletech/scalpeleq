@@ -307,6 +307,8 @@ public:
     bool xrayActive() const noexcept{return xrayActive_;}
     // Read-only diagnostic snapshot of the pre-trace material bitmap.
     juce::Image materialSnapshotForDiagnostics() const {return mercuryMaterial_.createCopy();}
+    // Actual rendered CARVE-only raster, independent of audio FFT/material.
+    juce::Image carveOverlayForDiagnostics() const {return responseOverlay_.createCopy();}
     bool blackBloodActive() const noexcept{return bloodActive_;}
     void setBlackBlood(bool active){
         if(bloodActive_!=active){
@@ -405,15 +407,13 @@ private:
     scalpel::xray::LiquidSurface<> mercurySurface_;
     juce::Image responseOverlay_;
     std::array<double,7*44> responseOverlayKey_{};
-    // Combined target keys include all four independent banks, not just focus.
-    std::array<double,4*7*32> polyVisionKey_{};
-    bool polyVisionVisible_=false;
+
     bool responseOverlayValid_=false;
     // The graph observes the same host parameters as the controls. Carve
     // edits must invalidate it even when FFT frames are silent or frozen.
     static constexpr std::array<const char*,7> carveRepaintFields_{"on","hz","depth","gain_db","q","steepness","filter_type"};
     std::array<std::unique_ptr<juce::ParameterAttachment>,
-               7*(4*surgery::kSlots*carveRepaintFields_.size()+14)> carveRepaintAttachments_;
+               7*(surgery::kSlots*carveRepaintFields_.size()+11)> carveRepaintAttachments_;
     void bindCarveRepaints();
 
     juce::Rectangle<float> area() const;

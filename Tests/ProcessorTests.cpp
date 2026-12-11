@@ -197,6 +197,98 @@ int main(int argc,char** argv)
         old->releaseResources();recalled->releaseResources();
         std::cout<<"Legacy recall identical sample-for-sample PASS\n";
     }
+    // R13.6: Native active-MATRIX editor and processor contract. Test the
+    // actual graph raster (not FFT pixels) and real bank selectors.
+    {
+        auto p=std::make_unique<PRISMVSTAudioProcessor>();
+        p->setPolyMatrixForDiagnostics(true);p->prepareToPlay(48000,512);
+        std::unique_ptr<juce::AudioProcessorEditor> editor(p->createEditor());
+        editor->setSize(1344,786);
+        BandsGraph* graph=nullptr;
+        for(auto* c:editor->getChildren())if(auto* g=dynamic_cast<BandsGraph*>(c))graph=g;
+        if(!graph)return 86;
+        const auto click=[&](const char* name){
+            for(auto* c:editor->getChildren())
+                if(auto* b=dynamic_cast<juce::TextButton*>(c);b&&b->getButtonText()==name){b->onClick();return true;}
+            return false;
+        };
+        const char* names[]{"STEREO","MID","SIDE","MASTER"};
+        constexpr int band=4;
+        if(!click("BAND 5")||!click("CARVE")||!click("MASTER"))return 86;
+        // Inspect the real selected-bank raster without boot animation.
+        // The optical FFT remains independent and is intentionally excluded.
+        auto raster=[&](){
+            graph->setBootProgress(-1.);graph->setDisplayVisibility(1.);
+            graph->createComponentSnapshot(graph->getLocalBounds());
+            return graph->carveOverlayForDiagnostics();
+        };
+        const auto same=[](const juce::Image& a,const juce::Image& b){
+            if(!a.isValid()||!b.isValid()||a.getBounds()!=b.getBounds())return false;
+            for(int y=0;y<a.getHeight();++y)for(int x=0;x<a.getWidth();++x)
+                if(a.getPixelAt(x,y)!=b.getPixelAt(x,y))return false;
+            return true;
+        };
+        const auto emptyMaster=raster();
+        if(!emptyMaster.isValid())return 86;
+        const std::array<float,4> gains{2.f,-3.f,6.f,3.f};
+        std::array<juce::Image,4> bankRasters{};
+        for(int d=0;d<4;++d){
+            if(!click(names[d])||p->getCarveEditDomain()!=d||p->getMasterDomain()!=0)return 86;
+            const int slot=p->addNeutralCarve(band,d,1000.);
+            if(slot!=0||!setActual(*p,p->editCarveId(band,slot,"q"),2.f)||
+               !setActual(*p,p->editCarveId(band,slot,"gain_db"),gains[(size_t)d]))return 86;
+            bankRasters[(size_t)d]=raster();
+            if(!bankRasters[(size_t)d].isValid())return 86;
+            if(d<3){
+                if(!click("MASTER")||p->isCarveOccupied(band,0,3)||!same(emptyMaster,raster())){
+                    std::cerr<<"R13.6 foreign CARVE visible in MASTER: "<<d<<'\n';return 86;
+                }
+            }
+        }
+        if(same(emptyMaster,bankRasters[3]))return 86;
+        // Switching view must not alter the active bank or any other bank's
+        // visual raster. All four remain in the full audible cascade.
+        juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
+        auto measure=[&](double expectedMid,double expectedSide){
+            double im=0,is=0,om=0,os=0;
+            for(int n=0;n<160;++n){
+                for(int i=0;i<512;++i){
+                    const double phase=2.*juce::MathConstants<double>::pi*1000.*(n*512+i)/48000.;
+                    const double m=.005*std::sin(phase),s=.003*std::cos(phase);
+                    audio.setSample(0,i,float(m+s));audio.setSample(1,i,float(m-s));
+                    if(n>=96){im+=m*m;is+=s*s;}
+                }
+                p->processBlock(audio,midi);
+                if(n>=96)for(int i=0;i<512;++i){
+                    const double m=.5*(audio.getSample(0,i)+audio.getSample(1,i));
+                    const double s=.5*(audio.getSample(0,i)-audio.getSample(1,i));
+                    om+=m*m;os+=s*s;
+                }
+            }
+            const double m=10.*std::log10(om/im),s=10.*std::log10(os/is);
+            if(!std::isfinite(m)||!std::isfinite(s)||std::abs(m-expectedMid)>.3||std::abs(s-expectedSide)>.3){
+                std::cerr<<"R13.6 actual CARVE MID/SIDE "<<m<<" "<<s<<" expected "<<expectedMid<<" "<<expectedSide<<'\n';return false;
+            }
+            return true;
+        };
+        // A stale legacy output selector must not mute either MATRIX lane.
+        if(!setActual(*p,"master_output_domain",2.f)||p->getMasterDomain()!=0)return 86;
+        for(int d=0;d<4;++d){
+            if(!click(names[d])||!same(bankRasters[(size_t)d],raster())||!measure(2.,11.))return 86;
+        }
+        // SIDE reset and removal must never modify STEREO/MID/MASTER.
+        if(!click("SIDE")||!p->resetCarveNode(band,0)||
+           std::abs(p->getEditCarveGainDb(band,0))>.011f)return 86;
+        for(int d:{0,1,3}){
+            if(!click(names[d])||std::abs(p->getEditCarveGainDb(band,0)-gains[(size_t)d])>.011f||
+               !same(bankRasters[(size_t)d],raster()))return 86;
+        }
+        if(!click("SIDE"))return 86;
+        p->removeCarve(band,0,2);
+        if(p->isCarveOccupied(band,0,2)||!measure(2.,5.))return 86;
+        editor.reset();p->releaseResources();
+        std::cout<<"R13.6 active four-domain native raster, CARVE audio and SIDE isolation PASS\n";
+    }
     // New/reset CARVEs start at 0% tightness without migrating existing Q.
     {
         auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;

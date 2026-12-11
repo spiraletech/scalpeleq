@@ -6,7 +6,6 @@
 #include "ScalpelIcePsiR05.h"
 #include "ScalpelPsionicR04.h"
 #include "RootsEditor.h"
-#include "ExcaliburPolyVision.h"
 #include "ExcaliburMagnetMotion.h"
 #include "ScalpelCustomWheel.h"
 #include <optional>
@@ -406,14 +405,6 @@ void BandsGraph::bindCarveRepaints(){
         observe(PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2,"hz"));
         observe(PRISMVSTAudioProcessor::bandNodeId(bandOrdinal*2+1,"hz"));
         observe(processor_.editBandId(bandOrdinal,"gain_db"));
-        if(processor_.isPolyMatrixActive()&&processor_.getCarveEditDomain()==3){
-            for(int d=0;d<3;++d){
-                observe(processor_.polyBandId(bandOrdinal,d,"gain_db"));
-                for(int slot=0;slot<4;++slot)
-                    for(const auto* field:carveRepaintFields_)
-                        observe(processor_.polyCarveId(bandOrdinal,slot,d,field));
-            }
-        }
         observe(PRISMVSTAudioProcessor::bandMuteId(bandOrdinal));
         observe("surgery_root"+juce::String(bandOrdinal+1)+"_rgb");
         for(const auto* field:{"on","present","domain"})
@@ -849,24 +840,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         }
         k[29]=processor_.getCarveEditDomain();k[34]=colour(band).getARGB();
     }
-    // Keep the BAND shelf free of a synthetic band hill, as approved.
-    // MASTER CARVE/ANALYZE get two separate settled EQ target contours.
-    const bool showPolyVision=processor_.isPolyMatrixActive()&&processor_.getCarveEditDomain()==3&&mode_!=0;
-    std::array<double,4*7*32> visionKey{};
-    if(showPolyVision)for(int d=0;d<4;++d)for(int band=0;band<7;++band){
-        auto* k=visionKey.data()+(d*7+band)*32;
-        const auto& b=bandModel.bands[(size_t)band];
-        k[0]=b.present&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(band,"on"))>=.5f;
-        k[1]=b.left;k[2]=b.right;
-        k[3]=pval(processor_.apvts,processor_.polyBandId(band,d,"gain_db"));
-        for(int slot=0;slot<4;++slot){
-            int i=4+slot*7;
-            const auto id=[&](const char* field){return processor_.polyCarveId(band,slot,d,field);};
-            for(const auto* field:{"on","hz","q","gain_db","steepness","filter_type","depth"})
-                k[i++]=pval(processor_.apvts,id(field));
-        }
-    }
-    if(!responseOverlayValid_||responseOverlayKey_!=overlayKey||polyVisionKey_!=visionKey||polyVisionVisible_!=showPolyVision){
+    if(!responseOverlayValid_||responseOverlayKey_!=overlayKey){
         const int width=juce::jmax(1,juce::roundToInt(getWidth()*overlayScale));
         const int height=juce::jmax(1,juce::roundToInt(getHeight()*overlayScale));
         responseOverlay_=juce::SoftwareImageType{}.convert(juce::Image(juce::Image::ARGB,width,height,true));
@@ -964,46 +938,6 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                 }else overlay.strokePath(nodes[slot],stroke);
             }
         }
-        if(showPolyVision){
-            excalibur::poly::Vision vision;
-            bool hasTarget=false;
-            for(int d=0;d<4;++d)for(int band=0;band<7;++band){
-                const auto* k=visionKey.data()+(d*7+band)*32;
-                auto& b=vision.stages[(size_t)d].bands[(size_t)band];
-                b.configure(sr,k[1],k[2],k[0]>=.5,k[3]);
-                hasTarget|=b.hasGain;
-                for(int slot=0;slot<4;++slot){
-                    const int i=4+slot*7;surgery::CarveConfig c;
-                    c.enabled=k[i]>=.5;c.hz=k[i+1];c.q=k[i+2];c.gainDb=k[i+3];
-                    c.steepness=juce::jlimit(0,3,juce::roundToInt(k[i+4]));
-                    c.filterType=juce::jlimit(0,9,juce::roundToInt(k[i+5]));c.depthDb=k[i+6];
-                    b.configureCarve(sr,slot,c,k[0]>=.5);hasTarget|=b.carves[(size_t)slot].active;
-                }
-            }
-            if(hasTarget){
-                juce::Path mid,side;bool started=false;
-                for(const auto& probe:responseProbes_){
-                    const auto h=vision.transfer(sr,probe.z1);
-                    const auto ym=responseY((float)excalibur::poly::Vision::db(h[0]));
-                    const auto ys=responseY((float)excalibur::poly::Vision::db(h[1]));
-                    if(!started){mid.startNewSubPath(probe.x,ym);side.startNewSubPath(probe.x,ys);started=true;}
-                    else{mid.lineTo(probe.x,ym);side.lineTo(probe.x,ys);}
-                }
-                const auto midInk=juce::Colour(0xffbde2e3),sideInk=juce::Colour(0xffd0bce8);
-                overlay.setColour(midInk.withAlpha(.65f));overlay.strokePath(mid,juce::PathStrokeType(1.f));
-                juce::Path dash;const float pattern[]{4.f,3.f};
-                juce::PathStrokeType(1.f).createDashedStroke(dash,side,pattern,2);
-                overlay.setColour(sideInk.withAlpha(.7f));overlay.fillPath(dash);
-                // Small line key identifies static targets, not FFT measurements.
-                overlay.setFont(juce::FontOptions(10.f));
-                const float x=r.getRight()-160.f,y=r.getY()+5.f;
-                overlay.setColour(midInk.withAlpha(.8f));overlay.drawText("MID",juce::Rectangle<float>(x,y,32.f,13.f),juce::Justification::centredLeft);
-                overlay.setColour(sideInk.withAlpha(.8f));overlay.drawText("SIDE",juce::Rectangle<float>(x+35.f,y,34.f,13.f),juce::Justification::centredLeft);
-                overlay.setColour(scalpel::finish::text.withAlpha(.65f));
-                overlay.drawText("EQ TARGET",juce::Rectangle<float>(x+72.f,y,82.f,13.f),juce::Justification::centredLeft);
-            }
-        }
-        polyVisionKey_=visionKey;polyVisionVisible_=showPolyVision;
         responseOverlayKey_=overlayKey;responseOverlayValid_=true;
     }
     const bool compActive=bandEnabled&&pval(processor_.apvts,processor_.editBandId(selectedBandTerritory,"dynamics_mode"))>=2.f;
@@ -1202,7 +1136,8 @@ void BandsGraph::paintSignal(juce::Graphics& g){
 
     const auto domain=displayDomain_;
     const auto peak=peakReadouts_[(size_t)selectedBandTerritory];
-    const juce::String output=(domain==1?juce::String("MID"):domain==2?juce::String("SIDE"):juce::String("STEREO"))+
+    const bool fullMaster=processor_.isPolyMatrixActive()&&processor_.getCarveEditDomain()==3&&domain==0;
+    const juce::String output=(domain==1?juce::String("MID"):domain==2?juce::String("SIDE"):fullMaster?juce::String("MASTER"):juce::String("STEREO"))+
         (displayInput_?" IN":" OUT");
     const juce::String info=output+"  /  BAND "+juce::String(selectedBandTerritory+1)+
         " PEAK "+(peak<=-140.f?juce::String("--"):juce::String(peak,1)+" dBFS");
@@ -1221,7 +1156,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         if(mode_==0&&compActive){
             static constexpr std::array<const char*,8> ratioText{
                 "AUTO","2:1","3:1","4:1","6:1","8:1","12:1","20:1"};
-            const int ratioIndex=juce::jlimit(0,7,juce::roundToInt(pval(processor_.apvts,rid("comp_ratio"))));
+            const int ratioIndex=juce::jlimit(0,7,juce::roundToInt(pval(processor_.apvts,processor_.editBandId(selectedBandTerritory,"comp_ratio"))));
             const auto dynamics="COMP "+juce::String(ratioText[(size_t)ratioIndex])+"  /  THR "+
                 juce::String(threshold,1)+" dBFS  /  NET "+juce::String(appliedCompDb_>0?"+":"")+juce::String(appliedCompDb_,1)+" dB";
             g.setColour(scalpel::finish::accent.withAlpha(.82f));
@@ -2361,7 +2296,9 @@ void BandsEditor::refreshMonitorButtons(){
         const int logical=monitorView_==MonitorView::master?3:domain;
         if(processor_.getCarveEditDomain()!=logical)processor_.setCarveEditDomain(logical);
     }
-    const bool audition=processor_.getAuditionSoloMask()!=0;
+    // In MATRIX the exclusive edit selection remains visible during
+    // explicit solo. Legacy monitor indicators retain their old behavior.
+    const bool audition=!processor_.isPolyMatrixActive()&&processor_.getAuditionSoloMask()!=0;
     masterLabel_.setToggleState(!audition&&monitorView_==MonitorView::master,juce::dontSendNotification);
     for(int i=0;i<3;++i)
         masterButtons_[(size_t)i].setToggleState(!audition&&monitorView_==static_cast<MonitorView>(i+1),juce::dontSendNotification);
