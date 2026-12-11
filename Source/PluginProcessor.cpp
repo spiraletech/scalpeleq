@@ -1908,7 +1908,12 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
     inputPeakDb.store(toDb(inputPeak + 1.0e-9f));
 
     outputTrimSmoother.setTargetValue(toGain(trimValue->load()));
-    const int masterDomain=getMasterDomain();
+    // An edit selector alone never changes the mix. Explicit BAND SOLO
+    // retains the original M/S audition character: SIDE hears L-R,
+    // MID hears L+R. All present bands selected normalizes to full mix.
+    const int editDomain=getCarveEditDomain();
+    const int masterDomain=isPolyMatrixActive()&&getAuditionSoloMask()!=0?
+        (editDomain==3?0:editDomain):getMasterDomain();
     masterMidGain_.setTargetValue(masterDomain==2?0.f:1.f);
     masterSideGain_.setTargetValue(masterDomain==1?0.f:1.f);
     const bool powerOff=hostBypass||bypassValue->load()>=.5f;

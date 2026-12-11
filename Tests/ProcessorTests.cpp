@@ -276,6 +276,32 @@ int main(int argc,char** argv)
         for(int d=0;d<4;++d){
             if(!click(names[d])||!same(bankRasters[(size_t)d],raster())||!measure(2.,11.))return 86;
         }
+        // Explicit solo must audition the selected M/S component, not the
+        // stereo sum of the selected territory. Ordinary edits stay full mix.
+        const auto audition=[&](int domain){
+            double m2=0.,s2=0.;
+            for(int n=0;n<96;++n){
+                for(int i=0;i<512;++i){
+                    const double phase=2.*juce::MathConstants<double>::pi*1000.*(n*512+i)/48000.;
+                    const float m=float(.005*std::sin(phase)),s=float(.003*std::cos(phase));
+                    audio.setSample(0,i,m+s);audio.setSample(1,i,m-s);
+                }
+                p->processBlock(audio,midi);
+                if(n>=64)for(int i=0;i<512;++i){
+                    const double m=.5*(audio.getSample(0,i)+audio.getSample(1,i));
+                    const double s=.5*(audio.getSample(0,i)-audio.getSample(1,i));
+                    m2+=m*m;s2+=s*s;
+                }
+            }
+            const double keep=domain==2?s2:m2,reject=domain==2?m2:s2;
+            if(!std::isfinite(keep)||keep<1e-6||reject>keep*1e-10){
+                std::cerr<<"R13.6C M/S audition leakage "<<domain<<" "<<m2<<" "<<s2<<'\n';return false;
+            }
+            return true;
+        };
+        if(!click("SIDE")||!setActual(*p,PRISMVSTAudioProcessor::bandTerritorySoloId(band),1.f)||
+           !audition(2)||!click("MID")||!audition(1)||!click("MASTER")||
+           p->getAuditionSoloMask()!=0||!measure(2.,11.))return 87;
         // SIDE reset and removal must never modify STEREO/MID/MASTER.
         if(!click("SIDE")||!p->resetCarveNode(band,0)||
            std::abs(p->getEditCarveGainDb(band,0))>.011f)return 86;
