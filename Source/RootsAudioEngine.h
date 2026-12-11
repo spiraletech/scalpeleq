@@ -204,9 +204,10 @@ public:
     void setSpace(double value) noexcept {space_=std::clamp(value,0.0,100.0);}
     // Only fixed MATRIX stages opt into skipping unreachable phase analysis
     // and deferring the meter-only logarithm until the end of the block.
-    void setMatrixOptimization(bool enabled,bool fixedMono,bool finalStage=true) noexcept {
+    void setMatrixOptimization(bool enabled,bool fixedMono,bool finalStage=true,
+                               scalpel::bands::TerritoryGainCache* sharedCache=nullptr) noexcept {
         matrixOptimized_=enabled;fixedMonoStage_=enabled&&fixedMono;
-        matrixFinalStage_=finalStage;
+        matrixFinalStage_=finalStage;territoryCache_=enabled?sharedCache:nullptr;
     }
     // Exactly seven parent-band gains. Frequency handles never own gain.
     void setBandTerritoryGain(int bandOrdinal,double gainDb) noexcept {
@@ -285,11 +286,18 @@ public:
                 auto& tap=bandTerritoryFxBands_[(size_t)bandOrdinal].filters;
                 // Keep both components measurable for phase-safe SPACE,
                 // even if compression was restricted to MID or SIDE.
-                const double bandMid=tap[1].sample(tap[0].sample(dryM));
-                const double bandSide=tap[3].sample(tap[2].sample(dryS));
-                const double ea=1.0-correlationAlpha_;
-                node.midEnergy+=ea*(bandMid*bandMid-node.midEnergy);
-                node.sideEnergy+=ea*(bandSide*bandSide-node.sideEnergy);
+                // MATRIX MID/SIDE has fixed lane, neutral SPACE, no PHASE,
+                // no local audition and no cross-lane suppression. The
+                // unprocessed tap contributes exactly zero to the delta.
+                const double bandMid=fixedMonoStage_&&node.config.domain==Domain::side?
+                    0.:tap[1].sample(tap[0].sample(dryM));
+                const double bandSide=fixedMonoStage_&&node.config.domain==Domain::mid?
+                    0.:tap[3].sample(tap[2].sample(dryS));
+                if(!fixedMonoStage_){
+                    const double ea=1.0-correlationAlpha_;
+                    node.midEnergy+=ea*(bandMid*bandMid-node.midEnergy);
+                    node.sideEnergy+=ea*(bandSide*bandSide-node.sideEnergy);
+                }
                 const double beforeMid=carveMid,beforeSide=carveSide;
                 if(carves)carves->processBandTerritorySample(bandOrdinal,carveMid,carveSide);
                 double localMid=bandMid,localSide=bandSide;
@@ -380,6 +388,7 @@ public:
             // its audible width change extends throughout the actual band
             // boundaries, not just the narrower colour/compressor tap.
             // Continuous notch state + 10 ms wet smoothing prevent clicks.
+            if(!matrixOptimized_||matrixFinalStage_)
             for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
                 auto& node=nodes_[(size_t)(bandOrdinal*2)];
                 const double muted=node.presenceMix*node.muteMix;
@@ -669,15 +678,23 @@ private:
             if(next==gain.db&&!gain.dirty)continue;
             gain.dirty=false;
             gain.db=next;
-            const auto response=matrixOptimized_?
+            scalpel::bands::TerritoryGainResponse localResponse;
+            const scalpel::bands::TerritoryGainResponse* response=&localResponse;
+            if(territoryCache_){
+                response=&territoryCache_->get(bandOrdinal,gain.low,gain.high,next,gain.geometry);
+            }else localResponse=matrixOptimized_?
                 scalpel::bands::TerritoryGainResponse(gain.geometry,next):
                 scalpel::bands::TerritoryGainResponse(sr_,gain.low,gain.high,next);
             if(matrixOptimized_&&!fixedMonoStage_&&c.domain==Domain::stereo){
-                gain.outputPair.setResponse(response);
-                if(matrixFinalStage_)gain.auditionPair.setResponse(response);
+                gain.outputPair.setResponse(*response);
+                if(matrixFinalStage_)gain.auditionPair.setResponse(*response);
                 if(next==0.0){gain.outputPair.reset();gain.auditionPair.reset();}
+            }else if(fixedMonoStage_){
+                auto& filter=gain.filters[c.domain==Domain::side?1:0];
+                filter.setResponse(*response);
+                if(next==0.)filter.reset();
             }else for(auto& filter:gain.filters){
-                filter.setResponse(response);
+                filter.setResponse(*response);
                 if(next==0.0)filter.reset();
             }
         }
@@ -748,6 +765,7 @@ private:
     std::array<double,kTerritories> bandSoloMix_{},soloStartBands_{};
     double normalSoloMix_=1.0,soloStartNormal_=1.0;
     bool matrixOptimized_=false,fixedMonoStage_=false,matrixFinalStage_=true;
+    scalpel::bands::TerritoryGainCache* territoryCache_=nullptr;
     Meter meter_{};
 };
 } // namespace prism::bands::v2

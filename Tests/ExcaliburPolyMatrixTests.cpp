@@ -126,6 +126,28 @@ int main(){
             }
         }
     }
+    // Distinct, changing gains and nonidentical filter geometry: prove cache
+    // misses and replacement are correct, not just repeated settings.
+    {
+        auto cache=std::make_unique<scalpel::bands::TerritoryGainCache>();
+        for(double rate:{44100.,48000.,96000.}){
+            cache->reset();
+            for(int i=0;i<192;++i)for(int b=0;b<7;++b){
+                const double lo=Engine::defaults[b*2],hi=Engine::defaults[b*2+1];
+                const double db=std::sin(i*.11+b*.37)*35.;
+                const double moved=lo+(hi-lo)*.003*(i%5);
+                scalpel::bands::TerritoryGainGeometry g;g.configure(rate,moved,hi);
+                const auto& got=cache->get(b,moved,hi,db,g);
+                const scalpel::bands::TerritoryGainResponse expected(rate,moved,hi,db);
+                for(size_t j=0;j<got.sections.size();++j){
+                    const auto& x=got.sections[j];const auto& y=expected.sections[j];
+                    if(x.b0!=y.b0||x.b1!=y.b1||x.b2!=y.b2||x.a1!=y.a1||x.a2!=y.a2){
+                        std::cerr<<"Territory cache coefficient mismatch\n";return 12;
+                    }
+                }
+            }
+        }
+    }
     std::ofstream profile("polyprecision-stage-profile.csv");
     profile<<"rate,block,stage,mean_deadline_fraction\n";
     bool budgetPass=true;

@@ -8,6 +8,8 @@
 // are intentional.
 #include "ScalpelBandGain.h"
 #include <array>
+#include <bit>
+#include <cstdint>
 #if defined(_M_X64) || defined(__SSE2__)
 #include <emmintrin.h>
 #define SCALPEL_TERRITORY_SSE2 1
@@ -99,6 +101,34 @@ struct TerritoryGainResponse {
         for(const auto& s:sections)h*=s.transfer(z);
         return h;
     }
+};
+
+// Bounded instance-local exact coefficient memoization. No approximation,
+ // shared filter state, allocation or synchronization. Rate changes clear it;
+ // frequency geometry and smoothed gain form the complete remaining key.
+class TerritoryGainCache {
+public:
+    void reset() noexcept {for(auto& bank:entries_)for(auto& e:bank)e.valid=false;}
+    const TerritoryGainResponse& get(int band,double low,double high,double db,
+                                   const TerritoryGainGeometry& geometry) noexcept {
+        auto hash=[](double x){
+            auto v=std::bit_cast<std::uint64_t>(x);
+            v^=v>>33;v*=0xff51afd7ed558ccdULL;v^=v>>33;return v;
+        };
+        auto& e=entries_[(size_t)band][(hash(db)^hash(low)^hash(high))&63u];
+        if(!e.valid||e.low!=low||e.high!=high||e.db!=db){
+            e.response=TerritoryGainResponse(geometry,db);
+            e.low=low;e.high=high;e.db=db;e.valid=true;
+        }
+        return e.response;
+    }
+private:
+    struct Entry {
+        TerritoryGainResponse response{};
+        double low=0.,high=0.,db=0.;
+        bool valid=false;
+    };
+    std::array<std::array<Entry,64>,7> entries_{};
 };
 
 class TerritoryGainFilter {

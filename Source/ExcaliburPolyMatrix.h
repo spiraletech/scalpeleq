@@ -20,6 +20,7 @@ class Matrix final {
         Engine bands;
         surgery::CarveEngine signedBell, localShape, legacyDepth;
     };
+    scalpel::bands::TerritoryGainCache territoryCache_{};
     std::array<Stage,4> stages_{};
     std::array<Domain,7> suppressionDomains_{};
 public:
@@ -28,10 +29,11 @@ public:
         return d==1?Domain::mid:d==2?Domain::side:Domain::stereo;
     }
     void prepare(double rate,bool optimize=true) noexcept {
+        territoryCache_.reset();
         for(int d=0;d<4;++d){
             auto& s=stages_[(size_t)d];
             const bool fixedMono=d==1||d==2;
-            s.bands.setMatrixOptimization(optimize,fixedMono,d==3);
+            s.bands.setMatrixOptimization(optimize,fixedMono,d==3,optimize?&territoryCache_:nullptr);
             for(auto* e:{&s.signedBell,&s.localShape,&s.legacyDepth})
                 e->setMatrixOptimization(optimize,optimize&&fixedMono,surgery::kSlots);
             s.bands.prepare(rate);
