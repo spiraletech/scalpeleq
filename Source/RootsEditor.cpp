@@ -789,7 +789,11 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         g.setColour(juce::Colour(0xffbfc3c6));
         g.strokePath(spectrumPath,juce::PathStrokeType(1.25f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
     }
-    if(!suppressOffStrokes){
+    // Do not draw the gray historical peak contour of another monitor
+    // while the FFT worker is settling. Keep the measured live spectrum.
+    const bool matchingMonitor=!processor_.isPolyMatrixActive()||
+        displayDomain_==processor_.getOutputMonitorDomain();
+    if(!suppressOffStrokes&&matchingMonitor){
         g.setColour(juce::Colour(0xffd0d7e0).withAlpha(.24f));
         g.strokePath(peakPath,juce::PathStrokeType(.8f));
     }
@@ -839,6 +843,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             k[35+slot]=pval(processor_.apvts,processor_.editCarveId(band,slot,"filter_type"));
         }
         k[29]=processor_.getCarveEditDomain();k[34]=colour(band).getARGB();
+        k[39]=processor_.isPolyMatrixActive();k[40]=processor_.getCarveRouteRevision();
     }
     if(!responseOverlayValid_||responseOverlayKey_!=overlayKey){
         const int width=juce::jmax(1,juce::roundToInt(getWidth()*overlayScale));
@@ -2309,6 +2314,10 @@ void BandsEditor::timerCallback(){
     const int editDomain=processor_.getCarveEditDomain();
     const unsigned routeRevision=processor_.getCarveRouteRevision();
     if(editDomain!=boundEditDomain_||routeRevision!=boundCarveRevision_){
+        // A page animation can own a screenshot of the previous bank.
+        // Cancel that raster before publishing the new domain.
+        transition_.running=false;outgoing_={};incoming_={};
+        transitionShield_.setVisible(false);
         boundEditDomain_=editDomain;boundCarveRevision_=routeRevision;
         carveSlot_=carveFocus_[(size_t)(node_/2)][(size_t)editDomain];
         graph_.refreshCarveDomain();bindNode(node_);

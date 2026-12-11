@@ -320,7 +320,12 @@ public:
     void setPeakWarnings(const std::array<float,7>& levels){
         if(peakWarnings_!=levels){peakWarnings_=levels;repaint();}
     }
-    void refreshCarveDomain(){endCarveGesture();bindCarveRepaints();responseOverlayValid_=false;repaint();}
+    void refreshCarveDomain(){
+        endCarveGesture();bindCarveRepaints();
+        // Never retain a previous bank's composited CARVE pixels.
+        responseOverlayValid_=false;responseOverlay_={};responseDb_.fill(0.f);
+        repaint();
+    }
     void refreshCompressorMeter(){
         auto values=processor_.getBandDynamics(selected_/2);
         for(auto& value:values)value=std::round(value*10.f)*.1f;

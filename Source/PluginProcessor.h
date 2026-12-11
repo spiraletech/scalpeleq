@@ -126,7 +126,7 @@ public:
     juce::String polyBandId(int band,int logicalDomain,const juce::String& suffix) const;
     juce::String polyCarveId(int band,int slot,int logicalDomain,const juce::String& suffix) const;
     // Research gate: set only while transport is stopped, before prepareToPlay.
-    void setPolyMatrixForDiagnostics(bool enabled);
+    void setPolyMatrixForDiagnostics(bool enabled,bool upgradeLegacyOnRecall=false);
     bool isPolyMatrixActive() const noexcept {return polyMatrixEnabled_.load();}
     int getPolyBandLegacyDomain(int band) const noexcept {
         return band>=0&&band<numSections?polyBandLegacyDomain_[(size_t)band].load():-1;
@@ -277,6 +277,9 @@ private:
     std::array<std::array<std::atomic<float>*,10>,28> polyMasterCarveParameters_{};
     std::unique_ptr<excalibur::poly::Matrix> polyMatrix_;
     std::atomic<bool> polyMatrixEnabled_{false};
+    // Fixed at construction in the four-bank research VST3. Legacy-only
+    // production and diagnostic callers keep their original recall policy.
+    bool polyUpgradeLegacyOnRecall_=false;
     void processPolyMatrix(juce::AudioBuffer<float>& buffer,unsigned soloMask) noexcept;
     std::atomic<int> carveEditDomain_{3};
     std::atomic<unsigned> carveRouteRevision_{0};

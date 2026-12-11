@@ -201,7 +201,29 @@ int main(int argc,char** argv)
     // actual graph raster (not FFT pixels) and real bank selectors.
     {
         auto p=std::make_unique<PRISMVSTAudioProcessor>();
-        p->setPolyMatrixForDiagnostics(true);p->prepareToPlay(48000,512);
+        p->setPolyMatrixForDiagnostics(true,true);
+        // Reproduce the legacy-recall alias reported by the user: three
+        // foreign CARVEs already exist, but MASTER has never been authored.
+        {
+            auto old=std::make_unique<PRISMVSTAudioProcessor>();
+            for(int d=0;d<3;++d){
+                const int slot=old->addNeutralCarve(4,d,1000.);
+                if(slot!=0||!setActual(*old,old->polyCarveId(4,slot,d,"gain_db"),float(3+d)))return 88;
+            }
+            juce::MemoryBlock legacy;old->getStateInformation(legacy);
+            auto xml=juce::AudioProcessor::getXmlFromBinary(legacy.getData(),(int)legacy.getSize());
+            if(!xml)return 88;
+            xml->removeAttribute("excaliburMatrixEnabled");
+            xml->removeAttribute("excaliburPolyMemorySchema");
+            xml->removeAttribute("excaliburEditDomain");
+            juce::AudioProcessor::copyXmlToBinary(*xml,legacy);
+            p->setStateInformation(legacy.getData(),(int)legacy.getSize());
+            if(!p->isPolyMatrixActive()||p->getCarveEditDomain()!=3||p->isCarveOccupied(4,0,3))return 88;
+            for(int d=0;d<3;++d)
+                if(!p->isCarveOccupied(4,0,d)||
+                   std::abs(p->apvts.getRawParameterValue(p->polyCarveId(4,0,d,"gain_db"))->load()-float(3+d))>.011f)return 88;
+        }
+        p->prepareToPlay(48000,512);
         std::unique_ptr<juce::AudioProcessorEditor> editor(p->createEditor());
         editor->setSize(1344,786);
         BandsGraph* graph=nullptr;
@@ -228,8 +250,24 @@ int main(int argc,char** argv)
                 if(a.getPixelAt(x,y)!=b.getPixelAt(x,y))return false;
             return true;
         };
+        // Real composited CARVE layer must be entirely transparent in
+        // empty MASTER on all three shelves, even with legacy foreign CARVEs.
+        const auto transparent=[](const juce::Image& image){
+            if(!image.isValid())return false;
+            for(int y=0;y<image.getHeight();++y)for(int x=0;x<image.getWidth();++x)
+                if(image.getPixelAt(x,y).getAlpha()!=0)return false;
+            return true;
+        };
+        for(const auto* page:{"BAND MODE","CARVE","ANALYZE"}){
+            if(!click(page)||!click("MASTER")||!transparent(raster())){
+                std::cerr<<"R13.6E recalled foreign CARVE pixels on "<<page<<'\n';return 88;
+            }
+        }
+        if(!click("CARVE"))return 88;
+        for(int d=0;d<3;++d)p->removeCarve(band,0,d);
         const auto emptyMaster=raster();
-        if(!emptyMaster.isValid())return 86;
+        if(!transparent(emptyMaster))return 86;
+        std::cout<<"R13.6E legacy recall: zero foreign MASTER CARVE pixels across all shelves PASS\n";
         const std::array<float,4> gains{2.f,-3.f,6.f,3.f};
         std::array<juce::Image,4> bankRasters{};
         for(int d=0;d<4;++d){

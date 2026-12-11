@@ -446,7 +446,7 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
     apvts.state.setProperty("magneticFactoryLinks",2,nullptr);
 #if defined(SCALPEL_POLY_RESEARCH_BUILD)
     // Allocate at instance construction, never inside the audio callback.
-    setPolyMatrixForDiagnostics(true);
+    setPolyMatrixForDiagnostics(true,true);
 #endif
 }
 
@@ -1656,9 +1656,10 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
 
 }
 
-void PRISMVSTAudioProcessor::setPolyMatrixForDiagnostics(bool enabled)
+void PRISMVSTAudioProcessor::setPolyMatrixForDiagnostics(bool enabled,bool upgradeLegacyOnRecall)
 {
     if(enabled&&!polyMatrix_)polyMatrix_=std::make_unique<excalibur::poly::Matrix>();
+    polyUpgradeLegacyOnRecall_=enabled&&upgradeLegacyOnRecall;
     // Storage stays alive for the complete instance lifetime. Recall changes
     // only the atomic mode, not ownership of realtime state.
     polyMatrixEnabled_.store(enabled);
@@ -2234,10 +2235,17 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             for(int i=0;i<28;++i)legacyCarveRoute_[(size_t)i].store(recalledRoutes[(size_t)i]);
             for(int band=0;band<numSections;++band)polyBandLegacyDomain_[(size_t)band].store(polyRoutes[(size_t)band]);
-            // A pre-MATRIX session is never implicitly re-rendered by the
-            // four-stage engine. Only a saved explicit opt-in can restore it.
-            polyMatrixEnabled_.store(polyMatrix_!=nullptr&&polyMigrated&&xml->getIntAttribute("excaliburMatrixEnabled",0)==1);
-            setCarveEditDomain(xml->getIntAttribute("excaliburEditDomain",0));
+            // The four-bank research VST3 must not fall back to the
+            // legacy MASTER/STEREO alias when opening an older session.
+            // Existing physical IDs retain their original logical routes;
+            // new MASTER storage starts at factory-neutral values.
+            // Non-research callers retain the established legacy policy.
+            const bool savedMatrix=polyMigrated&&xml->getIntAttribute("excaliburMatrixEnabled",0)==1;
+            const bool activateMatrix=polyMatrix_!=nullptr&&(savedMatrix||polyUpgradeLegacyOnRecall_);
+            polyMatrixEnabled_.store(activateMatrix);
+            const int legacyMonitor=juce::jlimit(0,2,juce::roundToInt(value("master_output_domain",0.)));
+            const int defaultEdit=activateMatrix?(legacyMonitor==0?3:legacyMonitor):0;
+            setCarveEditDomain(xml->getIntAttribute("excaliburEditDomain",defaultEdit));
             // Migrate old INPUT sessions to the fixed processed-output analyzer.
             setInputAnalysis(false);
             carveRouteRevision_.fetch_add(1);
