@@ -148,6 +148,30 @@ int main(){
             }
         }
     }
+    // Verify exact output through live parameter changes and overlapping
+    // profile crossfades. Independent stereo state is mandatory.
+    {
+        auto cache=std::make_unique<excalibur::precision::BellDesignCache>();
+        for(double rate:{44100.,48000.,96000.}){
+            cache->reset();
+            std::array<excalibur::precision::LiveBell,2> dense{},packed{};
+            for(int step=0;step<160;++step){
+                const double hz=80.+step*37.,q=.5+(step%23)*.25,db=(step%17)-8.;
+                const int type=(step/4)%10,shape=step%4;
+                for(int lane=0;lane<2;++lane){
+                    const auto a=dense[(size_t)lane].configure(rate,hz,q,db,shape,type);
+                    const auto b=packed[(size_t)lane].configure(rate,hz,q,db,shape,type,cache.get(),4);
+                    if(a!=b)return 13;
+                }
+                for(int i=0;i<512;++i)for(int lane=0;lane<2;++lane){
+                    const double x=.05*std::sin((step*512+i)*(.13+lane*.07));
+                    if(dense[(size_t)lane].sample(x)!=packed[(size_t)lane].sample(x)){
+                        std::cerr<<"CARVE coefficient cache / live transition mismatch\n";return 13;
+                    }
+                }
+            }
+        }
+    }
     std::ofstream profile("polyprecision-stage-profile.csv");
     profile<<"rate,block,stage,mean_deadline_fraction\n";
     bool budgetPass=true;

@@ -251,6 +251,13 @@ public:
         const unsigned selectedMask=bandSoloMask_&presentMask;
         const unsigned requestedMask=selectedMask==presentMask?0u:selectedMask;
         if(legacyCarves)legacyCarves->beginBandSoloBlock(requestedMask);
+        // Block-level bypass only when no enabled node or smoothed tail
+        // is running. Legacy and dense reference retain the original scans.
+        if(matrixOptimized_){
+            if(carves&&!carves->hasRunningNodes())carves=nullptr;
+            if(localShapes&&!localShapes->hasRunningNodes())localShapes=nullptr;
+            if(legacyCarves&&!legacyCarves->hasRunningNodes())legacyCarves=nullptr;
+        }
         // All seven selected is the ordinary processed output, not a sum
         // of seven non-complementary audition filters.
         const bool groupAudition=requestedMask!=0&&requestedMask!=allBandsMask;

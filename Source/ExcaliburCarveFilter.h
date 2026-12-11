@@ -1,5 +1,7 @@
 #pragma once
 #include <array>
+#include <bit>
+#include <cstdint>
 #include <algorithm>
 #include <complex>
 #include <cmath>
@@ -106,6 +108,33 @@ inline bool designType(double sr,double hz,double q,double db,int profile,int ty
  }
  out=next;return true;
 }
+// Exact, bounded, instance-local coefficient memoization. Each logical
+// territory/slot gets its own cache line group; audio states are never shared.
+class BellDesignCache {
+ struct Entry {
+    Bell value{};
+    double sr=0.,hz=0.,q=0.,db=0.;
+    int profile=-1,type=-1;
+    bool valid=false;
+ };
+ std::array<std::array<Entry,16>,28> entries_{};
+ static std::uint64_t hash(double x) noexcept {
+    auto v=std::bit_cast<std::uint64_t>(x);
+    v^=v>>33;v*=0xff51afd7ed558ccdULL;v^=v>>33;return v;
+ }
+public:
+ void reset() noexcept {for(auto& group:entries_)for(auto& e:group)e.valid=false;}
+ bool design(int slot,double sr,double hz,double q,double db,int profile,int type,Bell& out) noexcept {
+    if(slot<0||slot>=28)return designType(sr,hz,q,db,profile,type,out);
+    const auto h=hash(hz)^(hash(q)>>7)^(hash(db)>>13)^(hash(sr)>>19)^std::uint64_t(profile+4*type);
+    auto& e=entries_[(size_t)slot][h&15u];
+    if(!e.valid||e.sr!=sr||e.hz!=hz||e.q!=q||e.db!=db||e.profile!=profile||e.type!=type){
+        Bell next;if(!designType(sr,hz,q,db,profile,type,next))return false;
+        e.value=next;e.sr=sr;e.hz=hz;e.q=q;e.db=db;e.profile=profile;e.type=type;e.valid=true;
+    }
+    out=e.value;return true;
+ }
+};
 inline double responseDb(const Bell& b,double sr,double hz) noexcept {
  const Complex z=std::polar(1.,-2*std::numbers::pi*hz/sr),z2=z*z;
  double db=0;for(int i=0;i<b.order;i++){const auto& s=b.sections[i];db+=20*std::log10(std::abs((s.b0+s.b1*z+s.b2*z2)/(1.+s.a1*z+s.a2*z2)));}return db;
@@ -143,11 +172,13 @@ class LiveBell {
  double sr_=0,hz_=0,q_=0,db_=0;int profile_=-1;
  public:
  void reset() noexcept {state_.reset();oldState_.reset();remaining_=0;ready_=false;profile_=-1;}
- bool configure(double sr,double hz,double q,double db,int profile,int type=0) noexcept {
+ bool configure(double sr,double hz,double q,double db,int profile,int type=0,
+                BellDesignCache* cache=nullptr,int slot=-1) noexcept {
   const int key=profile+4*type;
   if(ready_&&sr==sr_&&hz==hz_&&q==q_&&db==db_&&key==profile_)return true;
   if(remaining_>0&&key!=profile_)return true;
-  Bell next;if(!designType(sr,hz,q,db,profile,type,next))return false;
+  Bell next;
+  if(!(cache?cache->design(slot,sr,hz,q,db,profile,type,next):designType(sr,hz,q,db,profile,type,next)))return false;
   if(!ready_){state_.reset();ready_=true;}
   else if(key!=profile_){old_=current_;oldState_=state_;state_.reset();total_=remaining_=std::max(1,int(sr*.020));}
   current_=next;sr_=sr;hz_=hz;q_=q;db_=db;profile_=key;return true;
