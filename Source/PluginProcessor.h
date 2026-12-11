@@ -166,10 +166,16 @@ public:
                  bandTerritoryMeters[3].load(), bandTerritoryMeters[4].load() };
     }
     void setAnalyzerDomain(int domain) noexcept { analyzerDomain_.store(juce::jlimit(0,2,domain)); }
-    // Historical host automation remains stored, but cannot isolate the
-    // output of MATRIX. Explicit BAND solo is a separate audition path.
+    // Historical host routing is kept for legacy sessions only.
     int getMasterDomain() const noexcept {
         return isPolyMatrixActive()?0:juce::roundToInt(masterDomainValue_->load());
+    }
+    // MATRIX edit selection also determines post-cascade audition. All
+    // four EQ stages remain live. MASTER/STEREO monitor the full mix.
+    int getOutputMonitorDomain() const noexcept {
+        if(!isPolyMatrixActive())return getMasterDomain();
+        const int d=getCarveEditDomain();
+        return d==1||d==2?d:0;
     }
     int getAnalyzerDomain() const noexcept { return measuredAnalyzerDomain_.load(); }
     bool wantsInputAnalysis() const noexcept {return inputAnalysis_.load();}

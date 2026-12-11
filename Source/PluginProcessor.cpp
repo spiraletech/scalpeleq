@@ -1121,7 +1121,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     outputTrimSmoother.reset(sampleRate, 0.02);
     masterMidGain_.reset(sampleRate,0.008);
     masterSideGain_.reset(sampleRate,0.008);
-    const int masterDomain=getMasterDomain();
+    const int masterDomain=getOutputMonitorDomain();
     masterMidGain_.setCurrentAndTargetValue(masterDomain==2?0.f:1.f);
     masterSideGain_.setCurrentAndTargetValue(masterDomain==1?0.f:1.f);
     outputTrimSmoother.setCurrentAndTargetValue(toGain(trimValue->load()));
@@ -1908,12 +1908,9 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
     inputPeakDb.store(toDb(inputPeak + 1.0e-9f));
 
     outputTrimSmoother.setTargetValue(toGain(trimValue->load()));
-    // An edit selector alone never changes the mix. Explicit BAND SOLO
-    // retains the original M/S audition character: SIDE hears L-R,
-    // MID hears L+R. All present bands selected normalizes to full mix.
-    const int editDomain=getCarveEditDomain();
-    const int masterDomain=isPolyMatrixActive()&&getAuditionSoloMask()!=0?
-        (editDomain==3?0:editDomain):getMasterDomain();
+    // Post-cascade monitoring restores the original immediate M/S
+    // audition; it never changes, bypasses or clears any EQ bank.
+    const int masterDomain=getOutputMonitorDomain();
     masterMidGain_.setTargetValue(masterDomain==2?0.f:1.f);
     masterSideGain_.setTargetValue(masterDomain==1?0.f:1.f);
     const bool powerOff=hostBypass||bypassValue->load()>=.5f;

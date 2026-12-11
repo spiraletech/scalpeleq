@@ -246,8 +246,8 @@ int main(int argc,char** argv)
             }
         }
         if(same(emptyMaster,bankRasters[3]))return 86;
-        // Switching view must not alter the active bank or any other bank's
-        // visual raster. All four remain in the full audible cascade.
+        // Switching view must not alter any bank's visual raster or DSP
+        // settings. All four stages run before the selected monitor projection.
         juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
         auto measure=[&](double expectedMid,double expectedSide){
             double im=0,is=0,om=0,os=0;
@@ -266,18 +266,26 @@ int main(int argc,char** argv)
                 }
             }
             const double m=10.*std::log10(om/im),s=10.*std::log10(os/is);
-            if(!std::isfinite(m)||!std::isfinite(s)||std::abs(m-expectedMid)>.3||std::abs(s-expectedSide)>.3){
+            const auto matches=[](double actual,double expected){
+                // -144 denotes a rejected lane, not a finite gain target.
+                return expected<=-140.?actual<=-100.:
+                    std::isfinite(actual)&&std::abs(actual-expected)<=.3;
+            };
+            if(!matches(m,expectedMid)||!matches(s,expectedSide)){
                 std::cerr<<"R13.6 actual CARVE MID/SIDE "<<m<<" "<<s<<" expected "<<expectedMid<<" "<<expectedSide<<'\n';return false;
             }
             return true;
         };
-        // A stale legacy output selector must not mute either MATRIX lane.
+        // A stale legacy output parameter must not override the MATRIX
+        // selection. Check actual M/S level with no BAND solo engaged.
         if(!setActual(*p,"master_output_domain",2.f)||p->getMasterDomain()!=0)return 86;
         for(int d=0;d<4;++d){
-            if(!click(names[d])||!same(bankRasters[(size_t)d],raster())||!measure(2.,11.))return 86;
+            if(!click(names[d])||p->getAuditionSoloMask()!=0||
+               p->getOutputMonitorDomain()!=(d==1||d==2?d:0)||
+               !same(bankRasters[(size_t)d],raster())||
+               !measure(d==2?-144.:2.,d==1?-144.:11.))return 86;
         }
-        // Explicit solo must audition the selected M/S component, not the
-        // stereo sum of the selected territory. Ordinary edits stay full mix.
+        // Explicit solo narrows the currently auditioned lane to a BAND.
         const auto audition=[&](int domain){
             double m2=0.,s2=0.;
             for(int n=0;n<96;++n){
@@ -311,7 +319,8 @@ int main(int argc,char** argv)
         }
         if(!click("SIDE"))return 86;
         p->removeCarve(band,0,2);
-        if(p->isCarveOccupied(band,0,2)||!measure(2.,5.))return 86;
+        if(p->isCarveOccupied(band,0,2)||!measure(-144.,5.)||
+           !click("MASTER")||!measure(2.,5.))return 86;
         editor.reset();p->releaseResources();
         std::cout<<"R13.6 active four-domain native raster, CARVE audio and SIDE isolation PASS\n";
     }

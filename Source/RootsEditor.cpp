@@ -2273,8 +2273,9 @@ void BandsEditor::selectMonitorView(MonitorView view){
     // choices are equally exclusive and leave the master button unlit.
     monitorView_=view;
     const int domain=view==MonitorView::mid?1:view==MonitorView::side?2:0;
-    // In MATRIX, editing a different lane must not audition it or change
-    // the full processed signal. MASTER retains its explicit solo override.
+    // MATRIX selection controls the independent edit bank and the final
+    // monitor projection, not the EQ cascade. MASTER clears BAND solo.
+    // Legacy selection retains its historical host-parameter route.
     if(!processor_.isPolyMatrixActive()||view==MonitorView::master)
         processor_.selectMasterMonitor(domain);
     processor_.setCarveEditDomain(view==MonitorView::master?3:domain);
