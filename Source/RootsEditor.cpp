@@ -448,6 +448,50 @@ bool BandsGraph::setBandDomainFromMenu(int bandOrdinal,int domain){
     repaint();
     return (int)loadBandModel().bands[(size_t)bandOrdinal].domain==domain;
 }
+namespace {
+constexpr int addMissingBandMenuBase=300;
+bool restoreBandCandidate(scalpel::bands::Model& model,int slot,double graphHz){
+    if(slot<0||slot>=scalpel::bands::count||model.bands[(size_t)slot].present)return false;
+    // Respect explicit empty-graph placement; never move another band's
+    // magnets just to satisfy a placement request.
+    if(graphHz>0.){
+        auto placed=model;
+        if(placed.addAt(slot,graphHz,model.bands[(size_t)slot].domain)>=0&&placed.valid()){
+            model=placed;return true;
+        }
+    }
+    // Prefer original/nearest free territory. If the rail has closed,
+    // the existing local restoration can reopen only remembered inner
+    // seams, retaining the minimum widths and all unrelated geometry.
+    return model.restoreInFreeGap(slot)||model.restore(slot);
+}
+}
+bool BandsGraph::canRestoreBandFromMenu(int bandOrdinal,double graphHz) const{
+    auto model=loadBandModel();
+    return restoreBandCandidate(model,bandOrdinal,graphHz);
+}
+bool BandsGraph::restoreBandFromMenu(int bandOrdinal,double graphHz){
+    auto model=loadBandModel();
+    if(!restoreBandCandidate(model,bandOrdinal,graphHz))return false;
+    storeBandModel(model);
+    if(!loadBandModel().bands[(size_t)bandOrdinal].present)return false;
+    selectNode(bandOrdinal*2);
+    responseOverlayValid_=false;
+    repaint();return true;
+}
+void BandsGraph::appendMissingBandMenu(juce::PopupMenu& menu,double graphHz) const{
+    const auto model=loadBandModel();
+    juce::PopupMenu missing;
+    missing.setLookAndFeel(&getLookAndFeel());
+    int count=0;
+    for(int band=0;band<scalpel::bands::count;++band){
+        if(model.bands[(size_t)band].present)continue;
+        missing.addItem(addMissingBandMenuBase+band,"BAND "+juce::String(band+1),
+                        canRestoreBandFromMenu(band,graphHz));
+        ++count;
+    }
+    if(count>0)menu.addSubMenu("ADD BAND",missing);
+}
 void BandsGraph::showBandTerritoryMenu(int bandOrdinal,juce::Component& button){
     selectNode(juce::jlimit(0,6,bandOrdinal)*2);
     popup(&button);
@@ -1279,11 +1323,16 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
         menu.addItem(2120,"120 dB — Deep",true,current==120);
         menu.addItem(2144,"144 dB — Forensic",true,current==144);
         menu.addSubMenu("DISPLAY RANGE: "+juce::String(current)+" dB",range);
+        const double graphHz=area().contains(e.position)?xToFreq(e.position.x):0.;
+        appendMissingBandMenu(menu,graphHz);
         juce::Component::SafePointer<BandsGraph> safe(this);
         const auto screen=e.getScreenPosition();
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
-            .withTargetScreenArea({screen.x,screen.y,1,1}),[safe](int id){
+            .withTargetScreenArea({screen.x,screen.y,1,1}),[safe,graphHz](int id){
                 if(safe==nullptr)return;
+                if(id>=addMissingBandMenuBase&&id<addMissingBandMenuBase+7){
+                    safe->restoreBandFromMenu(id-addMissingBandMenuBase,graphHz);return;
+                }
                 if(id==2060||id==2120||id==2144)id-=1000;
                 if(id<1024||id>1144)return;
                 change(safe->processor_,"analyze_display_range",float(id-1000));safe->repaint();
@@ -1328,6 +1377,21 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
     if(e.mods.isPopupMenu()){
         const int interior=hit>=0?hit/2:hitBandInterior(e.position);
         if(interior>=0){selectNode(interior*2);popup(nullptr,e.getScreenPosition());}
+        else if(area().contains(e.position)){
+            // Empty rail is a first-class context target, not a dead zone.
+            juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+            const double graphHz=xToFreq(e.position.x);
+            appendMissingBandMenu(menu,graphHz);
+            if(menu.getNumItems()>0){
+                const auto screen=e.getScreenPosition();
+                juce::Component::SafePointer<BandsGraph> safe(this);
+                menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
+                    .withTargetScreenArea({screen.x,screen.y,1,1}),[safe,graphHz](int id){
+                        if(safe!=nullptr&&id>=addMissingBandMenuBase&&id<addMissingBandMenuBase+7)
+                            safe->restoreBandFromMenu(id-addMissingBandMenuBase,graphHz);
+                    });
+            }
+        }
         return;
     }
     dragging_=hit;
@@ -1535,11 +1599,11 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
         menu.addItem(71,"REMOVE CARVE C"+juce::String(slot_+1));
         menu.addSeparator();
         menu.addItem(3,"REMOVE BAND");
+        appendMissingBandMenu(menu,0.);
         menu.addItem(30,"MUTE",true,pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(bandOrdinal))>=.5f);
     }else{
         if(bandButton==nullptr)return;
-        auto trial=model;
-        menu.addItem(6,"ADD BAND",trial.restoreInFreeGap(bandOrdinal));
+        menu.addItem(6,"ADD BAND",canRestoreBandFromMenu(bandOrdinal));
     }
     const juce::Component::SafePointer<BandsGraph> safe(this);
     auto options=juce::PopupMenu::Options().withTargetComponent(
@@ -1560,6 +1624,10 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
     menu.showMenuAsync(options,[safe,bandOrdinal,magnetNode,menuPeer,menuDomain,menuSlot,menuHz,menuRevision](int id){
             if(safe==nullptr||id<=0)return;
             auto& graph=*safe;
+            if(id==6){graph.restoreBandFromMenu(bandOrdinal);return;}
+            if(id>=addMissingBandMenuBase&&id<addMissingBandMenuBase+7){
+                graph.restoreBandFromMenu(id-addMissingBandMenuBase);return;
+            }
             if(id>=80&&id<96){
                 if(graph.processor_.getCarveEditDomain()!=menuDomain||graph.processor_.getCarveRouteRevision()!=menuRevision)return;
                 const auto layout=graph.loadBandModel();if(!layout.bands[(size_t)bandOrdinal].present)return;
@@ -1588,10 +1656,8 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
                 if(id==40){if(!layout.releaseMagnet(bandOrdinal,anchor))return;}
                 else if(!layout.insertAtSeam(id-50,bandOrdinal,anchor))return;
             }else if(id==3)layout.remove(bandOrdinal);
-            else if(id==6){if(!layout.restoreInFreeGap(bandOrdinal))return;}
             else return;
             graph.storeBandModel(layout);
-            if(id==6)graph.selectNode(bandOrdinal*2);
             if(id>=50&&id<57)graph.selectNode((id-50)*2);
             graph.repaint();
         });

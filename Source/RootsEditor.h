@@ -279,6 +279,10 @@ public:
     juce::Point<float> magnetDisplayPoint(int node) const {return boundaryPoint(juce::jlimit(0,13,node),loadBandModel());}
     void selectNode(int node);
     void showBandTerritoryMenu(int bandOrdinal,juce::Component& button);
+    // Shared right-click command for a numbered button or graph menu.
+    bool restoreBandFromMenu(int bandOrdinal,double graphHz=0.);
+    bool canRestoreBandFromMenu(int bandOrdinal,double graphHz=0.) const;
+    void appendMissingBandMenu(juce::PopupMenu&,double graphHz) const;
     bool toggleBandMuteFromMenu(int bandOrdinal);
     bool setBandDomainFromMenu(int bandOrdinal,int domain);
     surgery::SpectralSnapshot spectralMetrics() const noexcept {

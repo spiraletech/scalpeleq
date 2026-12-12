@@ -284,6 +284,31 @@ int main(int argc,char** argv)
             }
         }
         if(same(emptyMaster,bankRasters[3]))return 86;
+        // All numbered menu commands use the same restoration transaction.
+        // Verify removal and both button/graph paths without altering any
+        // of the four banks' CARVE memories, for every slot including ends.
+        for(int removed=0;removed<7;++removed){
+            const auto original=p->magneticBandModel();
+            auto layout=original;layout.remove(removed);p->setMagneticBandModel(layout);
+            if(p->magneticBandModel().bands[(size_t)removed].present||
+               !graph->canRestoreBandFromMenu(removed)||!graph->restoreBandFromMenu(removed))return 89;
+            const auto restored=p->magneticBandModel();
+            if(!restored.valid()||!restored.bands[(size_t)removed].present)return 89;
+            for(int b=0;b<7;++b)
+                if(restored.bands[(size_t)b].left!=original.bands[(size_t)b].left||
+                   restored.bands[(size_t)b].right!=original.bands[(size_t)b].right)return 89;
+            layout=restored;layout.remove(removed);p->setMagneticBandModel(layout);
+            const auto& old=layout.bands[(size_t)removed];
+            if(!graph->restoreBandFromMenu(removed,std::sqrt(old.left*old.right))||
+               !p->magneticBandModel().valid())return 89;
+            // Explicit graph placement can choose different legal edges;
+            // restore fixture geometry before the original audio test.
+            p->setMagneticBandModel(original);
+            for(int d=0;d<4;++d)
+                if(std::abs(p->apvts.getRawParameterValue(p->polyCarveId(band,0,d,"gain_db"))->load()-gains[(size_t)d])>.011f)return 89;
+        }
+        if(!click("BAND 5")||!click("MASTER")||!same(bankRasters[3],raster()))return 89;
+        std::cout<<"R13.6F restore all seven band menu commands; non-overlap and all four CARVE memories PASS\n";
         // Switching view must not alter any bank's visual raster or DSP
         // settings. All four stages run before the selected monitor projection.
         juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
