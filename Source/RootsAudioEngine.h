@@ -271,6 +271,15 @@ public:
         // Retain the full legacy and final-stage audition/measurement path.
         const bool measureAudition=!matrixOptimized_||matrixFinalStage_||
             groupAudition||normalSoloMix_!=1.0||soloFadeLeft_>0;
+        // Intermediate stages normally skip suppression. Independent
+        // MONO activates only the affected stage, including its fade tail.
+        bool suppressTerritories=!matrixOptimized_||matrixFinalStage_;
+        if(!suppressTerritories)for(int band=0;band<kTerritories;++band){
+            const auto& node=nodes_[(size_t)(band*2)];
+            if(bandTerritoryMono_[(size_t)band]||node.monoMix>1.e-8||node.muteSideActive){
+                suppressTerritories=true;break;
+            }
+        }
         double sumL=0.0,sumR=0.0,sumCross=0.0,sumM=0.0,sumS=0.0;
         double greatestGr=0.0;
         std::array<double,kTerritories> blockBandTerritoryPeak{};
@@ -395,7 +404,7 @@ public:
             // its audible width change extends throughout the actual band
             // boundaries, not just the narrower colour/compressor tap.
             // Continuous notch state + 10 ms wet smoothing prevent clicks.
-            if(!matrixOptimized_||matrixFinalStage_)
+            if(suppressTerritories)
             for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
                 auto& node=nodes_[(size_t)(bandOrdinal*2)];
                 const double muted=node.presenceMix*node.muteMix;

@@ -147,6 +147,10 @@ public:
 #endif
         return polyBandId(band,getCarveEditDomain(),suffix);
     }
+    juce::String editBandSwitchId(int band,const juce::String& suffix) const {
+        return isPolyMatrixActive()?polyBandId(band,getCarveEditDomain(),suffix):
+                                    bandTerritoryControlId(band,suffix);
+    }
     unsigned getCarveRouteRevision() const noexcept {return carveRouteRevision_.load();}
     float getEditCarveGainDb(int band,int slot) const;
     bool isCarveOccupied(int band,int slot,int domain) const;
@@ -273,7 +277,7 @@ private:
     std::array<std::array<std::atomic<float>*,10>,84> omnisCarveParameters_{};
     std::array<std::atomic<int>,28> legacyCarveRoute_{};
     std::array<std::atomic<int>,numSections> polyBandLegacyDomain_{};
-    std::array<std::array<std::atomic<float>*,7>,28> polyBandParameters_{};
+    std::array<std::array<std::atomic<float>*,12>,28> polyBandParameters_{};
     std::array<std::array<std::atomic<float>*,10>,28> polyMasterCarveParameters_{};
     std::unique_ptr<excalibur::poly::Matrix> polyMatrix_;
     std::atomic<bool> polyMatrixEnabled_{false};
@@ -310,6 +314,7 @@ private:
     prism::bands::v2::Engine bandTerritoriesEngine;
     std::array<std::atomic<float>*,numSections> decayParameters_{};
     excalibur::orca::NativeDecay decay_;
+    std::unique_ptr<std::array<excalibur::orca::NativeDecay,4>> polyDecay_;
     void resetTrackOwners() noexcept;
     surgery::CarveEngine carveEngine, signedCarveEngine, localShapeEngine_;
     std::array<std::atomic<float>, numSections> stereoActivity {};

@@ -407,8 +407,9 @@ void BandsGraph::bindCarveRepaints(){
         observe(processor_.editBandId(bandOrdinal,"gain_db"));
         observe(PRISMVSTAudioProcessor::bandMuteId(bandOrdinal));
         observe("surgery_root"+juce::String(bandOrdinal+1)+"_rgb");
-        for(const auto* field:{"on","present","domain"})
+        for(const auto* field:{"present","domain"})
             observe(PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,field));
+        observe(processor_.editBandSwitchId(bandOrdinal,"on"));
         for(const auto* field:{"dynamics_mode","comp_offset","band_q"})
             observe(processor_.editBandId(bandOrdinal,field));
     }
@@ -609,7 +610,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     for(int bandOrdinal=0;bandOrdinal<scalpel::bands::count;++bandOrdinal) {
         const auto& band=bandModel.bands[(size_t)bandOrdinal];
         if(!band.present||(soloMask!=0&&!(soloMask&(1u<<bandOrdinal)))||pval(processor_.apvts,
-            PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"on"))<0.5f)continue;
+            processor_.editBandSwitchId(bandOrdinal,"on"))<0.5f)continue;
         const float x1=freqToX((float)band.left);
         const float x2=freqToX((float)band.right);
         const auto warning=peakWarnings_[(size_t)bandOrdinal];
@@ -859,7 +860,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const auto rid=[selectedBandTerritory](const char* id){
         return PRISMVSTAudioProcessor::bandTerritoryControlId(selectedBandTerritory,id);
     };
-    const bool bandEnabled=selectedPresent&&pval(processor_.apvts,rid("on"))>=.5f;
+    const bool bandEnabled=selectedPresent&&pval(processor_.apvts,processor_.editBandSwitchId(selectedBandTerritory,"on"))>=.5f;
     const bool bandMuted=selectedPresent&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(selectedBandTerritory))>=.5f;
     const double gain=pval(processor_.apvts,processor_.editBandId(selectedBandTerritory,"gain_db"));
     const bool showResponse=selectedPresent&&!bandMuted;
@@ -875,7 +876,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         k[0]=sr;k[1]=getWidth();k[2]=getHeight();k[3]=selectedBandTerritory;
         k[4]=bounds.left;k[5]=bounds.right;k[6]=slot_;k[7]=mode_;
         k[8]=pval(processor_.apvts,processor_.editBandId(band,"gain_db"));
-        k[9]=bounds.present&&pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(band,"on"))>=.5f;
+        k[9]=bounds.present&&pval(processor_.apvts,processor_.editBandSwitchId(band,"on"))>=.5f;
         k[10]=overlayScale;
         k[11]=bounds.present;
         k[28]=pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(band))>=.5f;
@@ -1111,9 +1112,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         const auto magnet=boundaryPoint(i,bandModel);
         const float x=magnet.x,y=magnet.y;
         const bool enabled=pval(processor_.apvts,
-            PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"on"))>=0.5f;
+            processor_.editBandSwitchId(bandOrdinal,"on"))>=0.5f;
         const bool solo=pval(processor_.apvts,
-             PRISMVSTAudioProcessor::bandTerritorySoloId(bandOrdinal))>=0.5f;
+             processor_.editBandSwitchId(bandOrdinal,"solo"))>=0.5f;
         // Vertical guides represent frequency boundaries, not gain movements.
         const auto col=bandOrdinal==selectedBandTerritory&&peakWarnings_[(size_t)bandOrdinal]>0.f?
             juce::Colour(0xffff4f38):
@@ -1125,7 +1126,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         if(std::abs(x-guideX)>10.5f){g.setColour(col.withAlpha(.55f));g.drawLine(guideX,y,x,y,1.f);}
         const auto disabled=juce::Colour(polished?0xff49545b:0xff6d6056);
         if(linked.band>=0){
-            const bool partnerEnabled=pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(linked.band,"on"))>=.5f;
+            const bool partnerEnabled=pval(processor_.apvts,processor_.editBandSwitchId(linked.band,"on"))>=.5f;
             const auto own=enabled?col:disabled;
             const auto partner=partnerEnabled?colour(linked.band):disabled;
             const auto leftColour=anchor==scalpel::bands::Anchor::right?own:partner;
@@ -1160,7 +1161,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         if(!territory.present)continue;
         const bool focused=band==selectedBandTerritory;
         const auto tint=colour(band).brighter(.25f);
-        const bool audible=pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(band,"on"))>=.5f
+        const bool audible=pval(processor_.apvts,processor_.editBandSwitchId(band,"on"))>=.5f
             &&pval(processor_.apvts,PRISMVSTAudioProcessor::bandMuteId(band))<.5f;
         for(int slot=0;slot<surgery::ui::kSlotsPerBand;++slot){
             const auto id=[this,band,slot](const char* field){return processor_.editCarveId(band,slot,field);};
@@ -2070,6 +2071,16 @@ void BandsEditor::bindNode(int n){
     detectorA_=std::make_unique<ComboA>(processor_.apvts,bank("detector"),detector_);
     gainA_=std::make_unique<SliderA>(processor_.apvts,
        bank("gain_db"),gain_);
+    // Display the selected bank's actual signed parameter, never a
+    // cumulative output level or stale normalized rotary position.
+    gain_.setNumDecimalPlacesToDisplay(2);
+    gain_.setTextValueSuffix(" dB");
+    gain_.textFromValueFunction=[](double db){
+        return (db>0?juce::String("+"):juce::String())+juce::String(std::abs(db)<.005?0.:db,2);
+    };
+    gain_.valueFromTextFunction=[](const juce::String& text){return text.getDoubleValue();};
+    gain_.setDoubleClickReturnValue(true,0.);
+    gain_.updateText();
 
     thresholdA_=std::make_unique<ExcaliburCompAttachment>(*processor_.apvts.getParameter(bank("comp_offset")),threshold_);
     threshold_.textFromValueFunction=[](double db){
@@ -2080,13 +2091,14 @@ void BandsEditor::bindNode(int n){
     threshold_.setTextValueSuffix(" dB");
     threshold_.updateText();
     limitAmountA_=std::make_unique<SliderA>(processor_.apvts,bank("limit_amount"),limitAmount_);
-    phaseA_=std::make_unique<ButtonA>(processor_.apvts,rid("decay"),phase_);
-    limitA_=std::make_unique<ButtonA>(processor_.apvts,rid("limit_on"),limit_);
-    monoA_=std::make_unique<ButtonA>(processor_.apvts,rid("mono"),mono_);
+    const auto sw=[this](const char* field){return processor_.editBandSwitchId(node_/2,field);};
+    phaseA_=std::make_unique<ButtonA>(processor_.apvts,sw("decay"),phase_);
+    limitA_=std::make_unique<ButtonA>(processor_.apvts,sw("limit_on"),limit_);
+    monoA_=std::make_unique<ButtonA>(processor_.apvts,sw("mono"),mono_);
     // ON/OFF issue explicit parameter commands; a ButtonAttachment would
     // also write its toggle state on click and race that command.
     soloA_=std::make_unique<ButtonA>(processor_.apvts,
-        PRISMVSTAudioProcessor::bandTerritorySoloId(node_/2),solo_);
+        sw("solo"),solo_);
     selection_.setText("BAND "+juce::String(node_/2+1)+
         "  /  CARVE "+juce::String(carveSlot_+1),juce::dontSendNotification);
     bindCarve();
@@ -2203,7 +2215,7 @@ void BandsEditor::setMode(int next){
 void BandsEditor::setSelectedEnabled(bool carve,bool enabled){
     if(carve&&enabled)processor_.setCarveOccupied(node_/2,carveSlot_,processor_.getCarveEditDomain());
     const auto id=carve?processor_.editCarveId(node_/2,carveSlot_,"on"):
-                        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"on");
+                        processor_.editBandSwitchId(node_/2,"on");
     if(auto* parameter=processor_.apvts.getParameter(id)){
         const float value=enabled?1.f:0.f;
         if(parameter->convertFrom0to1(parameter->getValue())!=value){
@@ -2247,7 +2259,7 @@ void BandsEditor::updateBandTerritoryButtons(){
         button.advanceAura(nowMs);
         const float peakDb=processor_.getBandPeakDb(bandOrdinal);
         const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
-        const bool limit=pval(processor_.apvts,PRISMVSTAudioProcessor::bandTerritoryControlId(bandOrdinal,"limit_on"))>=.5f;
+        const bool limit=pval(processor_.apvts,processor_.editBandSwitchId(bandOrdinal,"limit_on"))>=.5f;
         if(!powered)peakWarningUntilMs_[(size_t)bandOrdinal]=0.;
         else if(fresh&&peakDb>=-0.01f)peakWarningUntilMs_[(size_t)bandOrdinal]=nowMs+750.0;
         else if(fresh&&limit&&peakDb<=-.3f)peakWarningUntilMs_[(size_t)bandOrdinal]=0.;
@@ -2345,7 +2357,7 @@ void BandsEditor::selectMonitorView(MonitorView view){
     monitorView_=view;
     const int domain=view==MonitorView::mid?1:view==MonitorView::side?2:0;
     // MATRIX selection controls the independent edit bank and the final
-    // monitor projection, not the EQ cascade. MASTER clears BAND solo.
+    // monitor projection, not the EQ cascade. SOLO recalls per bank.
     // Legacy selection retains its historical host-parameter route.
     if(!processor_.isPolyMatrixActive()||view==MonitorView::master)
         processor_.selectMasterMonitor(domain);
@@ -2430,7 +2442,7 @@ void BandsEditor::timerCallback(){
     const auto& phaseBand=layout.bands[(size_t)(node_/2)];
     const bool trackAvailable=phaseBand.present;
     const bool trackRequested=pval(processor_.apvts,
-        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"decay"))>=.5f;
+        processor_.editBandSwitchId(node_/2,"decay"))>=.5f;
     phase_.setEnabled(trackAvailable);
     phase_.setToggleState(trackAvailable&&trackRequested,juce::dontSendNotification);
     // Button hover remains empty under the protected no-tooltip contract.
@@ -2442,7 +2454,7 @@ thresholdLabel_.setText("COMP CONTROL",
     // The full frequency dial preserves parked values during geometry edits.
     carveOn_.setButtonText("ON");
     const bool bandOn=pval(processor_.apvts,
-        PRISMVSTAudioProcessor::bandTerritoryControlId(node_/2,"on"))>=.5f;
+        processor_.editBandSwitchId(node_/2,"on"))>=.5f;
     on_.setToggleState(bandOn,juce::dontSendNotification);
     off_.setToggleState(!bandOn,juce::dontSendNotification);
     const bool carveOn=pval(processor_.apvts,

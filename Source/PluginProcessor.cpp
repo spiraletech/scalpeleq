@@ -396,9 +396,9 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
         for(int field=0;field<10;++field)
             omnisCarveParameters_[(size_t)((band*4+slot)*3+bank)][(size_t)field]=
                 apvts.getRawParameterValue(carveBankId(band,slot,bank,omnisFields[field]));
-    constexpr const char* polyFields[]{"gain_db","band_q","comp_offset","dynamics_mode","comp_ratio","detector","limit_amount"};
+    constexpr const char* polyFields[]{"gain_db","band_q","comp_offset","dynamics_mode","comp_ratio","detector","limit_amount","mono","solo","decay","limit_on","on"};
     for(int band=0;band<7;++band)for(int bank=0;bank<4;++bank)
-        for(int field=0;field<7;++field)
+        for(int field=0;field<12;++field)
             polyBandParameters_[(size_t)(band*4+bank)][(size_t)field]=apvts.getRawParameterValue(polyBandBankId(band,bank,polyFields[field]));
     for(int band=0;band<7;++band)for(int slot=0;slot<4;++slot)
         for(int field=0;field<10;++field)
@@ -483,10 +483,15 @@ int PRISMVSTAudioProcessor::getActiveSoloSection() const noexcept
 unsigned PRISMVSTAudioProcessor::getBandSoloMask() const noexcept
 {
     unsigned mask=0;
-    for(int band=0;band<numSections;++band)
-        if(bandTerritoryParameters[(size_t)band].values[16]->load()>=0.5f
-           &&bandTerritoryParameters[(size_t)band].values[11]->load()>=0.5f)
-            mask|=1u<<band;
+    const bool matrix=isPolyMatrixActive();
+    const int domain=getCarveEditDomain();
+    for(int band=0;band<numSections;++band){
+        if(bandTerritoryParameters[(size_t)band].values[16]->load()<.5f)continue;
+        const int bank=excalibur::routing::polyStorage(polyBandLegacyDomain_[(size_t)band].load(),domain);
+        const auto* solo=matrix?polyBandParameters_[(size_t)(band*4+bank)][8]:
+                               bandTerritoryParameters[(size_t)band].values[11];
+        if(solo->load()>=.5f)mask|=1u<<band;
+    }
     return mask;
 }
 
@@ -507,7 +512,10 @@ void PRISMVSTAudioProcessor::selectMasterMonitor(int domain)
             p->beginChangeGesture();p->setValueNotifyingHost(normalized);p->endChangeGesture();
         }
     };
-    for(int band=0;band<numSections;++band)assign(bandTerritorySoloId(band),0.f);
+    // MASTER is an independent audition bank. Never clear another
+    // bank's SOLO memory merely because its selector lost focus.
+    if(!isPolyMatrixActive())
+        for(int band=0;band<numSections;++band)assign(bandTerritorySoloId(band),0.f);
     assign("master_output_domain",(float)juce::jlimit(0,2,domain));
 }
 void PRISMVSTAudioProcessor::parameterChanged(const juce::String& parameterID, float newValue)
@@ -590,7 +598,10 @@ void PRISMVSTAudioProcessor::setMagneticBandModel(const scalpel::bands::Model& m
         assign(magneticFrequencyParameterIds[(size_t)(bandOrdinal*2)],(float)band.left);
         assign(magneticFrequencyParameterIds[(size_t)(bandOrdinal*2+1)],(float)band.right);
         assign(magneticStateParameterIds[(size_t)(bandOrdinal*4+1)],(float)band.domain);
-        if(!band.present)assign(bandSoloParameterIds[(size_t)bandOrdinal],0.f);
+        if(!band.present){
+            assign(bandSoloParameterIds[(size_t)bandOrdinal],0.f);
+            for(int bank=1;bank<4;++bank)assign(polyBandBankId(bandOrdinal,bank,"solo"),0.f);
+        }
         assign(magneticStateParameterIds[(size_t)(bandOrdinal*4)],band.present?1.f:0.f);
         for(int anchor=0;anchor<2;++anchor){
             const auto connection=band.links[(size_t)anchor];
@@ -693,8 +704,8 @@ void PRISMVSTAudioProcessor::reconcileExclusiveSolo()
 
 void PRISMVSTAudioProcessor::resetTrackOwners() noexcept
 {
-    // Called with host audio quiescent.
     decay_.reset();
+    if(polyDecay_)for(auto& engine:*polyDecay_)engine.reset();
 }
 
 void PRISMVSTAudioProcessor::releaseResources()
@@ -1103,6 +1114,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout PRISMVSTAudioProcessor::crea
         p.push_back(std::make_unique<juce::AudioParameterChoice>(id("steepness"),name+"Steepness",juce::StringArray{"CLASSIC","PRECISE","STEEP","SURGICAL"},0));
         p.push_back(std::make_unique<juce::AudioParameterChoice>(id("filter_type"),name+"Type",filterTypes,0));
     }
+    // Append only: do not shift any previously registered parameter.
+    for(int band=0;band<numSections;++band)for(int bank=1;bank<4;++bank){
+        const auto prefix="BAND "+juce::String(band+1)+" Poly Bank "+juce::String(bank)+" ";
+        for(const auto* field:{"mono","solo","decay","limit_on","on"})
+            p.push_back(std::make_unique<juce::AudioParameterBool>(
+                juce::ParameterID{polyBandBankId(band,bank,field),1},prefix+field,
+                juce::String(field)=="on"));
+    }
     return { p.begin(), p.end() };
 }
 
@@ -1141,6 +1160,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     if(polyMatrix_)polyMatrix_->prepare(sampleRate);
     // Fixed-storage DECAY; no detection worker is required.
     decay_.prepare(sampleRate);
+    if(polyDecay_)for(auto& engine:*polyDecay_)engine.prepare(sampleRate);
     carveEngine.prepare(sampleRate);
     signedCarveEngine.prepare(sampleRate);
     localShapeEngine_.prepare(sampleRate);
@@ -1659,6 +1679,7 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
 void PRISMVSTAudioProcessor::setPolyMatrixForDiagnostics(bool enabled,bool upgradeLegacyOnRecall)
 {
     if(enabled&&!polyMatrix_)polyMatrix_=std::make_unique<excalibur::poly::Matrix>();
+    if(enabled&&!polyDecay_)polyDecay_=std::make_unique<std::array<excalibur::orca::NativeDecay,4>>();
     polyUpgradeLegacyOnRecall_=enabled&&upgradeLegacyOnRecall;
     // Storage stays alive for the complete instance lifetime. Recall changes
     // only the atomic mode, not ownership of realtime state.
@@ -1672,6 +1693,7 @@ void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,
     auto& matrix=*polyMatrix_;
     analyzerChunkSoloMixed_=matrix.soloMask()!=soloMask||matrix.soloTransitionSamplesRemaining()>0;
     matrix.setSoloMask(soloMask);
+    const bool decayPowered=bypassMix.getCurrentValue()<1.f||bypassMix.getTargetValue()<1.f;
     constexpr std::array<double,8> ratios{0,2,3,4,6,8,12,20};
     for(int band=0;band<7;++band){
         const auto& b=layout.bands[(size_t)band];
@@ -1681,7 +1703,7 @@ void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,
             const int bank=excalibur::routing::polyStorage(legacy,d);
             const auto& v=polyBandParameters_[(size_t)(band*4+bank)];
             Config c;
-            c.present=b.present;c.enabled=shared[2]->load()>=.5f;
+            c.present=b.present;c.enabled=v[11]->load()>=.5f;
             c.muted=bandMuteParameters[(size_t)band]->load()>=.5f;
             const int mode=juce::roundToInt(v[3]->load());
             c.comp=mode==2?Compressor::dynamics176E:mode==3?Compressor::dynamicsCE1B:Compressor::off;
@@ -1690,12 +1712,14 @@ void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,
             c.detector=static_cast<Detector>(juce::jlimit(0,3,juce::roundToInt(v[5]->load())));
             // Shared PHASE applies once, in the legacy assigned stereo layer.
             c.phase=d==0&&(int)b.domain==0&&shared[13]->load()>=.5f;
-            // Shared LIMIT gate, with its default amount applied only once.
+            // Each enabled bank owns its optical leveler and MONO switch.
             const auto amount=v[6]->load();
-            c.limit=shared[15]->load()>=.5f?
-                (amount>.001f?juce::jlimit(0.f,1.f,amount*.01f):(d==legacy?.35f:0.f)):0.f;
+            c.limit=v[10]->load()>=.5f?
+                (amount>.001f?juce::jlimit(0.f,1.f,amount*.01f):.35f):0.f;
             matrix.configureBand(d,band,b.left,b.right,c,v[0]->load(),v[1]->load(),
-                                 shared[1]->load()>=.5f,static_cast<Domain>(b.domain));
+                                 v[7]->load()>=.5f,static_cast<Domain>(b.domain),true);
+            (*polyDecay_)[(size_t)d].configure(band,b.left,b.right,(int)excalibur::poly::Matrix::physical(d),
+                decayPowered&&c.present&&c.enabled&&!c.muted&&v[9]->load()>=.5f);
             for(int slot=0;slot<4;++slot){
                 const auto& cv=d==3?polyMasterCarveParameters_[(size_t)(band*4+slot)]:
                     omnisCarveParameters_[(size_t)((band*4+slot)*3+
@@ -1709,9 +1733,13 @@ void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,
             }
         }
     }
-    if(buffer.getNumChannels()>=2)
-        matrix.process(buffer.getWritePointer(0),buffer.getWritePointer(1),(size_t)buffer.getNumSamples(),
-                       decay_.needsProcessing()?&decay_:nullptr);
+    if(buffer.getNumChannels()>=2){
+        for(int d=0;d<4;++d){
+            auto& track=(*polyDecay_)[(size_t)d];
+            matrix.processStageForDiagnostics(d,buffer.getWritePointer(0),buffer.getWritePointer(1),
+                (size_t)buffer.getNumSamples(),track.needsProcessing()?&track:nullptr,true);
+        }
+    }
 }
 
 void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch)
@@ -1761,14 +1789,14 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     bandTerritoriesEngine.setMono(false);
     analyzerChunkSoloMixed_=bandTerritoriesEngine.bandSoloMask()!=soloMask||bandTerritoriesEngine.soloTransitionSamplesRemaining()>0;
     bandTerritoriesEngine.setBandSoloMask(soloMask);
+    const bool usePoly=isPolyMatrixActive();
     const bool decayPowered=bypassMix.getCurrentValue()<1.f||bypassMix.getTargetValue()<1.f;
-    for(int i=0;i<numSections;++i){
+    if(!usePoly)for(int i=0;i<numSections;++i){
         const auto& band=layout.bands[(size_t)i];
         decay_.configure(i,band.left,band.right,(int)band.domain,
             decayPowered&&band.present&&bandTerritoryParameters[(size_t)i].values[2]->load()>=.5f
             &&bandMuteParameters[(size_t)i]->load()<.5f&&decayParameters_[(size_t)i]->load()>=.5f);
     }
-    const bool usePoly=isPolyMatrixActive();
     if(usePoly){
         processPolyMatrix(buffer,soloMask);
     }else{
@@ -1877,7 +1905,7 @@ void PRISMVSTAudioProcessor::resetWetPathForWake() noexcept
     carveEngine.prepare(currentSampleRate);
     signedCarveEngine.prepare(currentSampleRate);
     localShapeEngine_.prepare(currentSampleRate);
-    decay_.reset();
+    resetTrackOwners();
     for(auto& section:sectionStates)section={};
     for(auto& pair:splitters)for(auto& filter:pair)filter.reset();
     for(auto& bank:compensators)for(auto& pair:bank)for(auto& filter:pair)filter.reset();
@@ -1932,7 +1960,7 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
     {
         int count=juce::jmin(capacity,buffer.getNumSamples()-offset);
         if(powerOff&&bypassMix.getCurrentValue()>=1.f){
-            if(!wetAsleep_){decay_.reset();wetAsleep_=true;}
+            if(!wetAsleep_){resetTrackOwners();wetAsleep_=true;}
             // No wet DSP or FFT input while fully powered off.
             analyzerTransport_.skip(count);previousAnalyzerSource_=-1;
             outputTrimSmoother.skip(count);masterMidGain_.skip(count);masterSideGain_.skip(count);
@@ -1952,7 +1980,7 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
         const bool bypassed=bypassMix.getCurrentValue()>=1.f;
         if (modern) processBandsEngine(chunk, bandPeakEpoch);
         else {
-            decay_.reset();
+            resetTrackOwners();
             processSevenSectionEngine(chunk);
         }
         const unsigned capturedSolo=modern?bandTerritoriesEngine.bandSoloMask():getAuditionSoloMask();
@@ -1997,7 +2025,7 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
         }
     }
     if(powerOff&&bypassMix.getCurrentValue()>=1.f){
-        if(!wetAsleep_){decay_.reset();wetAsleep_=true;}
+        if(!wetAsleep_){resetTrackOwners();wetAsleep_=true;}
         // Discard the final partially powered analyzer window immediately.
         if(previousAnalyzerSource_>=0){analyzerTransport_.skip(1);previousAnalyzerSource_=-1;}
         for(auto& values:bandDynamics_){values[0].store(-144.f);values[1].store(0.f);values[2].store(0.f);}
@@ -2217,6 +2245,14 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
                 for(int bank=1;bank<4;++bank)
                     for(const auto* field:{"gain_db","band_q","comp_offset","dynamics_mode","comp_ratio","detector","limit_amount"})
                         fillPolyDefault(polyBandBankId(band,bank,field));
+                for(int bank=1;bank<4;++bank)
+                    for(const auto* field:{"mono","solo","decay","limit_on","on"}){
+                        const auto id=polyBandBankId(band,bank,field);
+                        // Previously ON/OFF was shared. Preserve old bypass
+                        // in every new bank when that flag did not yet exist.
+                        if(juce::String(field)=="on")addDefault(id,value(bandTerritoryControlId(band,"on"),1.));
+                        else fillPolyDefault(id);
+                    }
                 for(int slot=0;slot<4;++slot)
                     for(const auto* field:{"on","hz","depth","q","threshold","dynamic","gain_db","occupied","steepness","filter_type"})
                         fillPolyDefault(carveBankId(band,slot,3,field));

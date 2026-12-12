@@ -93,7 +93,7 @@ int main(int argc,char** argv)
         auto pOwner=std::make_unique<PRISMVSTAudioProcessor>(); auto& p=*pOwner;
         juce::StringArray ids;
         for(int band=0;band<7;++band)for(int domain=0;domain<4;++domain){
-            for(const auto* field:{"gain_db","band_q","comp_offset","dynamics_mode","comp_ratio","detector","limit_amount"}){
+            for(const auto* field:{"gain_db","band_q","comp_offset","dynamics_mode","comp_ratio","detector","limit_amount","mono","solo","decay","limit_on","on"}){
                 const auto id=p.polyBandId(band,domain,field);
                 if(ids.contains(id)||!p.apvts.getParameter(id)){std::cerr<<"R13.1 BAND ID alias or missing field\n";return 82;}
                 ids.add(id);
@@ -370,9 +370,12 @@ int main(int argc,char** argv)
             }
             return true;
         };
-        if(!click("SIDE")||!setActual(*p,PRISMVSTAudioProcessor::bandTerritorySoloId(band),1.f)||
-           !audition(2)||!click("MID")||!audition(1)||!click("MASTER")||
-           p->getAuditionSoloMask()!=0||!measure(2.,11.))return 87;
+        if(!click("SIDE")||!setActual(*p,p->polyBandId(band,2,"solo"),1.f)||
+           !audition(2)||!click("MID")||p->getAuditionSoloMask()!=0||
+           !setActual(*p,p->polyBandId(band,1,"solo"),1.f)||!audition(1)||
+           !click("MASTER")||p->getAuditionSoloMask()!=0||!measure(2.,11.)||
+           !click("SIDE")||p->getAuditionSoloMask()!=(1u<<band))return 87;
+        for(int d:{1,2})if(!setActual(*p,p->polyBandId(band,d,"solo"),0.f))return 87;
         // SIDE reset and removal must never modify STEREO/MID/MASTER.
         if(!click("SIDE")||!p->resetCarveNode(band,0)||
            std::abs(p->getEditCarveGainDb(band,0))>.011f)return 86;
@@ -384,6 +387,42 @@ int main(int argc,char** argv)
         p->removeCarve(band,0,2);
         if(p->isCarveOccupied(band,0,2)||!measure(-144.,5.)||
            !click("MASTER")||!measure(2.,5.))return 86;
+        // Independent switches and the displayed native BAND gain dial.
+        juce::Slider* gainDial=nullptr;
+        for(auto* child:editor->getChildren())
+            if(child->getComponentID()=="band-gain-dial")gainDial=dynamic_cast<juce::Slider*>(child);
+        if(!gainDial)return 90;
+        for(int d=0;d<4;++d){
+            for(const auto* field:{"mono","solo","decay","limit_on","on"}){
+                const bool target=juce::String(field)=="on"?d!=2:d==2;
+                if(!setActual(*p,p->polyBandId(band,d,field),target?1.f:0.f))return 90;
+            }
+            if(!setActual(*p,p->polyBandId(band,d,"gain_db"),float(d*6-12)))return 90;
+        }
+        for(int d=0;d<4;++d){
+            if(!click(names[d])||std::abs(gainDial->getValue()-double(d*6-12))>.011)return 90;
+            for(const auto* field:{"mono","solo","decay","limit_on","on"}){
+                const bool target=juce::String(field)=="on"?d!=2:d==2;
+                if((p->apvts.getRawParameterValue(p->editBandSwitchId(band,field))->load()>=.5f)!=target)return 90;
+            }
+        }
+        for(int d=0;d<4;++d){
+            p->removeCarve(band,0,d);
+            for(const auto* field:{"mono","solo","decay","limit_on","on"})
+                if(!setActual(*p,p->polyBandId(band,d,field),juce::String(field)=="on"?1.f:0.f))return 90;
+        }
+        // Read the real dial, then measure independent cumulative dB in
+        // MASTER, with all CARVE/dynamics switches neutralized.
+        for(int d=0;d<4;++d)if(!setActual(*p,p->polyBandId(band,d,"gain_db"),0.f))return 90;
+        for(int d=0;d<4;++d){
+            if(!click(names[d]))return 90;
+            gainDial->setValue(-6.,juce::sendNotificationSync);
+            if(std::abs(p->apvts.getRawParameterValue(p->polyBandId(band,d,"gain_db"))->load()+6.)>.011||
+               !click("MASTER")||!measure(d==2?0.:-6.,d==1?0.:-6.))return 90;
+            gainDial->setValue(d==3?0.:gainDial->getValue(),juce::dontSendNotification);
+            if(!setActual(*p,p->polyBandId(band,d,"gain_db"),0.f))return 90;
+        }
+        std::cout<<"R13.7 independent BAND switch IDs, native gain dial and measured negative dB PASS\\n";
         editor.reset();p->releaseResources();
         std::cout<<"R13.6 active four-domain native raster, CARVE audio and SIDE isolation PASS\n";
     }

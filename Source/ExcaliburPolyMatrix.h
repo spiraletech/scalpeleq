@@ -43,14 +43,16 @@ public:
         }
     }
     void configureBand(int d,int band,double low,double high,Config c,
-                       double gain,double q,bool mono=false,Domain suppression=Domain::stereo) noexcept {
+                       double gain,double q,bool mono=false,Domain suppression=Domain::stereo,
+                       bool independentMono=false) noexcept {
         if(!validDomain(d)||band<0||band>=7)return;
         auto& s=stages_[(size_t)d];
         c.domain=physical(d);c.solo=false;c.space=50.;
         // Do not suppress or audition the intermediate stages.
         c.muted=d==3&&c.muted;
         s.bands.setBandTerritoryGain(band,gain);s.bands.setBandTerritoryQ(band,q);
-        s.bands.setBandTerritoryMono(band,d==3&&mono&&suppression!=Domain::mid);
+        s.bands.setBandTerritoryMono(band,independentMono?(mono&&d!=1):
+                                     (d==3&&mono&&suppression!=Domain::mid));
         c.hz=low;s.bands.config(band*2,c);c.hz=high;s.bands.config(band*2+1,c);
         for(auto* e:{&s.signedBell,&s.localShape,&s.legacyDepth}){
             e->bounds(band,low,high);
@@ -76,10 +78,11 @@ public:
     unsigned soloMask() const noexcept {return stages_[3].bands.bandSoloMask();}
     int soloTransitionSamplesRemaining() const noexcept {return stages_[3].bands.soloTransitionSamplesRemaining();}
     Meter meter(int d) const noexcept {return stages_[(size_t)(validDomain(d)?d:3)].bands.meter();}
-    void processStageForDiagnostics(int d,float* l,float* r,size_t n,TrackDeltaSource* sharedDecay=nullptr) noexcept {
+    void processStageForDiagnostics(int d,float* l,float* r,size_t n,TrackDeltaSource* sharedDecay=nullptr,
+                                    bool domainDecay=false) noexcept {
         if(!validDomain(d))return;
         auto& s=stages_[(size_t)d];
-        s.bands.process(l,r,n,&s.signedBell,d==3?sharedDecay:nullptr,
+        s.bands.process(l,r,n,&s.signedBell,(d==3||domainDecay)?sharedDecay:nullptr,
                         &s.localShape,&s.legacyDepth,d==3?&suppressionDomains_:nullptr);
     }
     void process(float* l,float* r,size_t n,TrackDeltaSource* sharedDecay=nullptr) noexcept {
