@@ -110,7 +110,7 @@ public:
         return stereoActivity[(size_t)juce::jlimit(0, numSections - 1, section)].load();
     }
     int getActiveSoloSection() const noexcept;
-    unsigned getBandSoloMask() const noexcept;
+    unsigned getBandSoloMask(int logicalDomain=-1) const noexcept;
     unsigned getAuditionSoloMask() const noexcept;
     void selectMasterMonitor(int domain);
     scalpel::bands::Model magneticBandModel() const noexcept; // message thread only
@@ -191,10 +191,13 @@ public:
         return signedGain!=0.f?signedGain:-carveParameters[index][2]->load();
     }
     float getBandPeakDb(int bandOrdinal) const noexcept {
-        return bandOrdinal>=0&&bandOrdinal<numSections?bandPeakDb_[(size_t)bandOrdinal].load():-144.f;
+        if(bandOrdinal<0||bandOrdinal>=numSections)return -144.f;
+        return isPolyMatrixActive()?matrixPeakDb_[(size_t)(getCarveEditDomain()*numSections+bandOrdinal)].load():
+                                    bandPeakDb_[(size_t)bandOrdinal].load();
     }
     float getHeldBandPeakDb(int bandOrdinal) const noexcept {
-        return bandOrdinal >= 0 && bandOrdinal < numSections ? heldPeak(bandOrdinal) : -144.f;
+        if(bandOrdinal<0||bandOrdinal>=numSections)return -144.f;
+        return heldPeak(isPolyMatrixActive()?numSections+1+getCarveEditDomain()*numSections+bandOrdinal:bandOrdinal);
     }
     std::array<float,3> getBandDynamics(int bandOrdinal) const noexcept {
         const auto& values=bandDynamics_[(size_t)juce::jlimit(0,numSections-1,bandOrdinal)];
@@ -284,7 +287,7 @@ private:
     // Fixed at construction in the four-bank research VST3. Legacy-only
     // production and diagnostic callers keep their original recall policy.
     bool polyUpgradeLegacyOnRecall_=false;
-    void processPolyMatrix(juce::AudioBuffer<float>& buffer,unsigned soloMask) noexcept;
+    void processPolyMatrix(juce::AudioBuffer<float>& buffer,unsigned soloMask,int monitorDomain) noexcept;
     std::atomic<int> carveEditDomain_{3};
     std::atomic<unsigned> carveRouteRevision_{0};
     std::atomic<float>* engineMode = nullptr;
@@ -293,12 +296,13 @@ private:
     std::atomic<float>* masterDomainValue_ = nullptr;
     std::array<std::atomic<double>, 5> bandTerritoryMeters { 1.0, 0.0, 0.0, 1.0, 0.0 };
     std::array<std::atomic<float>,numSections> bandPeakDb_ {};
+    std::array<std::atomic<float>,numSections*4> matrixPeakDb_ {};
     std::array<std::array<std::atomic<float>,3>,numSections> bandDynamics_ {};
     std::array<std::atomic<float>,numSections> bandAppliedCompDb_ {};
     // Each published hold carries its reset epoch, so an in-flight audio block
     // cannot repopulate a cleared reading from before RESET.
     std::atomic<std::uint32_t> bandPeakEpoch_ {1};
-    std::array<std::atomic<std::uint64_t>,numSections+1> heldPeaks_ {};
+    std::array<std::atomic<std::uint64_t>,numSections+1+numSections*4> heldPeaks_ {};
     float heldPeak(int index) const noexcept;
     void recordPeak(int index, float peak, std::uint32_t epoch) noexcept;
     std::atomic<std::uint64_t> bandPeakRevision_ {0};
@@ -422,7 +426,7 @@ private:
     void sanitizeCrossovers();
     void updateCrossoverCoefficients(int blockSamples);
     void processSevenSectionEngine(juce::AudioBuffer<float>& buffer);
-    void processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch);
+    void processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch,int editDomain,int monitorDomain);
     void updateMeters(const juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch);
     void pushAnalyzerSamples(const juce::AudioBuffer<float>& buffer, scalpel::analysis::RoutingContext context);
     void runAnalyzerThread();

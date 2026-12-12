@@ -79,11 +79,11 @@ public:
     int soloTransitionSamplesRemaining() const noexcept {return stages_[3].bands.soloTransitionSamplesRemaining();}
     Meter meter(int d) const noexcept {return stages_[(size_t)(validDomain(d)?d:3)].bands.meter();}
     void processStageForDiagnostics(int d,float* l,float* r,size_t n,TrackDeltaSource* sharedDecay=nullptr,
-                                    bool domainDecay=false) noexcept {
+                                    bool domainDecay=false,int meterProjection=0) noexcept {
         if(!validDomain(d))return;
         auto& s=stages_[(size_t)d];
         s.bands.process(l,r,n,&s.signedBell,(d==3||domainDecay)?sharedDecay:nullptr,
-                        &s.localShape,&s.legacyDepth,d==3?&suppressionDomains_:nullptr,domainDecay);
+                        &s.localShape,&s.legacyDepth,d==3?&suppressionDomains_:nullptr,domainDecay,meterProjection);
     }
     void process(float* l,float* r,size_t n,TrackDeltaSource* sharedDecay=nullptr) noexcept {
         for(int d=0;d<4;++d)processStageForDiagnostics(d,l,r,n,sharedDecay);

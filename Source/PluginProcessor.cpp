@@ -411,6 +411,7 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
     visualStyleValue_=apvts.getRawParameterValue("sonar_visual_style");jukeModeValue_=apvts.getRawParameterValue("juke_mode");
     weatherFillValue_=apvts.getRawParameterValue("aura_color");
 
+    for(auto& peak:matrixPeakDb_)peak.store(-144.f);
     for (auto& v : spectrum)
         v.store(kFloorDb);
 
@@ -480,11 +481,11 @@ int PRISMVSTAudioProcessor::getActiveSoloSection() const noexcept
     return -1;
 }
 
-unsigned PRISMVSTAudioProcessor::getBandSoloMask() const noexcept
+unsigned PRISMVSTAudioProcessor::getBandSoloMask(int logicalDomain) const noexcept
 {
     unsigned mask=0;
     const bool matrix=isPolyMatrixActive();
-    const int domain=getCarveEditDomain();
+    const int domain=logicalDomain<0?getCarveEditDomain():juce::jlimit(0,3,logicalDomain);
     for(int band=0;band<numSections;++band){
         if(bandTerritoryParameters[(size_t)band].values[16]->load()<.5f)continue;
         const int bank=excalibur::routing::polyStorage(polyBandLegacyDomain_[(size_t)band].load(),domain);
@@ -1152,6 +1153,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     loudIntegratedPublication_.reset();
     bandTerritoryMeters[0].store(1); bandTerritoryMeters[1].store(0); bandTerritoryMeters[2].store(0); bandTerritoryMeters[3].store(1); bandTerritoryMeters[4].store(0);
     for(auto& peak:bandPeakDb_)peak.store(-144.f);
+    for(auto& peak:matrixPeakDb_)peak.store(-144.f);
     for(auto& value:bandAppliedCompDb_)value.store(0.f);
     for(auto& band:bandDynamics_){
         band[0].store(-144.f);band[1].store(0.f);band[2].store(0.f);
@@ -1671,6 +1673,7 @@ void PRISMVSTAudioProcessor::updateMeters(const juce::AudioBuffer<float>& buffer
     if(bypassMix.getCurrentValue()>=1.0f){
         gainReductionDb.store(0);bandTerritoryMeters[4].store(0);
         for(auto& band:bandPeakDb_)band.store(-144.f);
+        for(auto& band:matrixPeakDb_)band.store(-144.f);
     }
 
 
@@ -1686,7 +1689,7 @@ void PRISMVSTAudioProcessor::setPolyMatrixForDiagnostics(bool enabled,bool upgra
     polyMatrixEnabled_.store(enabled);
 }
 
-void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,unsigned soloMask) noexcept
+void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,unsigned soloMask,int monitorDomain) noexcept
 {
     using namespace prism::bands::v2;
     const auto& layout=realtimeBandModel_;
@@ -1737,12 +1740,12 @@ void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,
         for(int d=0;d<4;++d){
             auto& track=(*polyDecay_)[(size_t)d];
             matrix.processStageForDiagnostics(d,buffer.getWritePointer(0),buffer.getWritePointer(1),
-                (size_t)buffer.getNumSamples(),track.needsProcessing()?&track:nullptr,true);
+                (size_t)buffer.getNumSamples(),track.needsProcessing()?&track:nullptr,true,d==3?monitorDomain:0);
         }
     }
 }
 
-void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch)
+void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch,int editDomain,int monitorDomain)
 {
     using namespace prism::bands::v2;
     // Take one coherent boundary snapshot for the complete block. Host
@@ -1781,7 +1784,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     unsigned presentMask=0;
     for(int band=0;band<numSections;++band)
         if(layout.bands[(size_t)band].present)presentMask|=1u<<band;
-    unsigned soloMask=getBandSoloMask()&presentMask;
+    unsigned soloMask=getBandSoloMask(editDomain)&presentMask;
     if(soloMask==presentMask)soloMask=0;
     // Historical global SPACE/MONO parameters remain for session recall,
     // but they are no longer exposed or allowed to alter this audio path.
@@ -1798,7 +1801,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
             &&bandMuteParameters[(size_t)i]->load()<.5f&&decayParameters_[(size_t)i]->load()>=.5f);
     }
     if(usePoly){
-        processPolyMatrix(buffer,soloMask);
+        processPolyMatrix(buffer,soloMask,monitorDomain);
     }else{
     for(int bandOrdinal=0;bandOrdinal<numSections;++bandOrdinal){
         bandTerritoriesEngine.setBandTerritoryGain(bandOrdinal,bandTerritoryParameters[(size_t)bandOrdinal].values[0]->load());
@@ -1874,15 +1877,25 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     const auto meters = usePoly?polyMatrix_->meter(3):bandTerritoriesEngine.meter();
     // Local dynamics readouts must follow their edit bank; output peak and
     // correlation continue to describe the final MASTER stage.
-    const auto editMeters=usePoly?polyMatrix_->meter(getCarveEditDomain()):meters;
+    const auto editMeters=usePoly?polyMatrix_->meter(editDomain):meters;
+    // Global status is the largest stage reduction, not a sum of unrelated
+    // frequency-selective gains. Preserve the local selected-bank dynamics.
+    double largestGr=meters.largestGrDb;
+    if(usePoly)for(int d=0;d<3;++d)largestGr=std::max(largestGr,polyMatrix_->meter(d).largestGrDb);
     bandTerritoryMeters[0].store(meters.correlation); bandTerritoryMeters[1].store(meters.midRms);
     bandTerritoryMeters[2].store(meters.sideRms); bandTerritoryMeters[3].store(meters.spaceApplied);
-    bandTerritoryMeters[4].store(meters.largestGrDb);
+    bandTerritoryMeters[4].store(largestGr);
     const bool measuring = bypassMix.getCurrentValue() < 1.f || bypassMix.getTargetValue() < 1.f;
     for (int bandOrdinal=0; bandOrdinal<numSections; ++bandOrdinal) {
         const auto peak = measuring ? std::max(kFloorDb, (float)meters.bandTerritoryPeakDb[(size_t)bandOrdinal]) : kFloorDb;
-        bandPeakDb_[(size_t)bandOrdinal].store(peak, std::memory_order_relaxed);
-        recordPeak(bandOrdinal, peak, bandPeakEpoch);
+        if(usePoly){
+            const int index=editDomain*numSections+bandOrdinal;
+            matrixPeakDb_[(size_t)index].store(peak,std::memory_order_relaxed);
+            recordPeak(numSections+1+index,peak,bandPeakEpoch);
+        }else{
+            bandPeakDb_[(size_t)bandOrdinal].store(peak,std::memory_order_relaxed);
+            recordPeak(bandOrdinal,peak,bandPeakEpoch);
+        }
         const auto& dynamics=editMeters.dynamics[(size_t)bandOrdinal];
         auto& values=bandDynamics_[(size_t)bandOrdinal];
         values[0].store(measuring?(float)dynamics.detectorDb:-144.f,std::memory_order_relaxed);
@@ -1893,7 +1906,7 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     // UI may consume a measurement only once. Otherwise stopping the host
     // after a loud block would refresh the red warning indefinitely.
     bandPeakRevision_.fetch_add(1,std::memory_order_release);
-    gainReductionDb.store((float)meters.largestGrDb);
+    gainReductionDb.store((float)largestGr);
 }
 
 // Only fixed-storage DSP objects are reset here. Do not call prepareToPlay,
@@ -1939,7 +1952,12 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
     outputTrimSmoother.setTargetValue(toGain(trimValue->load()));
     // Post-cascade monitoring restores the original immediate M/S
     // audition; it never changes, bypasses or clears any EQ bank.
-    const int masterDomain=getOutputMonitorDomain();
+    // Capture edit/monitor routing once per callback, so a concurrent
+    // selector change cannot assign SOLO or measurements to another bank.
+    const int editDomain=getCarveEditDomain();
+    const bool matrixActive=isPolyMatrixActive();
+    const int masterDomain=matrixActive?(editDomain==1||editDomain==2?editDomain:0):getMasterDomain();
+    const int analysisProjection=matrixActive?(editDomain==3?0:editDomain):analyzerDomain_.load();
     masterMidGain_.setTargetValue(masterDomain==2?0.f:1.f);
     masterSideGain_.setTargetValue(masterDomain==1?0.f:1.f);
     const bool powerOff=hostBypass||bypassValue->load()>=.5f;
@@ -1975,15 +1993,16 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
             dryScratch.copyFrom(c, 0, buffer, c, offset, count);
         float* channels[] = { buffer.getWritePointer(0, offset), buffer.getWritePointer(1, offset) };
         juce::AudioBuffer<float> chunk(channels, 2, count);
-        const bool modern=engineMode->load()>=0.5f;
+        const bool modern=matrixActive||engineMode->load()>=0.5f;
         const bool transitioning=masterMidGain_.isSmoothing()||masterSideGain_.isSmoothing()||bypassMix.isSmoothing();
         const bool bypassed=bypassMix.getCurrentValue()>=1.f;
-        if (modern) processBandsEngine(chunk, bandPeakEpoch);
+        if (modern) processBandsEngine(chunk,bandPeakEpoch,editDomain,masterDomain);
         else {
             resetTrackOwners();
             processSevenSectionEngine(chunk);
         }
-        const unsigned capturedSolo=modern?bandTerritoriesEngine.bandSoloMask():getAuditionSoloMask();
+        const unsigned capturedSolo=matrixActive?polyMatrix_->soloMask():
+            modern?bandTerritoriesEngine.bandSoloMask():getAuditionSoloMask();
         // The internal raw-input tap is retained for calibration only.
         // Normal monitoring and explicit SOLO read the processed output.
         const bool input=inputAnalysis_.load()&&capturedSolo==0;
@@ -1993,8 +2012,8 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
         }
         // Preserve independent output-spectrum projection in the full stereo domain.
         // Audible MID/SIDE and SOLO still take precedence over analyzer-only projection.
-        const int projection=input?analyzerDomain_.load():
-            ((masterDomain!=0||capturedSolo!=0)?masterDomain:analyzerDomain_.load());
+        const int projection=input?analysisProjection:
+            ((masterDomain!=0||capturedSolo!=0)?masterDomain:analysisProjection);
         const auto routing=scalpel::analysis::RoutingContext::make(projection,input?0:masterDomain,capturedSolo,
             modern&&(input||!bypassed),!input&&(transitioning||warming||(modern&&analyzerChunkSoloMixed_)),
             modern?analyzerLayoutRevision_:0,input);

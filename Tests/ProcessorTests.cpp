@@ -435,6 +435,23 @@ int main(int argc,char** argv)
             }
             if(!setActual(*p,p->polyBandId(band,d,"gain_db"),0.f))return 90;
         }
+        // CB-006: stale legacy engine automation cannot disable MATRIX.
+        if(!click("MASTER")||!setActual(*p,"roots_engine_mode",0.f)||
+           !setActual(*p,p->polyBandId(band,2,"gain_db"),6.f)||!measure(0.,6.)||
+           !setActual(*p,"roots_engine_mode",1.f)||
+           !setActual(*p,p->polyBandId(band,2,"gain_db"),0.f))return 91;
+        // CB-002: same tone fixture, distinct M/S amplitudes.
+        // Compare the final-stage local peak (not output or true peak).
+        p->resetPeakHold();
+        if(!click("MID")||!measure(0.,-144.))return 91;
+        const auto midPeak=p->getBandPeakDb(band);
+        const auto midHeld=p->getHeldBandPeakDb(band);
+        if(!click("SIDE")||!measure(-144.,0.))return 91;
+        const auto sidePeak=p->getBandPeakDb(band);
+        if(!std::isfinite(midPeak)||!std::isfinite(sidePeak)||
+           std::abs((midPeak-sidePeak)-20.*std::log10(.005/.003))>.4||
+           !click("MID")||std::abs(p->getHeldBandPeakDb(band)-midHeld)>.01f)return 91;
+        std::cout<<"CB MATRIX authority and projected local BAND peak isolation PASS\n";
         std::cout<<"R13.7 independent BAND switch IDs, actual button states, native gain dial and measured signed dB PASS\n";
         editor.reset();p->releaseResources();
         std::cout<<"R13.6 active four-domain native raster, CARVE audio and SIDE isolation PASS\n";

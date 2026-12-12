@@ -243,7 +243,7 @@ public:
     int soloTransitionSamplesRemaining() const noexcept {return soloFadeLeft_;}
     void process(float* l,float* r,std::size_t count,surgery::CarveEngine* carves=nullptr, TrackDeltaSource* track=nullptr,surgery::CarveEngine* localShapes=nullptr,surgery::CarveEngine* legacyCarves=nullptr,
                  const std::array<Domain,kTerritories>* suppressionDomains=nullptr,
-                 bool independentMono=false) noexcept {
+                 bool independentMono=false,int meterProjection=0) noexcept {
         if(!l||!r||count==0)return;
         if(carves)carves->beginBlock();
         if(localShapes)localShapes->beginBlock();
@@ -353,8 +353,8 @@ public:
                 // Measure the audible local audition contribution, including
                 // mute/mono. A held historical peak is not a present overload.
                 const double audibleSide=fs*(1.-node.monoMix*node.enableMix);
-                const double bandPeak=node.config.domain==Domain::mid?std::abs(fm):
-                    node.config.domain==Domain::side?std::abs(audibleSide):
+                const double bandPeak=(meterProjection==1||node.config.domain==Domain::mid)?std::abs(fm):
+                    (meterProjection==2||node.config.domain==Domain::side)?std::abs(audibleSide):
                     std::max(std::abs(fm+audibleSide),std::abs(fm-audibleSide));
                 blockBandTerritoryPeak[(size_t)bandOrdinal]=std::max(blockBandTerritoryPeak[(size_t)bandOrdinal],
                     node.presenceMix*(1.-node.muteMix)*bandPeak);
