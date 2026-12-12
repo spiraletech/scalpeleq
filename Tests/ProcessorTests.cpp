@@ -399,8 +399,19 @@ int main(int argc,char** argv)
             }
             if(!setActual(*p,p->polyBandId(band,d,"gain_db"),float(d*6-12)))return 90;
         }
+        if(!click("BAND MODE"))return 90;
+        const auto buttonState=[&](const char* name,bool expected){
+            for(auto* child:editor->getChildren())
+                if(auto* button=dynamic_cast<juce::TextButton*>(child);
+                   button&&button->getButtonText()==name&&button->isVisible())
+                    return button->getToggleState()==expected;
+            return false;
+        };
         for(int d=0;d<4;++d){
-            if(!click(names[d])||std::abs(gainDial->getValue()-double(d*6-12))>.011)return 90;
+            if(!click(names[d])||std::abs(gainDial->getValue()-double(d*6-12))>.011||
+               !buttonState("MONO",d==2)||!buttonState("SOLO",d==2)||
+               !buttonState("DECAY",d==2)||!buttonState("LIMIT",d==2)||
+               !buttonState("ON",d!=2)||!buttonState("OFF",d==2))return 90;
             for(const auto* field:{"mono","solo","decay","limit_on","on"}){
                 const bool target=juce::String(field)=="on"?d!=2:d==2;
                 if((p->apvts.getRawParameterValue(p->editBandSwitchId(band,field))->load()>=.5f)!=target)return 90;
@@ -416,13 +427,15 @@ int main(int argc,char** argv)
         for(int d=0;d<4;++d)if(!setActual(*p,p->polyBandId(band,d,"gain_db"),0.f))return 90;
         for(int d=0;d<4;++d){
             if(!click(names[d]))return 90;
-            gainDial->setValue(-6.,juce::sendNotificationSync);
-            if(std::abs(p->apvts.getRawParameterValue(p->polyBandId(band,d,"gain_db"))->load()+6.)>.011||
-               !click("MASTER")||!measure(d==2?0.:-6.,d==1?0.:-6.))return 90;
-            gainDial->setValue(d==3?0.:gainDial->getValue(),juce::dontSendNotification);
+            for(double db:{-6.,6.}){
+                if(!click(names[d]))return 90;
+                gainDial->setValue(db,juce::sendNotificationSync);
+                if(std::abs(p->apvts.getRawParameterValue(p->polyBandId(band,d,"gain_db"))->load()-db)>.011||
+                   !click("MASTER")||!measure(d==2?0.:db,d==1?0.:db))return 90;
+            }
             if(!setActual(*p,p->polyBandId(band,d,"gain_db"),0.f))return 90;
         }
-        std::cout<<"R13.7 independent BAND switch IDs, native gain dial and measured negative dB PASS\\n";
+        std::cout<<"R13.7 independent BAND switch IDs, actual button states, native gain dial and measured signed dB PASS\n";
         editor.reset();p->releaseResources();
         std::cout<<"R13.6 active four-domain native raster, CARVE audio and SIDE isolation PASS\n";
     }

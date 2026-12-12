@@ -1309,7 +1309,7 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
         const int magnet=hitNode(e.position);
         if(magnet>=0){selectNode(magnet);popup(nullptr,e.getScreenPosition(),magnet);return;}
     }
-    if(e.mods.isPopupMenu()&&mode_==2){
+    if(e.mods.isPopupMenu()&&mode_==3){
         juce::PopupMenu menu,range;
         menu.setLookAndFeel(&getLookAndFeel());range.setLookAndFeel(&getLookAndFeel());
         const int current=juce::roundToInt(pval(processor_.apvts,"analyze_display_range"));
