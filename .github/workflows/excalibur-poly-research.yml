@@ -30,6 +30,8 @@ jobs:
             build/Testing/Temporary/
             build/**/*.csv
             build/**/polyprecision-*.png
+            build/**/surgery-ui-shared-graph-*.png
+            build/**/surgery-ui-recovery-*.png
           if-no-files-found: warn
 
       - name: Stage VST3

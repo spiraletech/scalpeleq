@@ -36,6 +36,21 @@ inline bool verifySonarRecovery(){
         pump(60);return true;
     };
     editor->addToDesktop(0);editor->setTopLeftPosition(30,30);editor->setVisible(true);
+    // A fast runner can reach the pixel assertions during GENESIS, when
+    // the real renderer intentionally hides all magnets. Wait for the
+    // actual screen state, not an assumed duration or a forced test state.
+    const auto bootDeadline=juce::Time::getMillisecondCounterHiRes()+8000.;
+    do {
+        pump(25);
+        if(graph->bootProgressForDiagnostics()<0.&&graph->screenVisibilityForDiagnostics()>=1.)break;
+    }while(juce::Time::getMillisecondCounterHiRes()<bootDeadline);
+    if(graph->bootProgressForDiagnostics()>=0.||graph->screenVisibilityForDiagnostics()<1.){
+        std::cerr<<"Recovery: screen failed to reach online state; boot="
+                 <<graph->bootProgressForDiagnostics()<<" visibility="<<graph->screenVisibilityForDiagnostics()<<'\n';
+        save(graph->createComponentSnapshot(graph->getLocalBounds()),"surgery-ui-recovery-boot-failure.png");
+        return false;
+    }
+    std::cout<<"RECOVERY: native GENESIS boot completed before pigment measurement\n";
     std::ofstream evidence("surgery-sonar-recovery.csv");evidence<<"signal,tab,peak_hz,peak_db,heat_pixels_ge5,mean_contrast\n";
     std::ofstream refresh("surgery-sonar-live-refresh.csv");refresh<<"signal,native_paints,elapsed_ms,paint_callbacks_per_second\n";
     std::ofstream floorReport("surgery-sonar-floor-contact.csv");
@@ -103,7 +118,14 @@ inline bool verifySonarRecovery(){
             }
             shared<<tab<<','<<palettePixels<<'\n';
             if(!save(image,"surgery-ui-shared-graph-"+juce::String(tab)+".png"))return false;
-            if(palettePixels<8){std::cerr<<"Recovery: missing band magnet pigment in "<<tab<<'\n';return false;}
+            if(palettePixels<8){
+                std::cerr<<"Recovery: missing band magnet pigment in "<<tab
+                         <<"; pixels="<<palettePixels<<" boot="<<graph->bootProgressForDiagnostics()
+                         <<" visibility="<<graph->screenVisibilityForDiagnostics()
+                         <<" point="<<point.x<<','<<point.y
+                         <<" target="<<target.toDisplayString(false)<<'\n';
+                return false;
+            }
         }
         const auto now=juce::Time::getCurrentTime();
         const auto event=[&](int flags){return juce::MouseEvent(
