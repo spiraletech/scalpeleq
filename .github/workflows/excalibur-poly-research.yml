@@ -4,6 +4,7 @@ on:
     branches:
       - research/excalibur-r13-polyprecision
       - research/scalpel-3-1
+      - research/scalpel-3-1-r03-compressor
 permissions:
   contents: read
 concurrency:

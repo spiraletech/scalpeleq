@@ -105,6 +105,62 @@ int main(){
     const auto normal=measure(48000.,{2.,-3.,6.,3.}),solo=measure(48000.,{2.,-3.,6.,3.},-1,0.,0,false,true);
     if(!close(normal.mid,solo.mid,.001)||!close(normal.side,solo.side,.001))return 7;
     std::cout<<"R13 MATRIX measured "<<measured<<" gain/neutral/CARVE cases plus final mute and all-solo equivalence PASS\n";
+    // R03: the historical detector selector is hidden and retained for
+    // compatibility. It must not silently alter either approved modern
+    // profile, even while automated during active gain reduction.
+    {
+        using prism::bands::v2::Compressor;
+        using prism::bands::v2::Detector;
+        std::ofstream audit("polyprecision-compressor-detector-audit.csv");
+        audit<<"rate,domain,profile,max_sample_delta,maximum_reduction_db\n";
+        for(double rate:{44100.,48000.,96000.})
+        for(int d=0;d<4;++d)
+        for(auto profile:{Compressor::dynamics176E,Compressor::dynamicsCE1B}){
+            auto reference=std::make_unique<Matrix>();
+            auto automated=std::make_unique<Matrix>();
+            reference->prepare(rate);automated->prepare(rate);
+            const double lo=Engine::defaults[band*2],hi=Engine::defaults[band*2+1];
+            const double hz=std::sqrt(lo*hi);
+            Config c;c.comp=profile;c.compOffsetDb=-9.;c.compRatio=12.;
+            constexpr size_t block=256;
+            std::array<float,block> l{},r{},al{},ar{};
+            double maximumReduction=0.,maximumDelta=0.;
+            for(int n=0;n<64;++n){
+                c.detector=Detector::linked;
+                reference->configureBand(d,band,lo,hi,c,0.,1.);
+                c.detector=static_cast<Detector>((n/8)%4);
+                automated->configureBand(d,band,lo,hi,c,0.,1.);
+                for(size_t i=0;i<block;++i){
+                    const double angle=2.*std::numbers::pi*hz*(n*block+i)/rate;
+                    const double mid=.25*std::sin(angle),side=.17*std::cos(angle);
+                    l[i]=float(mid+side);r[i]=float(mid-side);
+                }
+                al=l;ar=r;
+                reference->processStageForDiagnostics(d,l.data(),r.data(),block);
+                automated->processStageForDiagnostics(d,al.data(),ar.data(),block);
+                const auto x=reference->meter(d).dynamics[(size_t)band];
+                const auto y=automated->meter(d).dynamics[(size_t)band];
+                if(!std::isfinite(x.detectorDb)||!std::isfinite(x.reductionDb)||
+                   !std::isfinite(x.appliedDb)||x.detectorDb!=y.detectorDb||
+                   x.reductionDb!=y.reductionDb||x.liftDb!=y.liftDb||x.appliedDb!=y.appliedDb){
+                    std::cerr<<"R03 detector meter drift "<<rate<<" "<<d<<" "<<int(profile)<<" "<<n<<'\n';return 21;
+                }
+                maximumReduction=std::max(maximumReduction,x.reductionDb);
+                for(size_t i=0;i<block;++i){
+                    if(!std::isfinite(l[i])||!std::isfinite(r[i])||!std::isfinite(al[i])||!std::isfinite(ar[i]))return 21;
+                    maximumDelta=std::max({maximumDelta,std::abs(double(l[i])-al[i]),std::abs(double(r[i])-ar[i])});
+                }
+            }
+            audit<<rate<<','<<d<<','<<int(profile)<<','<<maximumDelta<<','<<maximumReduction<<'\n';
+            audit.flush();
+            // Reject a vacuous null from a compressor that never engages.
+            if(maximumDelta!=0.||maximumReduction<1.){
+                std::cerr<<"R03 detector compatibility "<<rate<<" "<<d<<" "<<int(profile)
+                         <<" delta="<<maximumDelta<<" reduction="<<maximumReduction<<'\n';return 21;
+            }
+        }
+        std::cout<<"R03 modern compressor hidden detector automation: 24 active cases, exact samples and meters PASS\n";
+    }
     // Full occupancy, not a neutral fast path. Measure actual processing
     // against block deadlines across common rates and host block sizes.
     std::ofstream evidence("polyprecision-realtime-budget.csv");
