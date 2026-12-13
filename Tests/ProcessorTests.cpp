@@ -312,19 +312,22 @@ int main(int argc,char** argv)
         // Switching view must not alter any bank's visual raster or DSP
         // settings. All four stages run before the selected monitor projection.
         juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
-        auto measure=[&](double expectedMid,double expectedSide){
+        auto measure=[&](double expectedMid,double expectedSide,int frames=512){
+            juce::AudioBuffer<float> measuredAudio(2,frames);
+            const int blocks=(81920+frames-1)/frames;
+            const int settle=blocks*3/5;
             double im=0,is=0,om=0,os=0;
-            for(int n=0;n<160;++n){
-                for(int i=0;i<512;++i){
-                    const double phase=2.*juce::MathConstants<double>::pi*1000.*(n*512+i)/48000.;
+            for(int n=0;n<blocks;++n){
+                for(int i=0;i<frames;++i){
+                    const double phase=2.*juce::MathConstants<double>::pi*1000.*(n*frames+i)/48000.;
                     const double m=.005*std::sin(phase),s=.003*std::cos(phase);
-                    audio.setSample(0,i,float(m+s));audio.setSample(1,i,float(m-s));
-                    if(n>=96){im+=m*m;is+=s*s;}
+                    measuredAudio.setSample(0,i,float(m+s));measuredAudio.setSample(1,i,float(m-s));
+                    if(n>=settle){im+=m*m;is+=s*s;}
                 }
-                p->processBlock(audio,midi);
-                if(n>=96)for(int i=0;i<512;++i){
-                    const double m=.5*(audio.getSample(0,i)+audio.getSample(1,i));
-                    const double s=.5*(audio.getSample(0,i)-audio.getSample(1,i));
+                p->processBlock(measuredAudio,midi);
+                if(n>=settle)for(int i=0;i<frames;++i){
+                    const double m=.5*(measuredAudio.getSample(0,i)+measuredAudio.getSample(1,i));
+                    const double s=.5*(measuredAudio.getSample(0,i)-measuredAudio.getSample(1,i));
                     om+=m*m;os+=s*s;
                 }
             }
@@ -438,7 +441,8 @@ int main(int argc,char** argv)
         // CB-006: stale legacy engine automation cannot disable MATRIX.
         if(!click("MASTER")||!setActual(*p,"roots_engine_mode",0.f)||
            !setActual(*p,p->polyBandId(band,2,"gain_db"),6.f)||!measure(0.,6.)||
-           !setActual(*p,"roots_engine_mode",1.f)||
+           !measure(0.,6.,1537)||!click("SIDE")||!measure(-144.,6.,1537)||
+           !click("MASTER")||!setActual(*p,"roots_engine_mode",1.f)||
            !setActual(*p,p->polyBandId(band,2,"gain_db"),0.f))return 91;
         // CB-002: same tone fixture, distinct M/S amplitudes.
         // Compare the final-stage local peak (not output or true peak).

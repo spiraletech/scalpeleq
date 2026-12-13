@@ -426,7 +426,8 @@ private:
     void sanitizeCrossovers();
     void updateCrossoverCoefficients(int blockSamples);
     void processSevenSectionEngine(juce::AudioBuffer<float>& buffer);
-    void processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch,int editDomain,int monitorDomain);
+    unsigned bandSoloMaskForSnapshot(int domain,bool matrix,unsigned presentMask) const noexcept;
+    void processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch,int editDomain,int monitorDomain,bool usePoly);
     void updateMeters(const juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch);
     void pushAnalyzerSamples(const juce::AudioBuffer<float>& buffer, scalpel::analysis::RoutingContext context);
     void runAnalyzerThread();

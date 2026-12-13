@@ -483,11 +483,18 @@ int PRISMVSTAudioProcessor::getActiveSoloSection() const noexcept
 
 unsigned PRISMVSTAudioProcessor::getBandSoloMask(int logicalDomain) const noexcept
 {
-    unsigned mask=0;
-    const bool matrix=isPolyMatrixActive();
+    unsigned present=0;
+    for(int band=0;band<numSections;++band)
+        if(bandTerritoryParameters[(size_t)band].values[16]->load()>=.5f)present|=1u<<band;
     const int domain=logicalDomain<0?getCarveEditDomain():juce::jlimit(0,3,logicalDomain);
+    return bandSoloMaskForSnapshot(domain,isPolyMatrixActive(),present);
+}
+
+unsigned PRISMVSTAudioProcessor::bandSoloMaskForSnapshot(int domain,bool matrix,unsigned presentMask) const noexcept
+{
+    unsigned mask=0;
     for(int band=0;band<numSections;++band){
-        if(bandTerritoryParameters[(size_t)band].values[16]->load()<.5f)continue;
+        if((presentMask&(1u<<band))==0)continue;
         const int bank=excalibur::routing::polyStorage(polyBandLegacyDomain_[(size_t)band].load(),domain);
         const auto* solo=matrix?polyBandParameters_[(size_t)(band*4+bank)][8]:
                                bandTerritoryParameters[(size_t)band].values[11];
@@ -1745,7 +1752,7 @@ void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,
     }
 }
 
-void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch,int editDomain,int monitorDomain)
+void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer, std::uint32_t bandPeakEpoch,int editDomain,int monitorDomain,bool usePoly)
 {
     using namespace prism::bands::v2;
     // Take one coherent boundary snapshot for the complete block. Host
@@ -1784,7 +1791,9 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     unsigned presentMask=0;
     for(int band=0;band<numSections;++band)
         if(layout.bands[(size_t)band].present)presentMask|=1u<<band;
-    unsigned soloMask=getBandSoloMask(editDomain)&presentMask;
+    // Use the accepted geometry and callback routing, not a second read of
+    // pending host presence or MATRIX enable automation.
+    unsigned soloMask=bandSoloMaskForSnapshot(editDomain,usePoly,presentMask);
     if(soloMask==presentMask)soloMask=0;
     // Historical global SPACE/MONO parameters remain for session recall,
     // but they are no longer exposed or allowed to alter this audio path.
@@ -1792,7 +1801,6 @@ void PRISMVSTAudioProcessor::processBandsEngine(juce::AudioBuffer<float>& buffer
     bandTerritoriesEngine.setMono(false);
     analyzerChunkSoloMixed_=bandTerritoriesEngine.bandSoloMask()!=soloMask||bandTerritoriesEngine.soloTransitionSamplesRemaining()>0;
     bandTerritoriesEngine.setBandSoloMask(soloMask);
-    const bool usePoly=isPolyMatrixActive();
     const bool decayPowered=bypassMix.getCurrentValue()<1.f||bypassMix.getTargetValue()<1.f;
     if(!usePoly)for(int i=0;i<numSections;++i){
         const auto& band=layout.bands[(size_t)i];
@@ -1956,7 +1964,8 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
     // selector change cannot assign SOLO or measurements to another bank.
     const int editDomain=getCarveEditDomain();
     const bool matrixActive=isPolyMatrixActive();
-    const int masterDomain=matrixActive?(editDomain==1||editDomain==2?editDomain:0):getMasterDomain();
+    const bool modern=matrixActive||engineMode->load()>=0.5f;
+    const int masterDomain=matrixActive?(editDomain==1||editDomain==2?editDomain:0):juce::roundToInt(masterDomainValue_->load());
     const int analysisProjection=matrixActive?(editDomain==3?0:editDomain):analyzerDomain_.load();
     masterMidGain_.setTargetValue(masterDomain==2?0.f:1.f);
     masterSideGain_.setTargetValue(masterDomain==1?0.f:1.f);
@@ -1993,10 +2002,9 @@ void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,
             dryScratch.copyFrom(c, 0, buffer, c, offset, count);
         float* channels[] = { buffer.getWritePointer(0, offset), buffer.getWritePointer(1, offset) };
         juce::AudioBuffer<float> chunk(channels, 2, count);
-        const bool modern=matrixActive||engineMode->load()>=0.5f;
         const bool transitioning=masterMidGain_.isSmoothing()||masterSideGain_.isSmoothing()||bypassMix.isSmoothing();
         const bool bypassed=bypassMix.getCurrentValue()>=1.f;
-        if (modern) processBandsEngine(chunk,bandPeakEpoch,editDomain,masterDomain);
+        if (modern) processBandsEngine(chunk,bandPeakEpoch,editDomain,masterDomain,matrixActive);
         else {
             resetTrackOwners();
             processSevenSectionEngine(chunk);
