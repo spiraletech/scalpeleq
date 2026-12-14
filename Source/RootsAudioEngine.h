@@ -353,11 +353,17 @@ public:
                 // Measure the audible local audition contribution, including
                 // mute/mono. A held historical peak is not a present overload.
                 const double audibleSide=fs*(1.-node.monoMix*node.enableMix);
-                const double bandPeak=(meterProjection==1||node.config.domain==Domain::mid)?std::abs(fm):
-                    (meterProjection==2||node.config.domain==Domain::side)?std::abs(audibleSide):
-                    std::max(std::abs(fm+audibleSide),std::abs(fm-audibleSide));
+                // MATRIX MUTE owns the assigned physical lane, not the
+                // full stereo audition tap. Retain the legacy meter path.
+                const auto muteDomain=suppressionDomains?(*suppressionDomains)[(size_t)bandOrdinal]:Domain::stereo;
+                const bool partialMute=suppressionDomains&&muteDomain!=Domain::stereo;
+                const double peakMid=partialMute&&muteDomain==Domain::mid?fm*(1.-node.muteMix):fm;
+                const double peakSide=partialMute&&muteDomain==Domain::side?audibleSide*(1.-node.muteMix):audibleSide;
+                const double bandPeak=(meterProjection==1||node.config.domain==Domain::mid)?std::abs(peakMid):
+                    (meterProjection==2||node.config.domain==Domain::side)?std::abs(peakSide):
+                    std::max(std::abs(peakMid+peakSide),std::abs(peakMid-peakSide));
                 blockBandTerritoryPeak[(size_t)bandOrdinal]=std::max(blockBandTerritoryPeak[(size_t)bandOrdinal],
-                    node.presenceMix*(1.-node.muteMix)*bandPeak);
+                    node.presenceMix*(partialMute?1.:(1.-node.muteMix))*bandPeak);
                 }
             }
             for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
@@ -389,10 +395,17 @@ public:
                 for(int band=0;band<kTerritories;++band){
                     const auto& node=nodes_[(size_t)(band*2)];
                     const double audible=bandSoloMix_[(size_t)band]*node.presenceMix*(1.0-node.muteMix);
-                    if(audible==0.0)continue;
-                    if(node.config.domain!=Domain::side)m+=audible*processedM[(size_t)band];
+                    // Preserve the untouched lane in MATRIX SOLO exactly
+                    // as the final normal-playback suppression stage does.
+                    // The legacy path keeps its original audition semantics.
+                    const auto muteDomain=suppressionDomains?(*suppressionDomains)[(size_t)band]:Domain::stereo;
+                    const double unmuted=bandSoloMix_[(size_t)band]*node.presenceMix;
+                    const double audibleMid=muteDomain==Domain::side?unmuted:audible;
+                    const double audibleSide=muteDomain==Domain::mid?unmuted:audible;
+                    if(audibleMid==0.0&&audibleSide==0.0)continue;
+                    if(node.config.domain!=Domain::side)m+=audibleMid*processedM[(size_t)band];
                     if(node.config.domain!=Domain::mid)
-                        s+=audible*processedS[(size_t)band]*(1.0-node.monoMix*node.enableMix);
+                        s+=audibleSide*processedS[(size_t)band]*(1.0-node.monoMix*node.enableMix);
                 }
             }
             // Legacy depth CARVEs remain a post-band stage, but no filter is

@@ -13,19 +13,21 @@ using prism::bands::v2::Config;
 using prism::bands::v2::Engine;
 constexpr int band=4;
 struct Result{double mid,side;};
-Result measure(double rate,std::array<double,4> gains,int carveDomain=-1,double carveGain=0.,int type=0,bool mute=false,bool allSolo=false){
+Result measure(double rate,std::array<double,4> gains,int carveDomain=-1,double carveGain=0.,int type=0,bool mute=false,bool allSolo=false,
+               unsigned soloMask=0,prism::bands::v2::Domain suppression=prism::bands::v2::Domain::stereo){
     auto m=std::make_unique<Matrix>();m->prepare(rate);
     const double lo=Engine::defaults[band*2],hi=Engine::defaults[band*2+1];
     const double hz=std::round(std::sqrt(lo*hi));
     for(int d=0;d<4;++d)for(int b=0;b<7;++b){
         Config c;c.muted=mute&&b==band;
-        m->configureBand(d,b,Engine::defaults[b*2],Engine::defaults[b*2+1],c,b==band?gains[(size_t)d]:0.,1.);
+        m->configureBand(d,b,Engine::defaults[b*2],Engine::defaults[b*2+1],c,b==band?gains[(size_t)d]:0.,1.,false,suppression);
     }
     if(carveDomain>=0){
         surgery::CarveConfig c;c.enabled=true;c.hz=hz;c.q=2.;c.gainDb=carveGain;c.filterType=type;
         m->configureCarve(carveDomain,band,0,c);
     }
     if(allSolo)m->setSoloMask(127);
+    else if(soloMask)m->setSoloMask(soloMask);
     std::vector<float> l((size_t)(rate*2)),r(l.size());
     double inputM=0,inputS=0;
     for(size_t i=0;i<l.size();++i){
@@ -105,6 +107,30 @@ int main(){
     const auto normal=measure(48000.,{2.,-3.,6.,3.}),solo=measure(48000.,{2.,-3.,6.,3.},-1,0.,0,false,true);
     if(!close(normal.mid,solo.mid,.001)||!close(normal.side,solo.side,.001))return 7;
     std::cout<<"R13 MATRIX measured "<<measured<<" gain/neutral/CARVE cases plus final mute and all-solo equivalence PASS\n";
+    // R05: normal playback and explicit SOLO must preserve the same
+    // unaffected lane when MUTE is assigned to a physical M/S domain.
+    {
+        using prism::bands::v2::Domain;
+        std::ofstream audit("polyprecision-mute-lane-audit.csv");
+        audit<<"rate,solo,domain,mid_delta_db,side_delta_db\n";
+        for(double rate:{44100.,48000.,96000.})
+        for(unsigned soloMask:{0u,1u<<band}){
+            const auto baseline=measure(rate,{},-1,0.,0,false,false,soloMask);
+            for(auto domain:{Domain::mid,Domain::side,Domain::stereo}){
+                const auto muted=measure(rate,{},-1,0.,0,true,false,soloMask,domain);
+                const double mid=muted.mid-baseline.mid,side=muted.side-baseline.side;
+                audit<<rate<<','<<soloMask<<','<<int(domain)<<','<<mid<<','<<side<<'\n';
+                audit.flush();
+                const bool midOK=domain==Domain::side?close(mid,0.,.08):std::isfinite(mid)&&mid<-40.;
+                const bool sideOK=domain==Domain::mid?close(side,0.,.08):std::isfinite(side)&&side<-40.;
+                if(!midOK||!sideOK){
+                    std::cerr<<"R05 MUTE physical lane drift "<<rate<<" "<<soloMask<<" "<<int(domain)
+                             <<" "<<mid<<" "<<side<<'\n';return 22;
+                }
+            }
+        }
+        std::cout<<"R05 MUTE normal/SOLO lane isolation: 18 measured cases PASS\n";
+    }
     // R03: the historical detector selector is hidden and retained for
     // compatibility. It must not silently alter either approved modern
     // profile, even while automated during active gain reduction.

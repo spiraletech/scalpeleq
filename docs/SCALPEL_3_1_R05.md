@@ -1,0 +1,6 @@
+# SCALPEL+ 3.1 R05 — MUTE lane ownership
+Isolated branch from R04 while build 23 is running. No production promotion.
+
+Source audit: MATRIX final suppression uses the assigned physical M/S lane, but the SOLO contribution and local peak tap multiplied both lanes by the same MUTE envelope. This can incorrectly hide the unaffected lane in a partial-domain mute. R05 splits the final MATRIX audition gain and projected local peak by suppression domain; ordinary playback filter path, stereo mute, legacy solo semantics, coefficients and UI remain unchanged. The peak is still a local pre-final-suppression audition contribution, not a post-output true peak.
+
+Add 18 measured cases over 44.1/48/96 kHz, normal and single-band SOLO, MID/SIDE/STEREO MUTE: affected lane attenuation >40 dB, unaffected lane within 0.08 dB of matching unmuted reference. CSV evidence. The meter change still needs targeted projected peak verification. DECAY ownership with partial MUTE and PHASE compatibility remain separate open audits. Existing PHASE source enables shared phase only in the legacy-assigned stereo layer; no phase behavior changed. R04 host-state correction and R05 Windows regression/pluginval remain pending.
