@@ -137,6 +137,36 @@ int main(int argc,char** argv)
            std::abs(recalled.apvts.getRawParameterValue(recalled.polyCarveId(0,0,3,"gain_db"))->load())>.01f)return 82;
         std::cout<<"R13.1 memory: "<<ids.size()<<" unique parameter IDs, four-bank recall and legacy route migration PASS\n";
     }
+    // R04: pluginval writes fractional normalized values even for a
+    // boolean. Restore the same logical state and require canonical host
+    // values, not just the already-correct APVTS DSP readback.
+    {
+        auto p=std::make_unique<PRISMVSTAudioProcessor>();
+        p->setPolyMatrixForDiagnostics(true,true);
+        std::vector<juce::RangedAudioParameter*> switches;
+        for(int band=0;band<7;++band)for(int bank=1;bank<4;++bank)
+            for(const auto* field:{"mono","solo","decay","limit_on","on"}){
+                auto* parameter=p->apvts.getParameter(PRISMVSTAudioProcessor::polyBandBankId(band,bank,field));
+                if(!parameter||!parameter->isBoolean())return 92;
+                switches.push_back(parameter);
+            }
+        for(float expected:{0.f,1.f}){
+            for(auto* parameter:switches)parameter->setValueNotifyingHost(expected);
+            juce::MemoryBlock state;p->getStateInformation(state);
+            // Include the exact failing validator value for OFF; for ON
+            // exercise the corresponding fractional value in the upper bin.
+            for(auto* parameter:switches)parameter->setValueNotifyingHost(expected==0.f?.271823f:.728177f);
+            p->setStateInformation(state.getData(),(int)state.getSize());
+            for(auto* parameter:switches){
+                const auto* raw=p->apvts.getRawParameterValue(parameter->getParameterID());
+                if(parameter->getValue()!=expected||!raw||raw->load()!=expected){
+                    std::cerr<<"R04 fractional bool recall "<<parameter->getParameterID()
+                             <<" expected="<<expected<<" actual="<<parameter->getValue()<<'\n';return 92;
+                }
+            }
+        }
+        std::cout<<"R04 fractional boolean recall: 210 cases, host and DSP values canonical PASS\n";
+    }
     // R13.3A: explicitly opt into the research-only native signal path.
     // Parameter writes are through the real APVTS banks, not a mock.
     {

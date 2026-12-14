@@ -51,8 +51,9 @@ jobs:
           $exe = Get-ChildItem pluginval -Filter pluginval.exe -Recurse | Select-Object -First 1
           if (-not $exe) { throw "pluginval not found" }
           $process = Start-Process -FilePath $exe.FullName -ArgumentList @('--strictness-level', '8', '--random-seed', '12345', '--skip-gui-tests', '--output-dir', "`"$PWD\validation`"", '--validate', "`"$PWD\dist\SCALPEL +.vst3`"") -Wait -PassThru -WindowStyle Hidden
-          if ($process.ExitCode -ne 0) { throw "pluginval failed with exit code $($process.ExitCode)" }
           $logs = Get-ChildItem validation -Recurse -File -Filter '*.txt'
+          foreach ($log in $logs) { Get-Content -LiteralPath $log.FullName }
+          if ($process.ExitCode -ne 0) { throw "pluginval failed with exit code $($process.ExitCode)" }
           if (-not $logs -or -not (Select-String -Path $logs.FullName -Pattern '^SUCCESS$')) { throw "pluginval did not report SUCCESS" }
       - name: Host validation evidence
         if: always()

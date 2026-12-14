@@ -2296,6 +2296,19 @@ void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
             // Treat geometry and metadata as a single recalled transaction.
             magneticEditSequence.fetch_add(1);
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            // JUCE 8.0.4 AudioParameterBool stores the incoming normalized
+            // float, but APVTS compares its snapped denormalized value.
+            // A host write of .271823 can therefore survive recalling OFF:
+            // APVTS sees OFF already and skips its parameter write.
+            // Reconcile only persisted boolean values with the host-facing
+            // parameter; do not change continuous values or the state schema.
+            for(auto* child=xml->getFirstChildElement();child!=nullptr;child=child->getNextElement()){
+                if(!child->hasTagName("PARAM")||!child->hasAttribute("value"))continue;
+                auto* parameter=apvts.getParameter(child->getStringAttribute("id"));
+                if(parameter==nullptr||!parameter->isBoolean())continue;
+                const float expected=parameter->convertTo0to1((float)child->getDoubleAttribute("value"));
+                if(parameter->getValue()!=expected)parameter->setValueNotifyingHost(expected);
+            }
             for(int i=0;i<28;++i)legacyCarveRoute_[(size_t)i].store(recalledRoutes[(size_t)i]);
             for(int band=0;band<numSections;++band)polyBandLegacyDomain_[(size_t)band].store(polyRoutes[(size_t)band]);
             // The four-bank research VST3 must not fall back to the
