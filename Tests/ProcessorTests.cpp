@@ -8,6 +8,7 @@
 #include "ScalpelSeamlessUITests.h"
 #include <cmath>
 #include <iostream>
+#include <fstream>
 #include <memory>
 
 namespace
@@ -243,6 +244,85 @@ int main(int argc,char** argv)
             for(auto* p:{dry.get(),wet.get(),recalled.get()})p->releaseResources();
         }
         std::cout<<"R06 PHASE native routing, DECAY storage and recall: nine measured cases PASS\n";
+    }
+    // R07: exercise rapid host-facing CARVE automation and territory gain
+    // together through the real processor, not just an isolated filter.
+    // Compare the untouched physical lane against an identical dry instance.
+    {
+        constexpr int band=4,slot=0;
+        std::ofstream report("polyprecision-native-transition-audit.csv");
+        report<<"rate,domain,peak,maximum_step,untouched_lane_error,active_delta,recovery_error\n";
+        for(double rate:{44100.,48000.,96000.})for(int domain:{1,2}){
+            auto ref=std::make_unique<PRISMVSTAudioProcessor>();
+            auto live=std::make_unique<PRISMVSTAudioProcessor>();
+            for(auto* p:{ref.get(),live.get()}){
+                p->setPolyMatrixForDiagnostics(true,true);
+                p->setCarveEditDomain(3);
+                p->prepareToPlay(rate,512);
+            }
+            const auto territory=live->magneticBandModel().bands[(size_t)band];
+            const double center=std::sqrt(territory.left*territory.right);
+            const auto bandGain=live->polyBandId(band,domain,"gain_db");
+            const auto carve=[&](const char* f){return live->polyCarveId(band,slot,domain,f);};
+            if(!setActual(*live,carve("occupied"),1.f))return 94;
+            juce::AudioBuffer<float> a(2,1024),b(2,1024);
+            juce::MidiBuffer midi;
+            constexpr std::array<int,3> sizes{64,257,1024};
+            int64_t sample=0;
+            double peak=0.,step=0.,laneError=0.,activeDelta=0.,recovery=0.;
+            std::array<double,2> previous{};
+            auto render=[&](int frames,bool moving,bool settled){
+                a.setSize(2,frames,false,false,true);b.setSize(2,frames,false,false,true);
+                for(int i=0;i<frames;++i){
+                    const double angle=2.*juce::MathConstants<double>::pi*center*(sample+i)/rate;
+                    const double m=.025*std::sin(angle)+.005*std::cos(angle*.71);
+                    const double s=.019*std::cos(angle)+.004*std::sin(angle*1.19);
+                    a.setSample(0,i,float(m+s));a.setSample(1,i,float(m-s));
+                }
+                b.makeCopyOf(a,true);ref->processBlock(a,midi);live->processBlock(b,midi);
+                if(!finiteBuffer(a)||!finiteBuffer(b))return false;
+                for(int i=0;i<frames;++i){
+                    const double al=a.getSample(0,i),ar=a.getSample(1,i);
+                    const double bl=b.getSample(0,i),br=b.getSample(1,i);
+                    const double dm=.5*((bl+br)-(al+ar)),ds=.5*((bl-br)-(al-ar));
+                    laneError=std::max(laneError,std::abs(domain==1?ds:dm));
+                    if(moving)activeDelta=std::max(activeDelta,std::abs(domain==1?dm:ds));
+                    if(settled)recovery=std::max({recovery,std::abs(bl-al),std::abs(br-ar)});
+                    peak=std::max({peak,std::abs(bl),std::abs(br)});
+                    if(sample+i>0)step=std::max({step,std::abs(bl-previous[0]),std::abs(br-previous[1])});
+                    previous={bl,br};
+                }
+                sample+=frames;return true;
+            };
+            for(int n=0;n<120;++n){
+                const float hz=float(territory.left*std::pow(territory.right/territory.left,.2+.6*(n%17)/16.));
+                const float gain=float((n%7)-3)*2.f;
+                if(!setActual(*live,bandGain,gain)||
+                   !setActual(*live,carve("hz"),hz)||
+                   !setActual(*live,carve("q"),.7f+float(n%12)*.65f)||
+                   !setActual(*live,carve("gain_db"),n%2?6.f:-6.f)||
+                   !setActual(*live,carve("filter_type"),float(n%10))||
+                   !setActual(*live,carve("steepness"),float(n%4))||
+                   !setActual(*live,carve("on"),n%11?1.f:0.f))return 94;
+                if(!render(sizes[(size_t)n%3],true,false))return 94;
+            }
+            if(!setActual(*live,bandGain,0.f)||!setActual(*live,carve("on"),0.f))return 94;
+            // Give the designed filter and gain envelopes time to settle.
+            const int tailBlocks=(int)std::ceil(2.*rate/512.);
+            for(int n=0;n<tailBlocks;++n)if(!render(512,false,n>=tailBlocks*3/4))return 94;
+            report<<rate<<','<<domain<<','<<peak<<','<<step<<','<<laneError<<','<<activeDelta<<','<<recovery<<'\n';
+            report.flush();
+            std::cout<<"R07 transition rate="<<rate<<" domain="<<domain<<" peak="<<peak
+                     <<" step="<<step<<" lane="<<laneError<<" active="<<activeDelta
+                     <<" recovery="<<recovery<<'\n';
+            // Conservative bounded-signal guard, not a psychoacoustic
+            // click-free claim. Active delta prevents a vacuous bypass pass.
+            if(peak>1.5||step>.5||laneError>2.e-6||activeDelta<.001||recovery>2.e-4){
+                std::cerr<<"R07 native filter transition safety/isolation failure\n";return 94;
+            }
+            ref->releaseResources();live->releaseResources();
+        }
+        std::cout<<"R07 native filter transition stress: six rate/domain cases PASS\n";
     }
     // R13.3A: explicitly opt into the research-only native signal path.
     // Parameter writes are through the real APVTS banks, not a mock.

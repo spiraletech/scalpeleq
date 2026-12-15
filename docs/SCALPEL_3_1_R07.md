@@ -1,0 +1,5 @@
+# SCALPEL+ 3.1 R07 — native filter transition stress
+
+R06 build 25 succeeded: 59/59 native tests, pluginval strictness 8 (GUI skipped), Windows candidate artifact 16849052650. Preserve commit c9d426ffe3589c5bbe5254b7e92c8b4cfa9160a0 as a verified research checkpoint.
+
+Existing portable tests cover coefficient-cache parity and standalone LiveBell crossfades. R07 adds native APVTS automation of CARVE Hz, Q, signed gain, shape, steepness, enable and parent-band gain in MID and SIDE, with variable 64/257/1024-sample callbacks at 44.1/48/96 kHz. Six cases, 120 parameter update blocks each. Compare the unaffected lane against a neutral processor, require finite bounded output and nontrivial active processing, then disable the effects and verify settling toward neutral. Report peak, sample step, lane error, active delta and recovery in CSV. Thresholds are conservative research gates, not proof of inaudible clicks or exhaustive automation coverage. Does not change production code, filters, sound or UI. Pending Windows verification; no promotion. Physical magnet boundary automation, stereo/master stress and extended DAW testing remain separate tasks.
