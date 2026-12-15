@@ -6,6 +6,7 @@ on:
       - research/scalpel-3-1
       - research/scalpel-3-1-r03-compressor
       - research/scalpel-3-1-r05-mute
+      - research/scalpel-3-1-r06-phase
 permissions:
   contents: read
 concurrency:

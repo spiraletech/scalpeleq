@@ -1,0 +1,7 @@
+# SCALPEL+ 3.1 R06 — PHASE compatibility authority
+
+R04 build 23 and R05 build 24 both succeeded, including pluginval strictness 8 (GUI tests skipped by the existing workflow). Build 24: 59/59 CTest; Windows candidate artifact 16716988089, 12,861,385 bytes. Preserve commit cbee0cab06591fd04921701cfc796ae558d74451 as the verified research reference. No production promotion.
+
+Source audit: the historical shared PHASE parameter is still registered. The editor's historical phase_ symbol is attached to the selected bank's DECAY parameter, not PHASE. MATRIX enables PHASE once in the STEREO stage when the band's physical assignment is STEREO; MID/SIDE assignments are inert for that parameter. Keep this compatibility policy, rather than removing a saved audible setting or exposing another control.
+
+New native test: actual processor input/output at 44.1/48/96 kHz, all three physical assignments, nonzero interchannel phase offset, fresh state recall and alternating full-mix STEREO/MASTER selection. Require active, energy-bounded correction in stereo, exact null in MID/SIDE assignments, and recall equivalence within 1e-7 sample amplitude. Confirm all four DECAY storage IDs remain independent of PHASE. Nine routing/rate cases. No production code or audible algorithm changed. Windows compile/test and pluginval for this candidate remain pending. Further work: filter-transition precision under host automation and DECAY/MUTE interactions; do not claim those have been newly verified.

@@ -167,6 +167,83 @@ int main(int argc,char** argv)
         }
         std::cout<<"R04 fractional boolean recall: 210 cases, host and DSP values canonical PASS\n";
     }
+    // R06: exercise the actual processor routing of the retained PHASE
+    // host parameter, not only the standalone phase DSP. The modern UI
+    // exposes DECAY instead; neither selector nor recall may alias PHASE.
+    {
+        constexpr int band=3,frames=512;
+        const auto phaseId=PRISMVSTAudioProcessor::bandTerritoryControlId(band,"phase");
+        for(double rate:{44100.,48000.,96000.})for(int domain=0;domain<3;++domain){
+            auto dry=std::make_unique<PRISMVSTAudioProcessor>();
+            auto wet=std::make_unique<PRISMVSTAudioProcessor>();
+            auto recalled=std::make_unique<PRISMVSTAudioProcessor>();
+            for(auto* p:{dry.get(),wet.get(),recalled.get()}){
+                p->setPolyMatrixForDiagnostics(true,true);
+                p->setCarveEditDomain(3);
+            }
+            auto layout=wet->magneticBandModel();
+            if(domain!=0&&!layout.setDomain(band,static_cast<scalpel::bands::Domain>(domain)))return 93;
+            dry->setMagneticBandModel(layout);wet->setMagneticBandModel(layout);
+            if(!setActual(*dry,phaseId,0.f)||!setActual(*wet,phaseId,1.f))return 93;
+            // Each DECAY storage cell remains independent of shared PHASE.
+            for(int d=0;d<4;++d){
+                const auto id=wet->polyBandId(band,d,"decay");
+                if(id==phaseId||!setActual(*wet,id,1.f)||
+                   wet->apvts.getRawParameterValue(phaseId)->load()!=1.f||
+                   !setActual(*wet,id,0.f))return 93;
+            }
+            juce::MemoryBlock state;wet->getStateInformation(state);
+            recalled->setStateInformation(state.getData(),(int)state.getSize());
+            if(!recalled->isPolyMatrixActive()||
+               recalled->apvts.getRawParameterValue(phaseId)->load()!=1.f||
+               (int)recalled->magneticBandModel().bands[(size_t)band].domain!=domain)return 93;
+            for(auto* p:{dry.get(),wet.get(),recalled.get()})p->prepareToPlay(rate,frames);
+            const auto& territory=layout.bands[(size_t)band];
+            const double hz=std::sqrt(territory.left*territory.right);
+            juce::AudioBuffer<float> a(2,frames),b(2,frames),c(2,frames);
+            juce::MidiBuffer midi;
+            const int blocks=(int)std::ceil(2.*rate/frames);
+            double dryLL=0.,dryRR=0.,dryLR=0.,wetLL=0.,wetRR=0.,wetLR=0.;
+            double maxDelta=0.,recallDelta=0.;
+            for(int n=0;n<blocks;++n){
+                // MASTER and STEREO monitor the same full mix. Switching
+                // between them must not select another PHASE owner.
+                recalled->setCarveEditDomain(n%2?0:3);
+                for(int i=0;i<frames;++i){
+                    const double angle=2.*juce::MathConstants<double>::pi*hz*(n*frames+i)/rate;
+                    a.setSample(0,i,float(.4*std::sin(angle)));
+                    a.setSample(1,i,float(.4*std::sin(angle-1.1)));
+                }
+                b.makeCopyOf(a,true);c.makeCopyOf(a,true);
+                dry->processBlock(a,midi);wet->processBlock(b,midi);recalled->processBlock(c,midi);
+                if(!finiteBuffer(a)||!finiteBuffer(b)||!finiteBuffer(c))return 93;
+                for(int ch=0;ch<2;++ch)for(int i=0;i<frames;++i){
+                    const double x=a.getSample(ch,i),y=b.getSample(ch,i),z=c.getSample(ch,i);
+                    maxDelta=std::max(maxDelta,std::abs(x-y));
+                    recallDelta=std::max(recallDelta,std::abs(y-z));
+                }
+                if(n>=blocks/2)for(int i=0;i<frames;++i){
+                    const double l=a.getSample(0,i),r=a.getSample(1,i);
+                    const double wl=b.getSample(0,i),wr=b.getSample(1,i);
+                    dryLL+=l*l;dryRR+=r*r;dryLR+=l*r;
+                    wetLL+=wl*wl;wetRR+=wr*wr;wetLR+=wl*wr;
+                }
+            }
+            const double dryCorrelation=dryLR/std::sqrt(std::max(1.e-20,dryLL*dryRR));
+            const double wetCorrelation=wetLR/std::sqrt(std::max(1.e-20,wetLL*wetRR));
+            const double energyRatio=std::sqrt((wetLL+wetRR)/std::max(1.e-20,dryLL+dryRR));
+            std::cout<<"R06 PHASE sr="<<rate<<" domain="<<domain<<" delta="<<maxDelta
+                     <<" recall="<<recallDelta<<" correlation="<<dryCorrelation<<"/"<<wetCorrelation
+                     <<" energy="<<energyRatio<<'\n';
+            if(recallDelta>1.e-7||
+               (domain==0?(maxDelta<.01||wetCorrelation<dryCorrelation+.1||
+                            !std::isfinite(energyRatio)||energyRatio<.8||energyRatio>1.2):maxDelta!=0.)){
+                std::cerr<<"R06 PHASE routing or state recall drift\n";return 93;
+            }
+            for(auto* p:{dry.get(),wet.get(),recalled.get()})p->releaseResources();
+        }
+        std::cout<<"R06 PHASE native routing, DECAY storage and recall: nine measured cases PASS\n";
+    }
     // R13.3A: explicitly opt into the research-only native signal path.
     // Parameter writes are through the real APVTS banks, not a mock.
     {
