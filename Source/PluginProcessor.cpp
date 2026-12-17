@@ -1729,7 +1729,8 @@ void PRISMVSTAudioProcessor::processPolyMatrix(juce::AudioBuffer<float>& buffer,
             matrix.configureBand(d,band,b.left,b.right,c,v[0]->load(),v[1]->load(),
                                  v[7]->load()>=.5f,static_cast<Domain>(b.domain),true);
             (*polyDecay_)[(size_t)d].configure(band,b.left,b.right,(int)excalibur::poly::Matrix::physical(d),
-                decayPowered&&c.present&&c.enabled&&!c.muted&&v[9]->load()>=.5f);
+                decayPowered&&c.present&&c.enabled&&v[9]->load()>=.5f&&
+                excalibur::poly::Matrix::decayAudible(d,c.muted,static_cast<Domain>(b.domain)));
             for(int slot=0;slot<4;++slot){
                 const auto& cv=d==3?polyMasterCarveParameters_[(size_t)(band*4+slot)]:
                     omnisCarveParameters_[(size_t)((band*4+slot)*3+

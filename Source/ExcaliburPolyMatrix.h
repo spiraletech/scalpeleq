@@ -29,6 +29,11 @@ public:
     static constexpr Domain physical(int d) noexcept {
         return d==1?Domain::mid:d==2?Domain::side:Domain::stereo;
     }
+    // A shared stereo detector must stay warm for the surviving lane.
+    // Final suppression removes the muted component after all four stages.
+    static constexpr bool decayAudible(int d,bool muted,Domain suppression) noexcept {
+        return !muted || (suppression!=Domain::stereo && physical(d)!=suppression);
+    }
     void prepare(double rate,bool optimize=true) noexcept {
         territoryCache_.reset();carveCache_.reset();
         for(int d=0;d<4;++d){

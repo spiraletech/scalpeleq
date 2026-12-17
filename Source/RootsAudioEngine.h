@@ -195,9 +195,13 @@ public:
         auto& n=nodes_[(size_t)index];
         const bool changed=n.config.hz!=c.hz || n.config.q!=c.q;
         n.config=c;
+        const auto previous=n.profile;
         if(c.comp!=Compressor::off)n.profile=c.comp;
-        n.attack=std::exp(-1.0/((n.profile==Compressor::fet4?0.0008:n.profile==Compressor::tube3?0.012:n.profile==Compressor::dynamics176E?0.0008:n.profile==Compressor::dynamicsCE1B?0.001:0.010)*sr_));
-        n.release=std::exp(-1.0/((n.profile==Compressor::fet4?0.14:n.profile==Compressor::tube3?0.32:n.profile==Compressor::dynamics176E?0.075:n.profile==Compressor::dynamicsCE1B?0.05:0.65)*sr_));
+        if(!matrixOptimized_||previous!=n.profile||n.timingRate!=sr_){
+            n.timingRate=sr_;
+            n.attack=std::exp(-1.0/((n.profile==Compressor::fet4?0.0008:n.profile==Compressor::tube3?0.012:n.profile==Compressor::dynamics176E?0.0008:n.profile==Compressor::dynamicsCE1B?0.001:0.010)*sr_));
+            n.release=std::exp(-1.0/((n.profile==Compressor::fet4?0.14:n.profile==Compressor::tube3?0.32:n.profile==Compressor::dynamics176E?0.075:n.profile==Compressor::dynamicsCE1B?0.05:0.65)*sr_));
+        }
         if(changed){updateFilters(index);updateSoloBand(index/2);}
     }
     Config get(int index) const noexcept {return nodes_[(size_t)std::clamp(index,0,kNodes-1)].config;}
@@ -329,13 +333,17 @@ public:
                 // never subtract the full dry correction from that tap.
                 if(track){
                     const auto d=track->delta(bandOrdinal,node.config,dryM,dryS,fm,fs);
-                    const double active=node.presenceMix*node.enableMix*(1.0-node.muteMix);
-                    if(active>0.0){
+                    const double wet=node.presenceMix*node.enableMix;
+                    const double active=wet*(1.0-node.muteMix);
+                    const auto muteLane=suppressionDomains?(*suppressionDomains)[(size_t)bandOrdinal]:Domain::stereo;
+                    const double midWet=muteLane==Domain::side?wet:active;
+                    const double sideWet=muteLane==Domain::mid?wet:active;
+                    if(midWet>0.0||sideWet>0.0){
                         if(node.config.domain!=Domain::side){
-                            m+=active*d.normalMid;fm+=active*d.soloMid;
+                            m+=midWet*d.normalMid;fm+=midWet*d.soloMid;
                         }
                         if(node.config.domain!=Domain::mid){
-                            s+=active*d.normalSide;fs+=active*d.soloSide;
+                            s+=sideWet*d.normalSide;fs+=sideWet*d.soloSide;
                         }
                     }
                 }
@@ -474,6 +482,8 @@ public:
         meter_.largestGrDb=greatestGr;
         for(int bandOrdinal=0;bandOrdinal<kTerritories;++bandOrdinal){
             auto& node=nodes_[(size_t)(bandOrdinal*2)];
+            if(matrixOptimized_&&(node.profile==Compressor::dynamics176E||node.profile==Compressor::dynamicsCE1B))
+                node.detectorDb=20.0*std::log10(std::max(1e-12,node.e1));
             if(matrixOptimized_)node.appliedCompDb=excalibur::dynamics::appliedGainDb(node.appliedMeterGain,node.appliedMeterWet);
             meter_.bandTerritoryPeakDb[(size_t)bandOrdinal]=20.0*std::log10(std::max(1.0e-12,blockBandTerritoryPeak[(size_t)bandOrdinal]));
             const double wet=node.compMix*node.presenceMix*node.enableMix;
@@ -485,6 +495,7 @@ private:
         Config config{};
         double attack=0.99,release=0.999;
         Filter midEq,sideEq,midTap,sideTap;
+        double timingRate=0.;
         Quadrature phaseLeft,phaseRight;
         double g1=0,g2=0,compOffset=0,ratioSlope=0.75,releaseMemory=0.0,detectorDb=-144.0;
         double e1=0.0,e2=0.0,midEnergy=0.0,sideEnergy=0.0;
@@ -543,9 +554,8 @@ private:
         node.phaseDirectPower+=pe*(bandL*bandL+bandR*bandR-node.phaseDirectPower);
         node.phaseQuadraturePower+=pe*(quadL*quadL+quadR*quadR-node.phaseQuadraturePower);
         node.phaseSelfCross+=pe*(bandL*quadL+bandR*quadR-node.phaseSelfCross);
-        const double phaseNorm=std::sqrt(std::max(0.0,
-            node.phaseLeftPower*node.phaseRightPower));
         if(c.domain==Domain::stereo && (c.phase || node.phaseMix>1.0e-8)){
+            const double phaseNorm=std::sqrt(std::max(0.0,node.phaseLeftPower*node.phaseRightPower));
             const double power=std::max(1.0e-16,node.phaseDirectPower);
             const double self=std::clamp(node.phaseSelfCross/power,-.95,.95);
             const double spread=std::sqrt(std::max(0.0,node.phaseQuadraturePower/power-self*self));
@@ -590,10 +600,16 @@ private:
                 c.domain==Domain::side?std::abs(tapS):
                 std::max(std::abs(tapM+tapS),std::abs(tapM-tapS));
             node.e1=follow(node.e1,level,node.attack,node.release);
-            node.detectorDb=20.0*std::log10(std::max(1e-12,node.e1));
+            // At nonpositive trim both profiles have full lift and zero
+            // reduction between -62 and -40 dB. Use interior bounds only.
+            // Keep the actual detector reading for the block-end meter.
+            const bool plateau=matrixOptimized_&&node.compOffset>=-9.&&node.compOffset<=0.&&node.e1>=.0008&&node.e1<=.0099;
+            if(!plateau)node.detectorDb=20.0*std::log10(std::max(1e-12,node.e1));
             const double ratio=c.compRatio>=1.0?c.compRatio:(dense?6.0:4.0);
             node.ratioSlope+=a*((1.0-1.0/ratio)-node.ratioSlope);
-            const auto target=scalpel::dynamics::transfer(node.detectorDb,node.compOffset,node.ratioSlope,dense);
+            const auto target=plateau?
+                scalpel::dynamics::Gain{0.,(dense?6.:3.)*(1.+node.compOffset/9.)}:
+                scalpel::dynamics::transfer(node.detectorDb,node.compOffset,node.ratioSlope,dense);
             // Key release memory from the incoming level, before the slower
             // peak envelope. A short hit cannot charge it during the tail.
             constexpr double referenceAmplitude=0.125892541179; // -18 dBFS
@@ -603,7 +619,8 @@ private:
                 dense?denseRelease_:fastProfileSustainRelease_,node.releaseMemory);
             node.g2=follow(node.g2,target.reductionDb,node.attack,release);
             node.g1=follow(node.g1,target.liftDb,gainSmoothingAlpha_,gainSmoothingAlpha_);
-            const double delta=node.compMix*(std::pow(10.0,(node.g1-node.g2)/20.0)-1.0);
+            const double gainDb=node.g1-node.g2;
+            const double delta=node.compMix*(matrixOptimized_&&gainDb==0.?0.:std::pow(10.0,gainDb/20.0)-1.0);
             compressorMidGain=compressorSideGain=1.0+delta;
             m+=delta*tapM;s+=delta*tapS;
             greatestGr=std::max(greatestGr,node.g2*node.compMix*node.enableMix*node.presenceMix);
