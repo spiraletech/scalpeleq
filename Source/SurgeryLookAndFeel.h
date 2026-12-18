@@ -22,24 +22,38 @@ public:
     juce::Font getSliderPopupFont(juce::Slider& slider) override {
         return omnis_?scalpel::omnis::font(12):juce::LookAndFeel_V4::getSliderPopupFont(slider);
     }
-    juce::StringArray tooltipLines(const juce::String& message) const {
-        juce::StringArray words,lines;words.addTokens(message," ","");juce::String line;
-        const auto f=scalpel::omnis::font(11);
-        for(const auto& word:words){const auto candidate=line.isEmpty()?word:line+" "+word;
-            if(!line.isEmpty()&&f.getStringWidthFloat(candidate)>250){lines.add(line);line=word;}else line=candidate;}
-        if(!line.isEmpty())lines.add(line);return lines;
+    juce::Label* createSliderTextBox(juce::Slider& slider) override {
+        auto* label=juce::LookAndFeel_V4::createSliderTextBox(slider);
+        if(!omnis_)return label;
+        label->onEditorShow=[label]{
+            if(auto* editor=label->getCurrentTextEditor()){
+                editor->setComponentID("scalpel-direct-entry");
+                editor->setOpaque(false);
+                editor->setColour(juce::TextEditor::textColourId,juce::Colour(0xfff5f7fa));
+                editor->setColour(juce::TextEditor::highlightColourId,juce::Colour(0xff922e43));
+                editor->setColour(juce::TextEditor::highlightedTextColourId,juce::Colours::white);
+                editor->setColour(juce::CaretComponent::caretColourId,juce::Colour(0xffff5961));
+                editor->setBorder(juce::BorderSize<int>(0));
+                editor->setIndents(4,0);
+                editor->setJustification(juce::Justification::centred);
+                editor->applyFontToAllText(scalpel::omnis::font(20.f,true));
+                editor->selectAll();
+            }
+        };
+        return label;
     }
-    juce::Rectangle<int> getTooltipBounds(const juce::String& text,juce::Point<int> mouse,juce::Rectangle<int> parent) override {
-        if(!omnis_)return juce::LookAndFeel_V4::getTooltipBounds(text,mouse,parent);
-        const auto lines=tooltipLines(text);return juce::Rectangle<int>(mouse.x+12,mouse.y+16,270,lines.size()*16+16).constrainedWithin(parent);
+    void fillTextEditorBackground(juce::Graphics& g,int w,int h,juce::TextEditor& e) override {
+        if(e.getComponentID()!="scalpel-direct-entry"){
+            juce::LookAndFeel_V4::fillTextEditorBackground(g,w,h,e);return;
+        }
+        const auto field=e.getLocalBounds().toFloat().reduced(1.f);
+        g.setColour(juce::Colour(0xff0b0e13));g.fillRoundedRectangle(field,6.f);
+        g.setColour(juce::Colour(0xff454954));g.drawRoundedRectangle(field,6.f,1.f);
+        g.setColour(juce::Colour(0xffff4b56));
+        g.drawLine(field.getX()+12,field.getBottom(),field.getRight()-12,field.getBottom(),1.5f);
     }
-    void drawTooltip(juce::Graphics& g,const juce::String& text,int width,int height) override {
-        if(!omnis_){juce::LookAndFeel_V4::drawTooltip(g,text,width,height);return;}
-        const auto r=juce::Rectangle<float>(0,0,(float)width,(float)height).reduced(.5f);
-        g.setColour(juce::Colour(0xff08090a));g.fillRoundedRectangle(r,5);
-        g.setColour(juce::Colours::white.withAlpha(.18f));g.drawRoundedRectangle(r,5,1);
-        const auto lines=tooltipLines(text);for(int i=0;i<lines.size();++i)
-            scalpel::omnis::text(g,lines[i],{10.f,8.f+i*16.f,(float)width-20,16},11,.91f,false,0,-1);
+    void drawTextEditorOutline(juce::Graphics& g,int w,int h,juce::TextEditor& e) override {
+        if(e.getComponentID()!="scalpel-direct-entry")juce::LookAndFeel_V4::drawTextEditorOutline(g,w,h,e);
     }
     juce::Slider::SliderLayout getSliderLayout(juce::Slider& slider) override {
         if(!omnis_)return juce::LookAndFeel_V4::getSliderLayout(slider);
@@ -131,7 +145,7 @@ public:
     }
     void drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,float position,
                           float start,float end,juce::Slider& slider) override {
-        if(omnis_){scalpel::omnis::rotary(g,{x+w*.5f,y+scalpel::omnis::controls::localRotaryY},scalpel::omnis::RotaryGeometry::outer,position,slider.isEnabled());return;}
+        if(omnis_){scalpel::omnis::rotary(g,{x+w*.5f,y+scalpel::omnis::controls::localRotaryY},scalpel::omnis::RotaryGeometry::outer,position,slider.isEnabled(),slider.isMouseButtonDown());return;}
         if(finish_){scalpel::finish::knob(g,x,y,w,h,position,start,end,slider);return;}
         const float cx=x+w*.5f,cy=y+h*.46f;
         const float radius=juce::jlimit(14.f,44.f,.48f*(float)std::min(w,h));

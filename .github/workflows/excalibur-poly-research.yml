@@ -9,6 +9,7 @@ on:
       - research/scalpel-3-1-r06-phase
       - research/scalpel-3-1-r07-transitions
       - research/scalpel-3-1-r08-polish
+      - research/scalpel-3-1-r09-lotus
 permissions:
   contents: read
 concurrency:
@@ -34,6 +35,8 @@ jobs:
           path: |
             build/Testing/Temporary/
             build/**/*.csv
+            build/**/omnis-*.png
+            build/**/surgery-ui-GENESIS-*.png
             build/**/polyprecision-*.png
             build/**/surgery-ui-shared-graph-*.png
             build/**/surgery-ui-recovery-*.png

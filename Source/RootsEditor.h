@@ -487,7 +487,7 @@ private:
     std::array<BandSelectorButton,7> bandTerritoryButtons_;
     std::array<double,7> peakWarningUntilMs_{};
     std::uint64_t lastPeakRevision_=0;
-    juce::Slider gain_,limitAmount_,analyzerSlope_,analyzerMemory_,traceMorph_,displayRange_;
+    SurgeryFineWheelSlider gain_,limitAmount_,analyzerSlope_,analyzerMemory_,traceMorph_,displayRange_;
     SurgeryFineWheelSlider threshold_;
     juce::ComboBox analyzerDepth_,weatherMode_,jukeMode_;
     juce::Label jukeModeLabel_;
@@ -514,7 +514,7 @@ private:
     void selectMonitorView(MonitorView view);
     void refreshMonitorButtons();
     std::array<OmnisClackButton,4> carveSlotButtons_;
-    juce::Slider carveFrequency_,carveDepth_;
+    SurgeryFineWheelSlider carveFrequency_,carveDepth_;
     SurgeryFineWheelSlider carveQ_;
     OmnisClackButton xrayButton_{"X-RAY"};
     OmnisClackButton vitalButton_{"CLOUD"};
@@ -545,7 +545,7 @@ private:
     std::unique_ptr<SliderA> outputA_;
     std::unique_ptr<ButtonA> bypassA_;
     std::unique_ptr<juce::FileChooser> presetChooser_;
-    juce::TooltipWindow tooltips_{this, 650};
+
     void choosePreset(bool save);
     int node_=0;
     void bindNode(int n);

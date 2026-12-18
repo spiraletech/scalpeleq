@@ -49,18 +49,23 @@ struct PowerScreenFrame {
 // Dedicated, testable UI lifecycle. Intentionally independent of analyzer
 // reduced-motion preferences: hardware power must visibly boot and shut down.
 struct PowerScreenLifecycle {
-    static constexpr double brandDurationMs=560.;
+    static constexpr double brandDurationMs=1800.;
+    bool lastPowered=false;
     BlackoutTrajectory trajectory{};
     double bootStartedMs=-1.;
     void reset(bool powered,double now) noexcept {
+        lastPowered=powered;
         bootStartedMs=-1.;
         trajectory.target(powered?1.:0.,now,true);
     }
     void beginBoot(double now) noexcept {
+        lastPowered=true;
         bootStartedMs=now;
         trajectory.target(0.,now,true);
     }
     PowerScreenFrame update(double now,bool powered) noexcept {
+        if(powered&&!lastPowered)beginBoot(now);
+        lastPowered=powered;
         if(bootStartedMs>=0.){
             const double elapsed=std::max(0.,now-bootStartedMs);
             if(powered&&elapsed<brandDurationMs)

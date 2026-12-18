@@ -52,6 +52,18 @@ inline bool verifyScalpelOmnisNative(){
         if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-"+juce::String(mode).replaceCharacter(' ','-')+"-1344x786.png"))return fail(__LINE__);
         for(auto* child:e->getChildren())if(auto* s=dynamic_cast<juce::Slider*>(child);s&&s->isVisible()&&s->getComponentID()!="master-output-trim"){
             const auto r=s->getBounds();if(std::abs(r.getY()+scalpel::omnis::controls::localRotaryY-scalpel::omnis::controls::rotaryCentreY)>.001f||r.getWidth()!=168)return fail(__LINE__);
+            auto* dial=dynamic_cast<SurgeryFineWheelSlider*>(s);
+            if(!dial||dial->travel(false)<900||dial->travel(true)<=dial->travel(false)||s->getTooltip().isNotEmpty())return fail(__LINE__);
+            if(s->getComponentID()=="band-gain-dial"){
+                if(dial->travel(false)!=1200||dial->travel(true)!=12000)return fail(__LINE__);
+                s->showTextBox();
+                auto* entry=s->findChildWithID("scalpel-direct-entry");
+                for(auto* part:s->getChildren())if(auto* label=dynamic_cast<juce::Label*>(part))
+                    if(label->isBeingEdited())entry=label->getCurrentTextEditor();
+                if(!entry||entry->getComponentID()!="scalpel-direct-entry")return fail(__LINE__);
+                if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-direct-entry.png"))return fail(__LINE__);
+                s->hideTextBox(true);
+            }
             const auto before=s->getValue();s->setValue(s->getMinimum(),juce::sendNotificationSync);
             if(!save(s->createComponentSnapshot(s->getLocalBounds()),"omnis-rotary-"+juce::String(r.getX())+"-"+juce::String(mode).replaceCharacter(' ','-')+"-min.png"))return fail(__LINE__);
             s->setValue(s->getMaximum(),juce::sendNotificationSync);
@@ -67,7 +79,7 @@ inline bool verifyScalpelOmnisNative(){
             &&(value->load()<0.5f)==powered;
     };
     if(!powerMatches(true))return fail(__LINE__);
-    if(!click("GRAPH POWER")||!powerMatches(false))return fail(__LINE__);pump(35);
+    if(!click("GRAPH POWER")||!powerMatches(false))return fail(__LINE__);pump(380);
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-graph-standby.png"))return fail(__LINE__);
     if(!click("GRAPH POWER")||!powerMatches(true))return fail(__LINE__);pump(35);
     if(!set("sonar_reduced_motion",0))return fail(__LINE__);

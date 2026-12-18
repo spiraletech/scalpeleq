@@ -6,6 +6,7 @@
 #include "ScalpelIcePsiR05.h"
 #include "ScalpelPsionicR04.h"
 #include "RootsEditor.h"
+#include "ScalpelLotusScreen.h"
 #include "ExcaliburMagnetMotion.h"
 #include "ScalpelCustomWheel.h"
 #include <optional>
@@ -50,7 +51,7 @@ juce::Colour territory(int i){
 void rotary(juce::Slider& s,juce::String suffix,double resetValue) {
     s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     s.setRotaryParameters(juce::MathConstants<float>::pi*1.25f,juce::MathConstants<float>::pi*2.75f,true);
-    s.setMouseDragSensitivity(400);
+    s.setMouseDragSensitivity(1200);
     s.setTextBoxStyle(juce::Slider::TextBoxBelow,false,106,30);
     s.setColour(juce::Slider::textBoxTextColourId,scalpel::finish::ice);
     s.setColour(juce::Slider::textBoxBackgroundColourId,juce::Colours::transparentBlack);
@@ -533,31 +534,14 @@ void BandsGraph::paintRails(juce::Graphics& g) const {
 void BandsGraph::paint(juce::Graphics& g){
     const auto r=area();
     if(bootProgress_>=0.){
-        // GENESIS: vector-only branded phosphor ignition, never a synthetic FFT.
-        // Retain the native rails and glass; avoid allocating a spectral raster.
         paintStaticFrame(g);
-        juce::Graphics::ScopedSaveState saved(g);
-        g.reduceClipRegion(r.toNearestInt());
-        g.setColour(juce::Colours::black);g.fillRect(r);
-        const float p=(float)bootProgress_;
-        const auto smooth=[](float v){v=juce::jlimit(0.f,1.f,v);return v*v*(3.f-2.f*v);};
-        if(p<.24f){
-            const float width=r.getWidth()*.42f*smooth(p/.24f);
-            const float alpha=.65f*smooth(p/.08f)*(1.f-smooth((p-.16f)/.08f));
-            g.setColour(juce::Colours::white.withAlpha(alpha*.12f));
-            g.drawLine(r.getCentreX()-width*.5f,r.getCentreY(),r.getCentreX()+width*.5f,r.getCentreY(),4.f);
-            g.setColour(juce::Colours::white.withAlpha(alpha));
-            g.drawLine(r.getCentreX()-width*.5f,r.getCentreY(),r.getCentreX()+width*.5f,r.getCentreY(),.8f);
-        }else{
-            const float alpha=smooth((p-.24f)/.16f)*(1.f-smooth((p-.76f)/.24f));
-            scalpel::omnis::text(g,"SCALPEL +",r.withSizeKeepingCentre(r.getWidth()*.9f,64.f),45.f,.75f*alpha,true,4.f,0,true,1.0148f);
-        }
+        scalpel::omnis::lotusScreen(g,r,float(bootProgress_));
     }
     else if(displayVisible_>=1.)paintSignal(g);
     else {
         // Axes and optical rail are never part of the viewport collapse.
         paintStaticFrame(g);
-        g.setColour(juce::Colours::black);g.fillRect(r);
+        scalpel::omnis::lotusScreen(g,r,0.f);
         if(displayVisible_>0){
             const auto dpi=juce::jlimit(.5f,4.f,g.getInternalContext().getPhysicalPixelScaleFactor());
             const int w=juce::roundToInt(getWidth()*dpi),h=juce::roundToInt(getHeight()*dpi);
@@ -1253,20 +1237,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             const auto& moved=bandModel.bands[(size_t)draggingInterior_];
             text=hzText((float)moved.left)+" Hz - "+hzText((float)moved.right)+" Hz";
         }
-        const auto hoverFont=scalpel::omnis::font(11);
-        juce::GlyphArrangement glyphs;
-        glyphs.addLineOfText(hoverFont,text,0,0);
-        const float width=std::min(r.getWidth(),std::ceil(glyphs.getBoundingBox(0,-1,true).getWidth())+14.f);
-        const float height=std::min(22.f,r.getHeight());
-        const float x=mouse_.x+10.f+width<=r.getRight()?mouse_.x+10.f:mouse_.x-width-10.f;
-        const float y=mouse_.y-height-9.f>=r.getY()?mouse_.y-height-9.f:mouse_.y+9.f;
-        const juce::Rectangle<float> tip{std::clamp(x,r.getX(),r.getRight()-width),
-            std::clamp(y,r.getY(),r.getBottom()-height),width,height};
-        g.setColour(juce::Colours::black.withAlpha(0.97f));
-        g.fillRoundedRectangle(tip,4.f);
-        g.setColour(juce::Colour::fromRGB(236,243,247));
-        g.setFont(hoverFont);
-        scalpel::omnis::text(g,text,tip.reduced(6,1),11,.9f,false,0,-1);
+        // Keep the measurement in a fixed corner, away from the cursor.
+        const auto dock=r.reduced(10.f,6.f).removeFromTop(16.f);
+        scalpel::omnis::text(g,text,dock.translated(0.f,1.f),11,.28f,false,0,1);
+        scalpel::omnis::text(g,text,dock,11,.94f,false,0,1);
     }
 }
 int BandsGraph::hitCarveTab(juce::Point<float> point) const {
@@ -1669,8 +1643,8 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     // The editor owns an opaque, edge-to-edge chassis surface. The host's
     // non-client window chrome remains outside the plugin's control.
     setOpaque(true);
-    setLookAndFeel(&lookAndFeel_);
     lookAndFeel_.setOmnisEnabled(true);
+    setLookAndFeel(&lookAndFeel_);
     // POWER is the inverse of the existing host-visible bypass parameter.
     // Keep the established icon, placement and CRT feedback.
     graphPower_.setClickingTogglesState(true);
@@ -1727,7 +1701,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     selection_.setFont(juce::Font(juce::FontOptions("Segoe UI",12.0f,juce::Font::bold)));
     status_.setFont(juce::Font(juce::FontOptions("Segoe UI",11.5f,juce::Font::plain)));
     status_.setJustificationType(juce::Justification::centredRight);
-    for(auto* s:{&gain_,static_cast<juce::Slider*>(&threshold_),&limitAmount_}){
+    for(auto* s:{&gain_,&threshold_,&limitAmount_}){
         addAndMakeVisible(*s);rotary(*s,"",0.0);
         s->setColour(juce::Slider::rotarySliderFillColourId,juce::Colour::fromRGB(143,192,204));
         s->setColour(juce::Slider::rotarySliderOutlineColourId,juce::Colour::fromRGB(38,55,65));
@@ -1739,18 +1713,16 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     // minimum at bottom-left, zero at twelve o'clock, maximum at bottom-right.
     gain_.setComponentID("band-gain-dial");
     threshold_.setComponentID("band-threshold-dial");
+    threshold_.setMouseDragSensitivity(900);
     gain_.setRotaryParameters(juce::MathConstants<float>::pi*1.25f,
                               juce::MathConstants<float>::pi*2.75f,true);
     threshold_.setRotaryParameters(juce::MathConstants<float>::pi*1.25f,
                                    juce::MathConstants<float>::pi*2.75f,true);
     gainLabel_.setText("BAND GAIN",juce::dontSendNotification);
-    gain_.setTooltip("Selected BAND frequency range gain: -60 to +60 dB");
 
     thresholdLabel_.setText("COMP CONTROL",juce::dontSendNotification);
-    threshold_.setTooltip("+9 dB lowers the threshold to -27 dBFS and favors reduction. -9 dB raises it to -9 dBFS and favors quiet-signal lift. Double-click for the -18 dBFS reference.");
     limitAmount_.setTextValueSuffix(" %");
     limitAmount_.setDoubleClickReturnValue(true,0.0);
-    limitAmount_.setTooltip("LA-2A-inspired optical leveling depth. Program-dependent attack/release; not brickwall limiting.");
     for(auto* b:{&mono_,&on_,&solo_,&phase_,&limit_}){
         b->setClickingTogglesState(true);
         b->setColour(juce::TextButton::buttonColourId,juce::Colour::fromRGB(24,38,47));
@@ -1805,7 +1777,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         b.onContext=[this,i]{showCarveTypeMenu(i);};
         addAndMakeVisible(b);
     }
-    for(auto* s:{&carveFrequency_,&carveDepth_,static_cast<juce::Slider*>(&carveQ_)}){
+    for(auto* s:{&carveFrequency_,&carveDepth_,&carveQ_}){
         rotary(*s,"",0.0);addAndMakeVisible(*s);
     }
     carveDepth_.setDoubleClickReturnValue(true,0.0);
@@ -1813,15 +1785,12 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     carveFrequency_.setNumDecimalPlacesToDisplay(2);carveFrequency_.setTextValueSuffix(" Hz");
     carveDepth_.setNumDecimalPlacesToDisplay(2);carveDepth_.setTextValueSuffix(" dB");
     carveQ_.setDoubleClickReturnValue(true,surgery::precision::defaultCarveQ);
-    carveFrequency_.setMouseDragSensitivity(400);
-    carveQ_.setMouseDragSensitivity(600);
+
     carveQ_.onValueChange=[this]{updateCarveTightness();};
     // The slider/host still hold raw Q; only editable UI text is tightness.
     carveQ_.textFromValueFunction=[](double q){return juce::String(surgery::calibration::qPosition(q)*100.0,1);};
     carveQ_.valueFromTextFunction=[](const juce::String& text){return surgery::calibration::qFromPosition(text.getDoubleValue()/100.0);};
     carveQ_.setNumDecimalPlacesToDisplay(1);
-    carveFrequency_.setTooltip("Exact Hz value: type in the field. CTRL+drag a CARVE node for fine frequency scrubbing.");
-    carveQ_.setTooltip("Tightness 0-100% (type a percentage). Raw DSP/automation Q remains 0.300-96.000 on a logarithmic curve. Clockwise narrows the filter. SHIFT+wheel = fine adjustment.");
     carveFrequencyLabel_.setText("FREQUENCY",juce::dontSendNotification);
     carveDepthLabel_.setText("CARVE GAIN",juce::dontSendNotification);
     carveQLabel_.setText("Q WIDTH",juce::dontSendNotification);
@@ -1851,7 +1820,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     analyzerSlopeA_=std::make_unique<SliderA>(processor_.apvts,"analyzer_slope",analyzerSlope_);
     analyzerMemoryA_=std::make_unique<SliderA>(processor_.apvts,"aura_memory",analyzerMemory_);
     analyzerMemory_.setNumDecimalPlacesToDisplay(2);
-    // Preserve the established two-decimal OLED readout; units in tooltip.
+    // Preserve the established two-decimal OLED readout.
     analyzerMemory_.textFromValueFunction=[](double raw){
         const auto v=scalpel::visual2::native::decayReadout(raw);
         return juce::String(std::abs(v)<.005?0.:v,2);
@@ -1860,7 +1829,6 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
         return scalpel::visual2::native::decayRaw(text.getDoubleValue());
     };
     analyzerMemory_.updateText();
-    analyzerMemory_.setTooltip("Relative visual decay in seconds. 0.00 = 0.18 s factory release; -0.18 = no GUI persistence. Host values and presets are unchanged.");
     analyzerMemory_.setDoubleClickReturnValue(true,.18);
     traceMorphLabel_.setText("TRACE MORPH",juce::dontSendNotification);
     displayRangeLabel_.setText("RESONANCE",juce::dontSendNotification);
@@ -1873,8 +1841,6 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     traceMorph_.setComponentID("analyze-trace-morph");
     displayRange_.setComponentID("analyze-resonance");
     analyzerMemory_.setComponentID("analyze-visual-decay");
-    traceMorph_.setTooltip("Visual-only frequency smoothing. 0% preserves the measured trace.");
-    displayRange_.setTooltip("ORCA SONIC: visual acoustic expression, 0% native material. No EQ Q, FFT or DSP changes. Right-click ANALYZE graph for display range.");
     addAndMakeVisible(traceMorph_);addAndMakeVisible(displayRange_);
     traceMorphA_=std::make_unique<SliderA>(processor_.apvts,"analyze_trace_morph",traceMorph_);
     displayRangeA_=std::make_unique<SliderA>(processor_.apvts,"orca_resonance",displayRange_);
@@ -1908,11 +1874,9 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     };
     addAndMakeVisible(freezeButton_);
     weatherMode_.addItem("Standard+",8);addAndMakeVisible(weatherMode_);
-    weatherMode_.setTooltip("Standard+ is the sole SONAR presentation. Historical mode values recall as Standard+; SONAR ON/OFF remains independent of JUKE.");
     weatherModeA_=std::make_unique<SurgeryVisualChoiceAttachment>(*processor_.apvts.getParameter("sonar_visual_style"),*processor_.apvts.getParameter("sonar_weather_mode"),weatherMode_);
     jukeMode_.addItemList({"Real Jukebox","Storm Tube","Symbiote Flow","Pulse Rail","Ambient Idle","Off"},1);addAndMakeVisible(jukeMode_);
     jukeModeA_=std::make_unique<ComboA>(processor_.apvts,"juke_mode",jukeMode_);
-    jukeMode_.setTooltip("Independent hollow JUKE chambers: shared music analysis, separate visual style. Off deactivates the border energy.");
     jukeModeLabel_.setText("JUKE MODE",juce::dontSendNotification);addAndMakeVisible(jukeModeLabel_);
     jukeModeLabel_.setFont(juce::Font(juce::FontOptions("Segoe UI",11.f,juce::Font::plain)));jukeModeLabel_.setColour(juce::Label::textColourId,juce::Colour(0xffb8c5d1));
     reducedMotion_.setClickingTogglesState(true);addAndMakeVisible(reducedMotion_);
@@ -1920,7 +1884,6 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     analyzerLegend_.setText("SONAR 2.1 / VISUAL MODE",juce::dontSendNotification);
     compressor_.addItemList({ "OFF", "176E", "CE1B" },1);
     ratio_.addItemList({"AUTO","2:1","3:1","4:1","6:1","8:1","12:1","20:1"},1);
-    ratio_.setTooltip("Selected band compressor ratio. AUTO uses 4:1 for 176E or 6:1 for CE1B.");
     detector_.addItemList({ "LINKED", "DUAL M/S", "MID ONLY", "SIDE ONLY" },1);
     for(auto* box:std::array<juce::ComboBox*,3>{&compressor_,&ratio_,&detector_})addAndMakeVisible(*box);
     compLabel_.setText("COMPRESSION",juce::dontSendNotification);
@@ -1946,7 +1909,6 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     output_.setColour(juce::Slider::trackColourId,juce::Colour(0xff9ba7b0));
     output_.setColour(juce::Slider::thumbColourId,juce::Colour(0xffe2e6eb));
     output_.setTextValueSuffix(" dB");output_.setDoubleClickReturnValue(true,0.0);
-    output_.setTooltip("Output trim with 20 ms smoothing. Double-click for unity.");
     outputLabel_.setText("OUTPUT",juce::dontSendNotification);
     addAndMakeVisible(output_);
     outputA_=std::make_unique<SliderA>(processor_.apvts,"surgery_output_db",output_);
@@ -2165,7 +2127,7 @@ void BandsEditor::setMode(int next){
         b.setColour(juce::TextButton::textColourOnId,juce::Colour(0xffedf7ff));
     }
     const bool carve=mode_==1;
-    for(auto* s:{&carveFrequency_,&carveDepth_,static_cast<juce::Slider*>(&carveQ_)})s->setVisible(carve);
+    for(auto* s:{&carveFrequency_,&carveDepth_,&carveQ_})s->setVisible(carve);
     for(auto* l:{&carveFrequencyLabel_,&carveDepthLabel_,&carveQLabel_})l->setVisible(carve);
     for(auto& b:carveSlotButtons_)b.setVisible(carve);
     carveOn_.setVisible(carve);carveOff_.setVisible(carve);
@@ -2558,7 +2520,7 @@ void BandsEditor::updatePowerScreen(double now){
     const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
     // Power-screen motion is a dedicated hardware lifecycle. It must not inherit
     // SONAR Reduced Motion (which defaults ON for analyzer material/performance).
-    // Start once per visible editor instance, after the host actually shows it.
+    // First visible frame starts boot. The lifecycle handles every later rising edge.
     if(!initialScreenChecked_&&isShowing()){
         initialScreenChecked_=true;
         if(powered)powerScreen_.beginBoot(now);

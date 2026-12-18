@@ -92,9 +92,34 @@ inline void material(juce::Graphics& g,juce::Rectangle<float> r,const Material& 
     g.setGradientFill(reflection);g.fillRect(f);
     g.setColour(juce::Colours::black.withAlpha(m.depth*.002f));g.drawRoundedRectangle(f.reduced(1),radius-2,.6f+m.thickness*.008f);
 }
-inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double value,bool enabled){
+inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double value,bool enabled,bool dragging=false){
     const float s=radius/RotaryGeometry::outer;const int lit=litSegments(value);
     juce::Graphics::ScopedSaveState saved(g);g.addTransform(juce::AffineTransform::scale(s).translated(c.x,c.y));
+    // Machined graphite, two inset bevels and a continuous scale under the detents.
+    const auto disc=[](float r){return juce::Rectangle<float>(-r,-r,r*2,r*2);};
+    const float strength=enabled?1.f:.32f;
+    const auto red=juce::Colour(0xff000000u|scalpel::visualdefaults::dialRed);
+    g.setColour(juce::Colour(0xcc010205));g.fillEllipse(disc(48.f).translated(0.f,2.f));
+    juce::ColourGradient rim(juce::Colour(0xff9298a1),-20,-44,juce::Colour(0xff17181c),19,43,false);
+    rim.addColour(.34,juce::Colour(0xff272930));rim.addColour(.74,juce::Colour(0xff06070a));
+    g.setGradientFill(rim);g.fillEllipse(disc(46.5f));
+    g.setColour(juce::Colour(0xff090b0e));g.fillEllipse(disc(44.f));
+    juce::ColourGradient faceLight(juce::Colour(0xff393c43),-17,-32,juce::Colour(0xff101116),21,37,true);
+    faceLight.addColour(.62,juce::Colour(0xff21232a));
+    g.setGradientFill(faceLight);g.fillEllipse(disc(41.5f));
+    for(int k=0;k<9;++k){
+        g.setColour(juce::Colours::white.withAlpha(.028f*strength));
+        g.drawEllipse(disc(20.f+2.25f*k),.65f);
+    }
+    const auto arc=[&](float radiusPx,float width,juce::Colour colour){
+        if(value<=0.)return;
+        juce::Path path;
+        path.addCentredArc(0,0,radiusPx,radiusPx,0,float(angle(0)+pi*.5),float(angle(value)+pi*.5),true);
+        g.setColour(colour.withMultipliedAlpha(strength));
+        g.strokePath(path,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
+    };
+    arc(48.f,dragging?6.f:4.f,red.withAlpha(dragging?.24f:.09f));
+    arc(48.f,1.3f,red.withAlpha(dragging?1.f:.76f));
     for(int i=0;i<33;++i){const auto a=angle(i/32.);const float x=(float)std::cos(a),y=(float)std::sin(a);
         g.setColour((i<lit?juce::Colour(0xff000000u|scalpel::visualdefaults::dialRed).withAlpha(.86f):juce::Colour(0xff36373a)).withMultipliedAlpha(enabled?1.f:.35f));
         g.drawLine(x*RotaryGeometry::inner,y*RotaryGeometry::inner,x*RotaryGeometry::outer,y*RotaryGeometry::outer,RotaryGeometry::thickness);
@@ -110,6 +135,11 @@ inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double va
             .withAlpha((i<lit?haloIllumination*.65f:haloDepth*.38f)*dim));
     }
     const auto a=angle(value);const float x=(float)std::cos(a),y=(float)std::sin(a);
+    g.setColour(juce::Colours::black.withAlpha(.7f));
+    g.drawLine(x*22,y*22+1,x*41,y*41+1,4.f);
+    g.setColour(juce::Colours::white.withAlpha(.94f*strength));
+    g.drawLine(x*22,y*22,x*41,y*41,2.3f);
+    g.fillEllipse(x*40-1.8f,y*40-1.8f,3.6f,3.6f);
     g.setColour(juce::Colours::white.withAlpha(enabled?.87f+haloPointer*.13f:.30f));g.drawLine(x*RotaryGeometry::pointerInner,y*RotaryGeometry::pointerInner,x*RotaryGeometry::pointerOuter,y*RotaryGeometry::pointerOuter,RotaryGeometry::pointerThickness);
     // HALO: a recessed inner edge gives the approved pointer finish visible depth.
     // Both accents remain inside the original pointer silhouette.
