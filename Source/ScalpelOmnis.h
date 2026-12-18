@@ -1,6 +1,7 @@
 #pragma once
 #include "ScalpelVisualDefaults.h"
 #include <JuceHeader.h>
+#include <array>
 #include "ScalpelOmnisModel.h"
 #include "ScalpelAnalyzeGlyphs.h"
 #include "ScalpelAssets.h"
@@ -93,19 +94,29 @@ inline void material(juce::Graphics& g,juce::Rectangle<float> r,const Material& 
     g.setColour(juce::Colours::black.withAlpha(m.depth*.002f));g.drawRoundedRectangle(f.reduced(1),radius-2,.6f+m.thickness*.008f);
 }
 inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double value,bool enabled,bool dragging=false,
-                   float liquid=0.f,float mx=0.f,float my=0.f,float time=0.f,bool signedDial=false){
+                   float energy=0.f,float /*mx*/=0.f,float /*my*/=0.f,float /*time*/=0.f,bool signedDial=false){
     const float s=radius/RotaryGeometry::outer,dim=enabled?1.f:.32f;
     juce::Graphics::ScopedSaveState saved(g);g.addTransform(juce::AffineTransform::scale(s).translated(c.x,c.y));
     const auto disc=[](float r){return juce::Rectangle<float>(-r,-r,r*2,r*2);};
     const juce::Colour ruby(0xffff3052);
     g.setColour(juce::Colour(0xff06080b));g.fillEllipse(disc(61.f));
     g.setColour(juce::Colour(0xff363b44));g.drawEllipse(disc(60.5f),.75f);
+    const int litEnergyTicks=jukeTickCount(energy);
+    static const auto tickDirections=[]{
+        std::array<juce::Point<float>,61> result{};
+        for(int i=0;i<=60;++i){const auto a=angle(i/60.);result[(size_t)i]={float(std::cos(a)),float(std::sin(a))};}
+        return result;
+    }();
     for(int i=0;i<=60;++i){
-        const double u=i/60.;const auto a=angle(u);const float x=float(std::cos(a)),y=float(std::sin(a));
+        const double u=i/60.;const auto d=tickDirections[(size_t)i];const float x=d.x,y=d.y;
         const bool lit=signedDial?(i==30||(value>.5?u>=.5&&u<=value:u<=.5&&u>=value)):u<=value&&value>0.;
         g.setColour((lit?ruby:juce::Colour(0xff464b55)).withMultipliedAlpha(dim));
         const float inner=i%5==0?52.f:55.8f;
         g.drawLine(x*inner,y*inner,x*60.f,y*60.f,i%5==0?1.5f:.85f);
+        // Only the outer ends of the existing ticks carry band energy.
+        // The parameter scale and pointer remain independent and readable.
+        if(i<litEnergyTicks){g.setColour(juce::Colour(0xffff8199).withMultipliedAlpha(dim));
+            g.drawLine(x*57.8f,y*57.8f,x*60.f,y*60.f,i%5==0?1.5f:1.05f);}
     }
     juce::ColourGradient metal(juce::Colour(0xff818993),-34,-42,juce::Colour(0xff15181e),30,41,false);
     metal.addColour(.35,juce::Colour(0xff3f444c));metal.addColour(.72,juce::Colour(0xff14171c));
@@ -120,41 +131,11 @@ inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double va
             g.setColour(juce::Colours::white.withAlpha(.025f*dim));
             g.drawEllipse(disc(8.f+3.7f*k),.45f);
         }
-        const float level=juce::jlimit(0.f,1.f,liquid)*dim;
-        if(level>.001f){
-            const float surface=45.f-90.f*level;
-            const auto wave=[&](float x){return surface+mx*x*.012f+my*.15f
-                +level*(1.8f*std::sin(x*.19f+time*4.f)+1.1f*std::sin(x*.076f-time*2.f));};
-            juce::Path top,body;
-            for(int i=-46;i<=46;i+=2){const float x=float(i),y=wave(x);
-                if(i==-46){top.startNewSubPath(x,y);body.startNewSubPath(x,y);}
-                else{top.lineTo(x,y);body.lineTo(x,y);}}
-            body.lineTo(46,46);body.lineTo(-46,46);body.closeSubPath();
-            juce::ColourGradient fluid(juce::Colour(0xff76283a),0,surface-3,
-                                       juce::Colour(0xff11070d),0,45,false);
-            fluid.addColour(.22,juce::Colour(0xff421626));
-            g.setGradientFill(fluid);g.fillPath(body);
-            {
-                juce::Graphics::ScopedSaveState submerged(g);g.reduceClipRegion(body);
-                juce::ColourGradient caustic(ruby.withAlpha(.35f*level),mx*.6f+10.f*std::sin(time),surface+10,
-                                             ruby.withAlpha(0.f),0,45,true);
-                g.setGradientFill(caustic);g.fillEllipse(disc(45.f));
-                // Bubbles rise inside the fluid, with no audio-thread particle state.
-                for(int i=0;i<28;++i){
-                    const float phase=std::fmod(time*(.13f+.026f*(i%7))+float((i*47)%101)*.01f,1.f);
-                    const float x=float((i*37)%83-41)+std::sin(phase*6.f+time*.8f+i)*1.4f+mx*.2f*phase;
-                    const float y=45.f-phase*(90.f*level+5.f);
-                    const float r=.43f+.23f*(i%4);
-                    g.setColour(juce::Colour(0xffffa9bb).withAlpha(.16f+.43f*level));
-                    g.drawEllipse(x-r,y-r,r*2,r*2,.38f);
-                    g.fillEllipse(x-r*.45f,y-r*.5f,.5f,.5f);
-                }
-            }
-            g.setColour(juce::Colour(0xffff819a).withAlpha(.68f*dim));g.strokePath(top,juce::PathStrokeType(.65f));
-        }
-        juce::ColourGradient reflection(juce::Colours::white.withAlpha(.10f),-30+mx*.6f,-40+my*.6f,
+        // Stationary, clean optical face; no particles, animated path,
+        // liquid clipping, time-dependent glows or window-motion reflection.
+        juce::ColourGradient reflection(juce::Colours::white.withAlpha(.10f),-30,-40,
                                         juce::Colours::transparentWhite,22,21,false);
-        g.setGradientFill(reflection);g.fillEllipse(-65+mx*.5f,-48+my*.5f,100,39);
+        g.setGradientFill(reflection);g.fillEllipse(-65,-48,100,39);
     }
     const auto a=angle(value);const float x=float(std::cos(a)),y=float(std::sin(a));
     g.setColour(ruby.withAlpha((dragging?.36f:.19f)*dim));g.drawLine(x*32,y*32,x*43,y*43,5.f);

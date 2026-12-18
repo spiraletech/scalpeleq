@@ -75,6 +75,7 @@ void BandsGraph::cancelPresentation(bool powered) noexcept {
     // Snap without any repaint, screenshot, processor write or new GPU work.
     screenPowered_=powered;displayVisible_=powered?1.:0.;bootProgress_=-1.;
     shutdownFrame_={};shutdownCaptured_=false;opticalX_=opticalY_=0.f;
+    visualPaintPending_=false;deferVisualPaint_=false;lastVisualPaintMs_=-1.;
 }
 void BandsGraph::prepareForClose(){
     if(closingVisual_)return;
@@ -250,6 +251,17 @@ juce::Colour BandsGraph::colour(int bandOrdinal) const {
     return juce::Colour(0xff000000u |
         (unsigned)juce::roundToInt(pval(processor_.apvts,id)));
 }
+void BandsGraph::requestVisualPaint(){
+    if(closingVisual_)return;
+    if(deferVisualPaint_)visualPaintPending_=true;
+    else repaint();
+}
+void BandsGraph::endVisualFrame(double now){
+    const bool limited=deferVisualPaint_;deferVisualPaint_=false;
+    if(closingVisual_||!visualPaintPending_)return;
+    if(limited&&lastVisualPaintMs_>=0.&&now-lastVisualPaintMs_<1000./30.-.25)return;
+    visualPaintPending_=false;lastVisualPaintMs_=now;repaint();
+}
 void BandsGraph::updateAnalyzer(
     const std::array<float,PRISMVSTAudioProcessor::labBars>& values,
     const std::array<float,PRISMVSTAudioProcessor::labBars>& pk,int measuredDomain,
@@ -258,14 +270,14 @@ void BandsGraph::updateAnalyzer(
     // Legacy standalone graph fixtures may omit it.
     if(measuredDomain<0)measuredDomain=processor_.getAnalyzerDomain();
     const std::array<float,7> options{pval(processor_.apvts,"aura_color"),pval(processor_.apvts,"analyzer_depth"),pval(processor_.apvts,"analyzer_slope"),pval(processor_.apvts,"analyze_trace_morph"),pval(processor_.apvts,"analyze_display_range"),pval(processor_.apvts,"analyze_custom_rgb"),pval(processor_.apvts,"orca_resonance")};
-    if(options!=paintOptions_){paintOptions_=options;mercuryPaintCount_=0;repaint();}
+    if(options!=paintOptions_){paintOptions_=options;mercuryPaintCount_=0;requestVisualPaint();}
     const unsigned soloMask=processor_.getAuditionSoloMask();
     if(lastSoloGraphMask_!=soloMask){
         lastSoloGraphMask_=soloMask;
         routingBlendRemaining_=.060;
         // Live SOLO clipping changes immediately, but the last genuine trace
         // remains visible until a correctly routed worker frame is available.
-        mercuryPaintCount_=0;repaint();
+        mercuryPaintCount_=0;requestVisualPaint();
     }
     const double sacredNow=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const float sacredDt=sacredLastTick_<0 ? 1.f/60.f : float(std::clamp(sacredNow-sacredLastTick_,0.,.25));
@@ -281,7 +293,7 @@ void BandsGraph::updateAnalyzer(
         if(!context->current || sacredNow-context->publicationSeconds>sacredGate_.timeoutSeconds){
             sacredState_.advance({}, {}, sacredDt);
             sacredPrepared_.prepare(sacredState_);
-            if(opticalMode_==1)repaint();
+            if(opticalMode_==1)requestVisualPaint();
         }
         return;
     }
@@ -289,7 +301,7 @@ void BandsGraph::updateAnalyzer(
     if(displayDomain_!=measuredDomain||displayInput_!=measuredInput){
         displayDomain_=measuredDomain;displayInput_=measuredInput;
         routingBlendRemaining_=.060;
-        repaint();
+        requestVisualPaint();
     }
     displayTraceSoloMask_=soloMask;
     displayTraceLayout_=context&&context->layoutKnown?context->layout:liveLayout;
@@ -334,13 +346,13 @@ void BandsGraph::updateAnalyzer(
         sacredState_.advance(optical.hit,optical.resonance,sacredDt);
     }else sacredState_.advance(hit,resonance,1.f/60.f);
     sacredPrepared_.prepare(sacredState_);
-    if(opticalMode_==1)repaint();
+    if(opticalMode_==1)requestVisualPaint();
     // Retain 60 Hz decay semantics; settled/unchanged frames need no paint.
     auto dynamics=processor_.getBandDynamics(selected_/2);
     for(auto& value:dynamics)value=std::round(10.f*value)*0.1f;
     const bool dynamicsChanged=dynamics!=dynamicsReadout_;
     dynamicsReadout_=dynamics;
-    if(previous!=bands_||previousPeaks!=peaks_||peakChanged||dynamicsChanged)repaint();
+    if(previous!=bands_||previousPeaks!=peaks_||peakChanged||dynamicsChanged)requestVisualPaint();
 }
 void BandsGraph::updateReactiveMaterial(const std::array<float,PRISMVSTAudioProcessor::labBars>& bars,
     const scalpel::analysis::AnalyzerFrameContext& context,bool selected,bool reduced){
@@ -351,7 +363,7 @@ void BandsGraph::updateReactiveMaterial(const std::array<float,PRISMVSTAudioProc
         &&context.routing.soloMask()==processor_.getAuditionSoloMask()&&context.layout==scalpel::analysis::AnalyzerLayout::from(loadBandModel())
         &&now>=context.publicationSeconds&&now-context.publicationSeconds<=.25;
     if(reactiveMaterial_.update(bars,context,selected,frozen_,fresh,reduced,now)&&selected&&!frozen_){
-        mercuryPaintCount_=0;repaint();
+        mercuryPaintCount_=0;requestVisualPaint();
     }
 }
 void BandsGraph::updatePhantomMotion(const std::array<float,PRISMVSTAudioProcessor::labBars>& bars,
@@ -361,7 +373,7 @@ void BandsGraph::updatePhantomMotion(const std::array<float,PRISMVSTAudioProcess
         &&context.routing.soloMask()==processor_.getAuditionSoloMask()&&context.layout==scalpel::analysis::AnalyzerLayout::from(loadBandModel())
         &&now>=context.publicationSeconds&&now-context.publicationSeconds<=.25;
     if(phantomMotion_.update(bars,selected,frozen_,reduced,fresh,context.epoch,context.routing.token,now,transient)){
-        if(selected&&!frozen_){mercuryPaintCount_=0;repaint();}
+        if(selected&&!frozen_){mercuryPaintCount_=0;requestVisualPaint();}
     }
 }
 void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double elapsed,bool active,bool reduced,double memory,int style){
@@ -371,12 +383,12 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
     const bool changed=visible!=weatherActive_||style!=weatherStyle_;
     weatherActive_=visible;
     // Off gates visibility immediately. Freeze keeps simulation and mode held.
-    if(!visible&&changed)repaint();
+    if(!visible&&changed)requestVisualPaint();
     if(frozen_)return;
     const auto companion=scalpel::optics::resolveCompanion(false,pval(processor_.apvts,"aura_color")>=.5f,bloodActive_,opticalMode_);
     // No live material reads the retired blood/anatomy fields. In particular
     // CLOUD must not run unused simulation or request extra frame repaints.
-    if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();repaint();}
+    if(changed){heatValid_=false;weatherStyle_=style;weatherField_.clear();requestVisualPaint();}
     if(!active){
         weatherInterpretation_.update(elapsed,memory,true);
         // BLACK BLOOD has already advanced from the held FFT above.
@@ -390,7 +402,7 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
         visualPhase_=std::fmod(visualPhase_+(float)(std::clamp(elapsed,0.,.25)*
             meaning.level*(reduced?.035:1.)),64.f);
     if(!visible){
-        if((bloodActive_||companion.selected==1||companion.selected==3)&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))repaint();
+        if((bloodActive_||companion.selected==1||companion.selected==3)&&(changed||previous!=key(meaning)||previousPhase!=visualPhase_))requestVisualPaint();
         return;
     }
     const bool fieldChanged=style==1&&weatherField_.update(weatherInterpretation_,elapsed,memory,reduced,false);
@@ -400,7 +412,7 @@ void BandsGraph::updateWeather(const surgery::weather::Snapshot* snapshot,double
         const auto& field=weatherField_.pixels();
         for(int y=0;y<64;++y)for(int x=0;x<128;++x){const auto c=surgery::visual::style(style,meaning,visualPhase_,x/127.f,y/63.f,field[(size_t)(y*128+x)]);pixels.setPixelColour(x,y,juce::Colour(c.r,c.g,c.b));}
     }
-    repaint();
+    requestVisualPaint();
 }
 void BandsGraph::bindCarveRepaints(){
     for(auto& attachment:carveRepaintAttachments_)attachment.reset();
@@ -2413,6 +2425,7 @@ void BandsEditor::refreshMonitorButtons(){
 }
 void BandsEditor::timerCallback(){
     if(closing_)return;
+    configureNativeRenderer();
     // Visibility controls animation work, never parameter/control ownership.
     // Host automation and explicit bank/page actions must bind immediately
     // even after the editor has been temporarily detached or hidden.
@@ -2522,6 +2535,7 @@ thresholdLabel_.setText("COMP CONTROL",
     int measuredDomain=0;
     scalpel::analysis::AnalyzerFrameContext frameContext;
     processor_.copyPrismLabBars(bars,peaks,measuredDomain,&frameContext);
+    graph_.beginVisualFrame(softwarePeerActive_);
     graph_.updateAnalyzer(bars,peaks,measuredDomain,&frameContext);
     const auto location=getScreenPosition();
     symbiote_.update(location.x,location.y,auraNow);
@@ -2543,8 +2557,8 @@ thresholdLabel_.setText("COMP CONTROL",
     liquid_.update(scalpel::omnis::juiceTarget(measured),liquidTimeMs_>0?(auraNow-liquidTimeMs_)*.001:1./60.);
     liquidTimeMs_=auraNow;
     graph_.setOpticalInertia(ox,oy);
-    if(dialBudget_.shouldPaint(auraNow,isShowing(),liquid_.level,ox,oy)){
-        lookAndFeel_.setDialMaterial(float(liquid_.level),ox,oy,float(std::fmod(auraNow*.001,600.)));
+    if(dialBudget_.shouldPaint(auraNow,isShowing(),liquid_.level,0.,0.)){
+        lookAndFeel_.setDialMaterial(float(liquid_.level),0.f,0.f,0.f);
         for(auto* child:getChildren())
             if(auto* dial=dynamic_cast<SurgeryFineWheelSlider*>(child);dial&&dial->isVisible())dial->repaint();
     }
@@ -2565,7 +2579,8 @@ thresholdLabel_.setText("COMP CONTROL",
     graph_.updatePhantomMotion(bars,frameContext,companion.selected==0,reduced,
         newWeather&&weatherSnapshot.analyzerFirst==frameContext.first?weatherSnapshot.transient:0.f);
     graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||blood||companion.selected==1||companion.selected==3,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
-    // The old Surgery JUKE exterior is retired. TRACE is independent of weather.
+    graph_.endVisualFrame(auraNow);
+    // TRACE is independent of weather and the rotary tick accent.
     const auto state=processor_.getBandsMeter();
     const juce::String status=
         "IN "+juce::String(processor_.getInputPeakDb(),1)+" dBFS  /  OUT "+
@@ -2625,8 +2640,27 @@ void BandsEditor::suspendPresentation(double now){
     powerScreen_.reset(powered,now);
     graph_.cancelPresentation(powered);
 }
+void BandsEditor::configureNativeRenderer(){
+#if JUCE_WINDOWS
+    if(closing_||processor_.wrapperType!=juce::AudioProcessor::wrapperType_VST3)return;
+    auto* peer=getPeer();
+    // JUCE VST3 embeds its own child HWND in the foreign host HWND.
+    // Never change a rendering engine on a foreign host window or other VST.
+    if(!peer){configuredPeer_=nullptr;softwarePeerActive_=false;return;}
+    if(peer==configuredPeer_)return;
+    if(&peer->getComponent()!=getTopLevelComponent()||!getTopLevelComponent()->isOnDesktop())return;
+    configuredPeer_=peer; // before switching: re-entrant callbacks cannot switch again
+    const auto engines=peer->getAvailableRenderingEngines();
+    const int software=engines.indexOf("Software Renderer");
+    if(software>=0){
+        if(peer->getCurrentRenderingEngine()!=software)peer->setCurrentRenderingEngine(software);
+        softwarePeerActive_=peer->getCurrentRenderingEngine()==software;
+    }
+#endif
+}
 void BandsEditor::hostVisibilityChanged(){
     if(!screenReady_||closing_)return;
+    configureNativeRenderer();
     const auto now=juce::Time::getMillisecondCounterHiRes();
     if(initialScreenChecked_&&!isShowing()){suspendPresentation(now);return;}
     if(isShowing()&&presentationSuspended_){

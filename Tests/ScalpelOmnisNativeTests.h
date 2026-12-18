@@ -8,6 +8,22 @@ inline bool verifyScalpelOmnisNative(){
     const auto fail=[](int line){std::cerr<<"OMNIS native regression at "<<line<<'\n';return false;};
     const auto pump=[](int ms){juce::MessageManager::getInstance()->runDispatchLoopUntil(ms);};
     const auto save=[&](const juce::Image& im,const juce::String& name){juce::FileOutputStream f(juce::File::getCurrentWorkingDirectory().getChildFile(name));f.setPosition(0);f.truncate();return juce::PNGImageFormat{}.writeImageToStream(im,f);};
+    // A/B render isolates JUKE to tick pixels, not the face or pointer.
+    const auto tickFrame=[](float energy){
+        juce::Image im(juce::Image::ARGB,136,136,true,juce::SoftwareImageType{});
+        juce::Graphics g(im);
+        scalpel::omnis::rotary(g,{68.f,68.f},scalpel::omnis::RotaryGeometry::outer,.5,true,false,energy,0,0,0,true);
+        return im;
+    };
+    const auto silent=tickFrame(0.f),energized=tickFrame(.75f);
+    int changedTicks=0;
+    for(int y=0;y<136;++y)for(int x=0;x<136;++x){
+        if(silent.getPixelAt(x,y)==energized.getPixelAt(x,y))continue;
+        const auto dx=x-68,dy=y-68;
+        if(dx*dx+dy*dy<55*55||dx*dx+dy*dy>63*63)return fail(__LINE__);
+        ++changedTicks;
+    }
+    if(changedTicks<20||!save(silent,"omnis-tick-juke-idle.png")||!save(energized,"omnis-tick-juke-active.png"))return fail(__LINE__);
     auto p=std::make_unique<PRISMVSTAudioProcessor>();p->prepareToPlay(48000,512);
     auto set=[&](const juce::String& id,float value){auto* v=p->apvts.getParameter(id);if(!v)return fail(__LINE__);v->setValueNotifyingHost(v->convertTo0to1(value));return true;};
     const auto now=juce::Time::getMillisecondCounterHiRes();

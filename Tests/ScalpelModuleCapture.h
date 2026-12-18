@@ -3,6 +3,8 @@
 #include "../Source/ScalpelReferenceLayout.h"
 #include <iostream>
 #include <fstream>
+#include <thread>
+#include <atomic>
 #if JUCE_WINDOWS && JUCE_PLUGINHOST_VST3
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -114,7 +116,26 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
     juce::AudioProcessorParameter* power=nullptr;
     for(auto* param:a->getParameters())if(param->getName(128)=="Surgery Bypass")power=param;
     if(!power)return fail("host power parameter missing");
-    juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
+    // Audio runs on an independent thread while the GUI opens, hides and
+    // destroys VST3 views. Never call processBlock on the message thread too.
+    std::atomic<int> audioBlocks{0};std::atomic<bool> audioOkay{true};
+    std::jthread audioWorker([&](std::stop_token stop){
+        juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
+        int64_t offset=0;
+        while(!stop.stop_requested()){
+            for(auto* plug:{a.get(),b.get()}){
+                for(int i=0;i<512;++i){
+                    const float x=.15f*std::sin(float(2.*juce::MathConstants<double>::pi*40.*(offset+i)/48000.));
+                    audio.setSample(0,i,x);audio.setSample(1,i,x);
+                }
+                midi.clear();plug->processBlock(audio,midi);
+                for(int c=0;c<2;++c)for(int i=0;i<512;++i)
+                    if(!std::isfinite(audio.getSample(c,i)))audioOkay.store(false);
+            }
+            offset+=512;++audioBlocks;
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+    });
     for(int i=0;i<6;++i){
         auto e=open(*a,40,40);if(!e)return fail("first editor");
         e->toFront(true);pump(70);
@@ -129,7 +150,7 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
         mouse[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN;mouse[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
         if(SendInput(2,mouse,sizeof(INPUT))!=2)return fail("numeric click");
         pump(50);
-        for(int block=0;block<8;++block){audio.clear();a->processBlock(audio,midi);audio.clear();b->processBlock(audio,midi);pump(3);}
+        pump(120); // live nonzero audio energy while editing
         if(i%2==0){
             other->toFront(true);other->grabKeyboardFocus();pump(30);
             other->setTopLeftPosition(100+i*8,80+i*5);pump(30);
@@ -152,10 +173,13 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
         e->setVisible(false);e->removeFromDesktop();e.reset();
         pump(80);
         if(power->getValue()!=savedPower)return fail("close changed audio bypass");
-        audio.clear();a->processBlock(audio,midi);audio.clear();b->processBlock(audio,midi);
+        pump(80);
         if(!other->isShowing()||!other->getPeer())return fail("neighbor lost during CRT close");
     }
-    other.reset();pump(60);a->releaseResources();b->releaseResources();
+    other.reset();pump(60);
+    audioWorker.request_stop();audioWorker.join();
+    if(!audioOkay.load()||audioBlocks.load()<20)return fail("concurrent audio failed");
+    a->releaseResources();b->releaseResources();
     a.reset();b.reset();pump(100);
     std::cout<<"PASS VST3 two-instance editor open/close, focus handoff, movement, audio callbacks and unload\n";
     return true;

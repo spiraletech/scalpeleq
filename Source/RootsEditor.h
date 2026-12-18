@@ -296,10 +296,13 @@ public:
     bool isFrozen() const noexcept {return frozen_;}
     void setDisplayVisibility(double v){if(displayVisible_!=v){displayVisible_=v;repaint();}}
     void setScreenPowered(bool powered);
+    void beginVisualFrame(bool limit) noexcept {deferVisualPaint_=limit;}
+    void endVisualFrame(double now);
+    void requestVisualPaint();
     void setOpticalInertia(float x,float y) {
         const auto quantize=[](float v){return std::round(v*20.f)*.05f;};
         x=quantize(x);y=quantize(y);
-        if(opticalX_!=x||opticalY_!=y){opticalX_=x;opticalY_=y;repaint();}
+        if(opticalX_!=x||opticalY_!=y){opticalX_=x;opticalY_=y;requestVisualPaint();}
     }
     void setBootProgress(double p){if(bootProgress_!=p){bootProgress_=p;repaint();}}
     // Read-only message-thread diagnostics; the native test cannot force a screen state.
@@ -348,7 +351,8 @@ public:
         if(mode_!=mode||slot_!=slot){mode_=mode;slot_=slot;mercuryPaintCount_=0;repaint();}
     }
 private:
-    bool closingVisual_=false;
+    bool closingVisual_=false,deferVisualPaint_=false,visualPaintPending_=false;
+    double lastVisualPaintMs_=-1.;
     std::uint64_t paintedFrames_=0;
     void paintStaticFrame(juce::Graphics&) const;
     void paintSignal(juce::Graphics&);
@@ -478,6 +482,9 @@ private:
     bool screenReady_=false,initialScreenChecked_=false,presentationSuspended_=false;
     void suspendPresentation(double now);
     void hostVisibilityChanged();
+    void configureNativeRenderer();
+    juce::ComponentPeer* configuredPeer_=nullptr;
+    bool softwarePeerActive_=false;
     void updatePowerScreen(double now);
     void visibilityChanged() override;
     void parentHierarchyChanged() override;

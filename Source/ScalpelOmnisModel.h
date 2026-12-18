@@ -74,16 +74,20 @@ struct LiquidEnvelope {
     }
 };
 // Cosmetic dial refresh is independent of the 60 Hz analyzer clock.
+// JUKE is a stepped ring indicator, not a continuously animated simulation.
+inline constexpr int jukeSteps=24;
+inline int jukeStep(double level) noexcept {return int(std::floor(unit(level)*jukeSteps+.5));}
+inline int jukeTickCount(double level) noexcept {return (jukeStep(level)*61+jukeSteps/2)/jukeSteps;}
 struct DialFrameBudget {
-    double lastMs=-1.,lastLevel=0.,lastX=0.,lastY=0.;
-    bool shouldPaint(double now,bool showing,double level,double x,double y) noexcept {
-        if(!showing){lastMs=-1.;return false;}
+    double lastMs=-1.;
+    int lastStep=-1;
+    bool shouldPaint(double now,bool showing,double level,double,double) noexcept {
+        if(!showing){lastMs=-1.;lastStep=-1;return false;}
         const bool first=lastMs<0.||now<lastMs;
-        if(!first&&now-lastMs<1000./30.-.25)return false;
-        const bool active=level>.001||lastLevel>.001;
-        const bool changed=std::abs(level-lastLevel)>.001||std::abs(x-lastX)>.05||std::abs(y-lastY)>.05;
-        if(!first&&!active&&!changed)return false;
-        lastMs=now;lastLevel=level;lastX=x;lastY=y;return true;
+        if(!first&&now-lastMs<50.-.25)return false;
+        const int step=jukeStep(level);
+        if(!first&&step==lastStep)return false;
+        lastMs=now;lastStep=step;return true;
     }
 };
 struct PowerScreenFrame {

@@ -14,6 +14,7 @@ on:
       - research/scalpel-3-1-r10-1-entry
       - research/scalpel-3-1-r10-2-host-stability
       - research/scalpel-3-1-r10-3-close-isolation
+      - research/scalpel-3-1-r10-4-tick-juke
 permissions:
   contents: read
 concurrency:
