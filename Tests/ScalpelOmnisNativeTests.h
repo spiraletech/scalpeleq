@@ -102,7 +102,8 @@ inline bool verifyScalpelOmnisNative(){
                 s->showTextBox();entry=label->getCurrentTextEditor();if(!entry)return fail(__LINE__);
                 entry->insertTextAtCaret(target);
                 if(entry->getText()!=target||s->getValue()!=value)return fail(__LINE__);
-                s->hideTextBox(false);
+                // Exercise the actual native Return listener, not just hideTextBox.
+                entry->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));pump(30);
                 if(std::abs(s->getValue()-expected)>1.e-6)return fail(__LINE__);
                 s->setValue(value,juce::sendNotificationSync);
                 log<<"PASS inline numeric entry "<<mode<<' '<<original<<" caretPixels="<<caretPixels<<'\n';
@@ -199,5 +200,34 @@ inline bool verifyScalpelOmnisNative(){
         wetDiffers|=std::abs(processed.getSample(c,i)-fixture.getSample(c,i))>1.e-5f;
     if(!wetDiffers||!set("surgery_output_db",0.f))return fail(__LINE__);
     log<<"PASS visible POWER bypass, exact dry after ramp, wet restoration, host automation and editor reopen\n";
+    // Real peers: an active readout must not leave the message dispatcher modal.
+    e.reset();
+    juce::TextButton neighbor("host neighbor");
+    neighbor.setBounds(30,30,160,42);neighbor.addToDesktop(0);neighbor.setVisible(true);
+    for(int i=0;i<8;++i){
+        e.reset(p->createEditor());e->setSize(1000,585);e->addToDesktop(0);e->setVisible(true);
+        e->toFront(true);pump(35);
+        juce::Slider* dial=nullptr;
+        for(auto* c:e->getChildren())if(c->getComponentID()=="band-gain-dial")dial=dynamic_cast<juce::Slider*>(c);
+        if(!dial)return fail(__LINE__);
+        juce::Label* readout=nullptr;
+        for(auto* c:dial->getChildren())if(auto* l=dynamic_cast<juce::Label*>(c))readout=l;
+        if(!readout)return fail(__LINE__);
+        dial->showTextBox();pump(35);
+        if(!readout->isBeingEdited())return fail(__LINE__);
+        if(neighbor.isCurrentlyBlockedByAnotherModalComponent())return fail(__LINE__);
+        if(i%2==0){
+            neighbor.toFront(true);neighbor.grabKeyboardFocus();pump(35);
+            if(neighbor.isCurrentlyBlockedByAnotherModalComponent())return fail(__LINE__);
+            e->setVisible(false);pump(30);e->setVisible(true);pump(30);
+        }
+        // On odd iterations close with direct entry still open, and dispatch
+        // all pending callbacks AFTER the editor has already been destroyed.
+        e.reset();pump(50);
+        if(neighbor.isCurrentlyBlockedByAnotherModalComponent())return fail(__LINE__);
+    }
+    neighbor.removeFromDesktop();
+    log<<"PASS native peer coexistence, active-entry destruction, hide/show and deferred callbacks\n";
     std::cout<<"PASS OMNIS native presentation, POWER bypass, immediate native attachments, CRT, 100 mode requests, 20 lifecycles\n";return true;
 }
+

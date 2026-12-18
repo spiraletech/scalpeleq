@@ -73,6 +73,19 @@ struct LiquidEnvelope {
         if(level<.0001)level=0.;
     }
 };
+// Cosmetic dial refresh is independent of the 60 Hz analyzer clock.
+struct DialFrameBudget {
+    double lastMs=-1.,lastLevel=0.,lastX=0.,lastY=0.;
+    bool shouldPaint(double now,bool showing,double level,double x,double y) noexcept {
+        if(!showing){lastMs=-1.;return false;}
+        const bool first=lastMs<0.||now<lastMs;
+        if(!first&&now-lastMs<1000./30.-.25)return false;
+        const bool active=level>.001||lastLevel>.001;
+        const bool changed=std::abs(level-lastLevel)>.001||std::abs(x-lastX)>.05||std::abs(y-lastY)>.05;
+        if(!first&&!active&&!changed)return false;
+        lastMs=now;lastLevel=level;lastX=x;lastY=y;return true;
+    }
+};
 struct PowerScreenFrame {
     bool brandVisible=false;
     double brandProgress=0.;
@@ -175,3 +188,4 @@ struct Shear {
     void tick(double now,bool reduced) noexcept {if(reduced||elapsed(now)>=total)running=false;}
 };
 }
+

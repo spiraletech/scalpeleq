@@ -97,7 +97,7 @@ public:
     }
     void mouseDown(const juce::MouseEvent& e) override {
         if(e.mods.isPopupMenu())return;
-        grabKeyboardFocus();newTransaction();
+        juce::TextEditor::mouseDown(e);
         const int p=characterAt(e.position.x);
         dragAnchor_=e.mods.isShiftDown()?getCaretPosition():p;
         if(e.mods.isShiftDown())setHighlightedRegion({std::min(dragAnchor_,p),std::max(dragAnchor_,p)});
@@ -110,23 +110,44 @@ public:
         setHighlightedRegion({std::min(dragAnchor_,p),std::max(dragAnchor_,p)});
         resetBlink();
     }
-    void mouseUp(const juce::MouseEvent&) override {}
+    void mouseUp(const juce::MouseEvent& e) override {juce::TextEditor::mouseUp(e);}
     void mouseDoubleClick(const juce::MouseEvent& e) override {
         if(!e.mods.isPopupMenu()){selectAll();resetBlink();}
     }
 };
 class OmnisNumberLabel final : public juce::Label {
+    void releaseEntryModality(){
+        if(isBeingEdited()&&isCurrentlyModal(false))exitModalState(0);
+    }
 protected:
     juce::TextEditor* createEditorComponent() override {return new OmnisNumberEntry();}
     void editorShown(juce::TextEditor* editor) override {
         static_cast<OmnisNumberEntry*>(editor)->begin(getText());
         juce::Label::editorShown(editor);
+        // JUCE 8 Label::showEditor enters a modal state AFTER this hook.
+        // Release it on the next message for programmatic/accessibility entry;
+        // pointer and tab paths release synchronously below.
+        juce::Component::SafePointer<OmnisNumberLabel> safe(this);
+        juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->releaseEntryModality();});
     }
     void editorAboutToBeHidden(juce::TextEditor* editor) override {
         static_cast<OmnisNumberEntry*>(editor)->finish();
         juce::Label::editorAboutToBeHidden(editor);
     }
 public:
+    void mouseUp(const juce::MouseEvent& e) override {
+        juce::Label::mouseUp(e);releaseEntryModality();
+    }
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        juce::Label::mouseDoubleClick(e);releaseEntryModality();
+    }
+    void focusGained(juce::Component::FocusChangeType cause) override {
+        juce::Label::focusGained(cause);releaseEntryModality();
+    }
+    // Native Label updates its value BEFORE editorAboutToBeHidden on Return.
+    // Route Return/focus loss through hideEditor(false) instead, restoring
+    // units and validating partial input before the slider sees the value.
+    void textEditorReturnKeyPressed(juce::TextEditor&) override {hideEditor(false);}
     void mouseWheelMove(const juce::MouseEvent&,const juce::MouseWheelDetails&) override {}
 };
 class SurgeryLookAndFeel final : public juce::LookAndFeel_V4 {
@@ -695,6 +716,7 @@ public:
         g.setColour(juce::Colour(0xfffaf0dc));g.drawEllipse(pos-6,track.getCentreY()-6,12,12,.7f);
     }
 };
+
 
 
 

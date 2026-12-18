@@ -484,7 +484,7 @@ bool BandsGraph::restoreBandFromMenu(int bandOrdinal,double graphHz){
 void BandsGraph::appendMissingBandMenu(juce::PopupMenu& menu,double graphHz) const{
     const auto model=loadBandModel();
     juce::PopupMenu missing;
-    missing.setLookAndFeel(&getLookAndFeel());
+    
     int count=0;
     for(int band=0;band<scalpel::bands::count;++band){
         if(model.bands[(size_t)band].present)continue;
@@ -534,12 +534,9 @@ void BandsGraph::paintRails(juce::Graphics& g) const {
 void BandsGraph::setScreenPowered(bool powered){
     if(screenPowered_==powered)return;
     screenPowered_=powered;shutdownCaptured_=false;
-    if(!powered&&bootProgress_<0.&&displayVisible_>0.&&getWidth()>0&&getHeight()>0){
-        shutdownDpi_=1.f;
-        shutdownFrame_=juce::Image(juce::Image::ARGB,getWidth(),getHeight(),true);
-        juce::Graphics frame(shutdownFrame_);paintSignal(frame);
-        shutdownCaptured_=true;
-    }
+    // Snapshot on the next actual paint, not synchronously inside a host
+    // parameter/timer callback. Closing during power-off must not start a
+    // fresh software/GPU render just to capture an animation frame.
     if(powered)shutdownFrame_={};
     repaint();
 }
@@ -560,7 +557,7 @@ void BandsGraph::paint(juce::Graphics& g){
                     // shutdown sequence never advances audio or re-renders the analyzer.
                     shutdownDpi_=juce::jlimit(.5f,2.f,g.getInternalContext().getPhysicalPixelScaleFactor());
                     shutdownFrame_=juce::Image(juce::Image::ARGB,std::max(1,juce::roundToInt(getWidth()*shutdownDpi_)),
-                                              std::max(1,juce::roundToInt(getHeight()*shutdownDpi_)),true);
+                                              std::max(1,juce::roundToInt(getHeight()*shutdownDpi_)),true,juce::SoftwareImageType{});
                     juce::Graphics frame(shutdownFrame_);frame.addTransform(juce::AffineTransform::scale(shutdownDpi_));
                     paintSignal(frame);shutdownCaptured_=true;
                 }
@@ -1326,11 +1323,13 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
     }
     if(e.mods.isPopupMenu()&&mode_==3){
         juce::PopupMenu menu,range;
-        menu.setLookAndFeel(&getLookAndFeel());range.setLookAndFeel(&getLookAndFeel());
+        auto menuLook=std::make_shared<SurgeryLookAndFeel>();menuLook->setOmnisEnabled(true);
+        menu.setLookAndFeel(menuLook.get());range.setLookAndFeel(menuLook.get());
+        
         const int current=juce::roundToInt(pval(processor_.apvts,"analyze_display_range"));
         // Keep every legacy 1 dB setting accessible in grouped submenus.
         for(int start=24;start<=144;start+=12){
-            juce::PopupMenu group;group.setLookAndFeel(&getLookAndFeel());
+            juce::PopupMenu group;group.setLookAndFeel(menuLook.get());
             const int end=std::min(start+11,144);
             for(int v=start;v<=end;++v)group.addItem(1000+v,juce::String(v)+" dB",true,current==v);
             range.addSubMenu(juce::String(start)+"–"+juce::String(end)+" dB",group);
@@ -1343,8 +1342,8 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
         appendMissingBandMenu(menu,graphHz);
         juce::Component::SafePointer<BandsGraph> safe(this);
         const auto screen=e.getScreenPosition();
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
-            .withTargetScreenArea({screen.x,screen.y,1,1}),[safe,graphHz](int id){
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withDeletionCheck(*this)
+            .withTargetScreenArea({screen.x,screen.y,1,1}),[safe,graphHz,menuLook](int id){
                 if(safe==nullptr)return;
                 if(id>=addMissingBandMenuBase&&id<addMissingBandMenuBase+7){
                     safe->restoreBandFromMenu(id-addMissingBandMenuBase,graphHz);return;
@@ -1395,14 +1394,15 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
         if(interior>=0){selectNode(interior*2);popup(nullptr,e.getScreenPosition());}
         else if(area().contains(e.position)){
             // Empty rail is a first-class context target, not a dead zone.
-            juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+            juce::PopupMenu menu;
+            auto menuLook=std::make_shared<SurgeryLookAndFeel>();menuLook->setOmnisEnabled(true);menu.setLookAndFeel(menuLook.get());
             const double graphHz=xToFreq(e.position.x);
             appendMissingBandMenu(menu,graphHz);
             if(menu.getNumItems()>0){
                 const auto screen=e.getScreenPosition();
                 juce::Component::SafePointer<BandsGraph> safe(this);
-                menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this)
-                    .withTargetScreenArea({screen.x,screen.y,1,1}),[safe,graphHz](int id){
+                menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withDeletionCheck(*this)
+                    .withTargetScreenArea({screen.x,screen.y,1,1}),[safe,graphHz,menuLook](int id){
                         if(safe!=nullptr&&id>=addMissingBandMenuBase&&id<addMissingBandMenuBase+7)
                             safe->restoreBandFromMenu(id-addMissingBandMenuBase,graphHz);
                     });
@@ -1576,11 +1576,12 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
     const int bandOrdinal=selected_/2;
     auto model=loadBandModel();
     juce::PopupMenu menu;
-    // PopupMenu does not inherit the target component's LookAndFeel.
-    menu.setLookAndFeel(&getLookAndFeel());
+    // A popup may outlive the editor. Its callback retains its finish.
+    auto menuLook=std::make_shared<SurgeryLookAndFeel>();menuLook->setOmnisEnabled(true);menu.setLookAndFeel(menuLook.get());
+    
     if(model.bands[(size_t)bandOrdinal].present){
-        juce::PopupMenu routing;
-        routing.setLookAndFeel(&getLookAndFeel());
+        juce::PopupMenu routing;routing.setLookAndFeel(menuLook.get());
+        
         const char* domains[]{"STEREO","MID","SIDE"};
         // Match the graph's MID / STEREO / SIDE controls; retain parameter IDs.
         for(const int domain:{1,0,2}){
@@ -1603,10 +1604,10 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
         const int editDomain=processor_.getCarveEditDomain();
         menu.addSeparator();
         menu.addItem(70,"ADD CARVE",processor_.freeCarveSlot(bandOrdinal,editDomain)>=0);
-        juce::PopupMenu steepness;steepness.setLookAndFeel(&getLookAndFeel());
+        juce::PopupMenu steepness;steepness.setLookAndFeel(menuLook.get());
         const char* shapes[]{"CLASSIC","PRECISE","STEEP","SURGICAL"};
         for(int slot=0;slot<4;++slot){
-            juce::PopupMenu profiles;profiles.setLookAndFeel(&getLookAndFeel());
+            juce::PopupMenu profiles;profiles.setLookAndFeel(menuLook.get());
             const int selectedProfile=juce::roundToInt(pval(processor_.apvts,processor_.domainCarveId(bandOrdinal,slot,editDomain,"steepness")));
             for(int shape=0;shape<4;++shape)profiles.addItem(80+slot*4+shape,shapes[shape],true,shape==selectedProfile);
             steepness.addSubMenu("C"+juce::String(slot+1),profiles);
@@ -1637,7 +1638,7 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
     const auto menuRevision=processor_.getCarveRouteRevision();
     const double menuHz=bandButton?std::sqrt(model.bands[(size_t)bandOrdinal].left*model.bands[(size_t)bandOrdinal].right):
         xToFreq((float)getLocalPoint(nullptr,screenPoint).x);
-    menu.showMenuAsync(options,[safe,bandOrdinal,magnetNode,menuPeer,menuDomain,menuSlot,menuHz,menuRevision](int id){
+    menu.showMenuAsync(options.withDeletionCheck(*this),[safe,bandOrdinal,magnetNode,menuPeer,menuDomain,menuSlot,menuHz,menuRevision,menuLook](int id){
             if(safe==nullptr||id<=0)return;
             auto& graph=*safe;
             if(id==6){graph.restoreBandFromMenu(bandOrdinal);return;}
@@ -1972,16 +1973,22 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     setResizeLimits(scalpel::omnis::minWidth,scalpel::omnis::minHeight,scalpel::omnis::maxWidth,scalpel::omnis::maxHeight);
     if(auto* constrainer=getConstrainer())constrainer->setFixedAspectRatio(scalpel::omnis::editorAspect);
     setSize(scalpel::omnis::defaultWidth,scalpel::omnis::defaultHeight);
-    juce::Desktop::getInstance().addGlobalMouseListener(this);
+    addMouseListener(this,true);
     screenReady_=true;
     timerCallback();startTimerHz(60);
 }
 BandsEditor::~BandsEditor(){
-    juce::Desktop::getInstance().removeGlobalMouseListener(this);
-    closeCustomWheel();
+    // The owner must become inert before anything can dispatch callbacks.
     closing_=true;
-    customCallout_.reset();
     stopTimer();
+    removeMouseListener(this);
+    // End editable child sessions before LAF changes recreate slider labels.
+    // Discard pending text on destruction rather than writing to the host.
+    for(auto* child:getChildren())
+        if(auto* slider=dynamic_cast<juce::Slider*>(child))
+            slider->hideTextBox(true);
+    closeCustomWheel();
+    customCallout_.reset();
     presetChooser_.reset();
     graph_.onSelectNode=nullptr;
     graph_.onSelectCarve=nullptr;
@@ -2010,20 +2017,21 @@ void BandsEditor::showCarveTypeMenu(int slot){
     if(!processor_.magneticBandModel().bands[(size_t)band].present)return;
     const auto parameter=processor_.domainCarveId(band,slot,domain,"filter_type");
     const int current=juce::roundToInt(pval(processor_.apvts,parameter));
-    juce::PopupMenu menu;menu.setLookAndFeel(&getLookAndFeel());
+    juce::PopupMenu menu;
+    auto menuLook=std::make_shared<SurgeryLookAndFeel>();menuLook->setOmnisEnabled(true);menu.setLookAndFeel(menuLook.get());
     for(int type=0;type<10;++type)
         menu.addItem(100+type,excalibur::precision::typeNames[(size_t)type],true,type==current);
     menu.addSeparator();
-    juce::PopupMenu profiles;profiles.setLookAndFeel(&getLookAndFeel());
+    juce::PopupMenu profiles;profiles.setLookAndFeel(menuLook.get());
     const int steepness=juce::roundToInt(pval(processor_.apvts,processor_.domainCarveId(band,slot,domain,"steepness")));
     const char* names[]{"CLASSIC","PRECISE","STEEP","SURGICAL"};
     for(int i=0;i<4;++i)profiles.addItem(120+i,names[i],true,i==steepness);
     menu.addSubMenu("STEEPNESS",profiles);
     menu.addSeparator();menu.addItem(130,"REMOVE CARVE",processor_.isCarveOccupied(band,slot,domain));
     juce::Component::SafePointer<BandsEditor> safe(this);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&carveSlotButtons_[(size_t)slot])
-        .withMaximumNumColumns(1).withStandardItemHeight(28),[safe,band,slot,domain,revision](int id){
-        if(!safe||id<=0||safe->processor_.getCarveRouteRevision()!=revision||
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&carveSlotButtons_[(size_t)slot]).withDeletionCheck(*this)
+        .withMaximumNumColumns(1).withStandardItemHeight(28),[safe,band,slot,domain,revision,menuLook](int id){
+        if(!safe||safe->closing_||id<=0||safe->processor_.getCarveRouteRevision()!=revision||
             safe->processor_.getCarveEditDomain()!=domain||
             !safe->processor_.magneticBandModel().bands[(size_t)band].present)return;
         auto& editor=*safe;
@@ -2295,7 +2303,7 @@ void BandsEditor::closeCustomWheel(){
     if(customCallout_)customCallout_->setVisible(false);
 }
 void BandsEditor::mouseDown(const juce::MouseEvent& event){
-    if(!customCallout_||!customCallout_->isVisible())return;
+    if(closing_||!customCallout_||!customCallout_->isVisible())return;
     auto* target=event.eventComponent;
     if(target==customCallout_.get()||customCallout_->isParentOf(target))return;
     if(target==&opticalButtons_[3])return; // explicit CUSTOM click can reopen
@@ -2392,6 +2400,13 @@ void BandsEditor::refreshMonitorButtons(){
         masterButtons_[(size_t)i].setToggleState(!audition&&monitorView_==static_cast<MonitorView>(i+1),juce::dontSendNotification);
 }
 void BandsEditor::timerCallback(){
+    if(closing_)return;
+    // Keep initial unattached construction synchronization, but do no
+    // recurring visual work for a previously displayed, now-hidden editor.
+    if(initialScreenChecked_&&!isShowing()){
+        dialBudget_.shouldPaint(0.,false,0.,0.,0.);
+        return;
+    }
     refreshMonitorButtons();
     const int editDomain=processor_.getCarveEditDomain();
     const unsigned routeRevision=processor_.getCarveRouteRevision();
@@ -2498,9 +2513,11 @@ thresholdLabel_.setText("COMP CONTROL",
     liquid_.update(scalpel::omnis::juiceTarget(measured),liquidTimeMs_>0?(auraNow-liquidTimeMs_)*.001:1./60.);
     liquidTimeMs_=auraNow;
     graph_.setOpticalInertia(ox,oy);
-    lookAndFeel_.setDialMaterial(float(liquid_.level),ox,oy,float(std::fmod(auraNow*.001,600.)));
-    if(isShowing())for(auto* child:getChildren())
-        if(auto* dial=dynamic_cast<SurgeryFineWheelSlider*>(child);dial&&dial->isVisible())dial->repaint();
+    if(dialBudget_.shouldPaint(auraNow,isShowing(),liquid_.level,ox,oy)){
+        lookAndFeel_.setDialMaterial(float(liquid_.level),ox,oy,float(std::fmod(auraNow*.001,600.)));
+        for(auto* child:getChildren())
+            if(auto* dial=dynamic_cast<SurgeryFineWheelSlider*>(child);dial&&dial->isVisible())dial->repaint();
+    }
     const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
     graph_.setXray(xray);
     const bool blood=pval(processor_.apvts,"black_blood_enabled")>=.5f;
@@ -2557,7 +2574,7 @@ void BandsEditor::paint(juce::Graphics& g){
     const int pw=juce::roundToInt(getWidth()*dpi),ph=juce::roundToInt(getHeight()*dpi);
     const bool sizeChanged=rackBackground_.getWidth()!=pw||rackBackground_.getHeight()!=ph;
     if(!rackBackground_.isValid()||backgroundScale_!=dpi||(sizeChanged&&!resizeRasterPending_)){
-        rackBackground_=juce::Image(juce::Image::RGB,pw,ph,false);
+        rackBackground_=juce::Image(juce::Image::RGB,pw,ph,false,juce::SoftwareImageType{});
         juce::Graphics background(rackBackground_);
         background.fillAll(scalpel::omnis::edgeColour());
         background.addTransform(juce::AffineTransform::scale(dpi));
@@ -2663,7 +2680,7 @@ juce::Point<int> BandsEditor::lowerRasterSize() const {
             (int)std::ceil(scalpel::omnis::content.getHeight()*layout.scale*dpi)};
 }
 juce::Image BandsEditor::makeLowerRaster() const {
-    const auto size=lowerRasterSize();return juce::Image(juce::Image::ARGB,size.x,size.y,true);
+    const auto size=lowerRasterSize();return juce::Image(juce::Image::ARGB,size.x,size.y,true,juce::SoftwareImageType{});
 }
 void BandsEditor::refreshTransitionRaster(){
     if(!transition_.running||resizeRasterPending_)return;
@@ -2712,3 +2729,4 @@ void BandsEditor::paintOverChildren(juce::Graphics& g){
     scalpel::omnis::material(g,scalpel::omnis::touchInner,scalpel::omnis::touchMaterial,8);
     drawTransition(g,juce::Time::getMillisecondCounterHiRes());
 }
+

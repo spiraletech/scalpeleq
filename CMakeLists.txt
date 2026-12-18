@@ -282,6 +282,8 @@ if(PRISMVST_BUILD_TESTS)
       add_test(NAME scalpel_vst3_native_capture COMMAND prismvst_tests --capture-vst3 $<TARGET_FILE:PRISMVST_VST3>)
     endif()
     set_tests_properties(scalpel_vst3_native_capture PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+    add_test(NAME scalpel_vst3_host_editor_lifecycle COMMAND prismvst_tests --host-editor-lifecycle $<TARGET_FILE:PRISMVST_VST3>)
+    set_tests_properties(scalpel_vst3_host_editor_lifecycle PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
     if(SCALPEL_POLY_RESEARCH_BUILD)
       add_test(NAME scalpel_poly_hosted_audio COMMAND prismvst_tests --poly-host $<TARGET_FILE:PRISMVST_VST3>)
       set_tests_properties(scalpel_poly_hosted_audio PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
@@ -396,6 +398,7 @@ if(PRISMVST_BUILD_TESTS)
   set_tests_properties(scalpel_spectral_release_gate scalpel_experimental_audio_safety_gate
     PROPERTIES LABELS "release_gate" TIMEOUT 180)
 endif()
+
 
 
 

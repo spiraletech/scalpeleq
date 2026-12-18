@@ -297,6 +297,8 @@ public:
     void setDisplayVisibility(double v){if(displayVisible_!=v){displayVisible_=v;repaint();}}
     void setScreenPowered(bool powered);
     void setOpticalInertia(float x,float y) {
+        const auto quantize=[](float v){return std::round(v*20.f)*.05f;};
+        x=quantize(x);y=quantize(y);
         if(opticalX_!=x||opticalY_!=y){opticalX_=x;opticalY_=y;repaint();}
     }
     void setBootProgress(double p){if(bootProgress_!=p){bootProgress_=p;repaint();}}
@@ -467,6 +469,7 @@ private:
     scalpel::omnis::PowerScreenLifecycle powerScreen_;
     scalpel::omnis::SymbioteMotion symbiote_;
     scalpel::omnis::LiquidEnvelope liquid_;
+    scalpel::omnis::DialFrameBudget dialBudget_;
     double liquidTimeMs_=0.,lastAudioMs_=-1000.;
     std::uint64_t liquidRevision_=0;
     bool screenReady_=false,initialScreenChecked_=false;
@@ -489,8 +492,8 @@ private:
     void updateCarveTightness();
     using ButtonA=juce::AudioProcessorValueTreeState::ButtonAttachment;
     PRISMVSTAudioProcessor& processor_;
-    BandsGraph graph_;
     SurgeryLookAndFeel lookAndFeel_;
+    BandsGraph graph_;
     juce::Image rackBackground_;
     int backgroundMode_=-1;
     float backgroundScale_=0;
@@ -575,4 +578,5 @@ private:
     void closeCustomWheel();
     void mouseDown(const juce::MouseEvent&) override;
 };
+
 

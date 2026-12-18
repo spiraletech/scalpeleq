@@ -76,6 +76,18 @@ int main(){
     check(liquid.level>.99&&liquid.level<=1.);
     for(int i=0;i<180;++i)liquid.update(juiceTarget(-144),1./60.);
     check(liquid.level<.001&&liquid.level>=0.);
+    DialFrameBudget dialFrames;
+    check(dialFrames.shouldPaint(0,true,0,0,0));
+    for(int i=1;i<=60;++i)check(!dialFrames.shouldPaint(i*1000./60.,true,0,0,0));
+    int painted=0;
+    for(int i=61;i<=120;++i)painted+=dialFrames.shouldPaint(i*1000./60.,true,.7,0,0);
+    check(painted>=29&&painted<=30);
+    check(!dialFrames.shouldPaint(2050,false,.7,9,-9));
+    check(dialFrames.shouldPaint(2060,true,0,0,0));
+    check(!dialFrames.shouldPaint(2100,true,0,.02,-.02));
+    check(dialFrames.shouldPaint(2150,true,0,1,-1));
+    check(dialFrames.shouldPaint(2185,true,0,0,0));
+    check(!dialFrames.shouldPaint(2220,true,0,0,0));
     ClackMotion clack;
     check(clack.sample(0)==0);clack.target(true,100);
     check(clack.sample(100)==0&&clack.sample(145)==1);
@@ -103,3 +115,4 @@ int main(){
     s.request(3,12000,true);check(!s.running&&s.targetMode==3);
     std::cout<<"PASS 33 segment endpoints, clockwise geometry, 5000 CRT reversals, GENESIS boot/wake/shutdown, 5000 latest-mode requests, reduced motion\n";
 }
+

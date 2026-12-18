@@ -87,6 +87,61 @@ inline bool verifyPolyHostedAudio(const juce::String& modulePath){
     return ok;
 }
 
+// Actual binary, two live plugin instances, independent native host peers.
+// Focus handoffs and destruction are intentionally interleaved with boot.
+inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
+    const auto pump=[](int ms){juce::MessageManager::getInstance()->runDispatchLoopUntil(ms);};
+    const auto fail=[](const char* msg){std::cerr<<"HOST EDITOR: "<<msg<<'\n';return false;};
+    juce::AudioPluginFormatManager formats;formats.addFormat(new juce::VST3PluginFormat());
+    juce::OwnedArray<juce::PluginDescription> types;
+    formats.getFormat(0)->findAllTypesForFile(types,modulePath);
+    if(types.isEmpty()){
+        const auto bundle=juce::File(modulePath).getParentDirectory().getParentDirectory().getParentDirectory();
+        formats.getFormat(0)->findAllTypesForFile(types,bundle.getFullPathName());
+    }
+    if(types.isEmpty())return fail("scan");
+    juce::String error;
+    auto a=formats.createPluginInstance(*types[0],48000,512,error);
+    auto b=formats.createPluginInstance(*types[0],48000,512,error);
+    if(!a||!b)return fail("instantiate");
+    a->prepareToPlay(48000,512);b->prepareToPlay(48000,512);
+    auto open=[](juce::AudioPluginInstance& p,int x,int y){
+        std::unique_ptr<juce::AudioProcessorEditor> e(p.createEditorIfNeeded());
+        if(e){e->setSize(1000,585);e->addToDesktop(0);e->setTopLeftPosition(x,y);e->setVisible(true);}
+        return e;
+    };
+    auto other=open(*b,100,80);if(!other)return fail("second editor");
+    juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
+    for(int i=0;i<6;++i){
+        auto e=open(*a,40,40);if(!e)return fail("first editor");
+        e->toFront(true);pump(70);
+        auto* peer=e->getPeer();if(!peer)return fail("first peer");
+        auto hwnd=(HWND)peer->getNativeHandle();
+        SetForegroundWindow(hwnd);pump(30);
+        RECT rect{};GetClientRect(hwnd,&rect);POINT origin{};ClientToScreen(hwnd,&origin);
+        const scalpel::omnis::Layout l(rect.right,rect.bottom);
+        // Exact logical gain readout center, not the rotary surface.
+        SetCursorPos(origin.x+(int)std::lround(l.ox+328.*l.scale),origin.y+(int)std::lround(l.oy+705.*l.scale));
+        INPUT mouse[2]{};for(auto& input:mouse)input.type=INPUT_MOUSE;
+        mouse[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN;mouse[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
+        if(SendInput(2,mouse,sizeof(INPUT))!=2)return fail("numeric click");
+        pump(50);
+        for(int block=0;block<8;++block){audio.clear();a->processBlock(audio,midi);audio.clear();b->processBlock(audio,midi);pump(3);}
+        if(i%2==0){
+            other->toFront(true);other->grabKeyboardFocus();pump(30);
+            other->setTopLeftPosition(100+i*8,80+i*5);pump(30);
+            if(other->getScreenX()!=100+i*8||other->getScreenY()!=80+i*5)return fail("other peer movement");
+            e->setVisible(false);pump(25);e->setVisible(true);pump(25);
+        }
+        e.reset();pump(75); // close without closing/committing the text editor first
+        if(!other->isShowing()||!other->getPeer())return fail("other peer lost");
+    }
+    other.reset();pump(60);a->releaseResources();b->releaseResources();
+    a.reset();b.reset();pump(100);
+    std::cout<<"PASS VST3 two-instance editor open/close, focus handoff, movement, audio callbacks and unload\n";
+    return true;
+}
+
 // Loads the built VST3 in a real JUCE host. Captures native window pixels,
 // including its embedded HWND; Component snapshots alone miss hosted HWNDs.
 inline bool captureScalpelModule(const juce::String& modulePath,bool polyCapture=false){
@@ -382,5 +437,6 @@ inline bool captureScalpelModule(const juce::String& modulePath,bool polyCapture
     return ok;
 }
 #endif
+
 
 

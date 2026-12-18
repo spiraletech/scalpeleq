@@ -12,6 +12,7 @@ on:
       - research/scalpel-3-1-r09-lotus
       - research/scalpel-3-1-r10-ghosts
       - research/scalpel-3-1-r10-1-entry
+      - research/scalpel-3-1-r10-2-host-stability
 permissions:
   contents: read
 concurrency:
@@ -62,7 +63,7 @@ jobs:
           New-Item -Path validation -ItemType Directory -Force | Out-Null
           $exe = Get-ChildItem pluginval -Filter pluginval.exe -Recurse | Select-Object -First 1
           if (-not $exe) { throw "pluginval not found" }
-          $process = Start-Process -FilePath $exe.FullName -ArgumentList @('--strictness-level', '8', '--random-seed', '12345', '--skip-gui-tests', '--output-dir', "`"$PWD\validation`"", '--validate', "`"$PWD\dist\SCALPEL +.vst3`"") -Wait -PassThru -WindowStyle Hidden
+          $process = Start-Process -FilePath $exe.FullName -ArgumentList @('--strictness-level', '8', '--random-seed', '12345', '--output-dir', "`"$PWD\validation`"", '--validate', "`"$PWD\dist\SCALPEL +.vst3`"") -Wait -PassThru -WindowStyle Hidden
           $logs = Get-ChildItem validation -Recurse -File -Filter '*.txt'
           foreach ($log in $logs) { Get-Content -LiteralPath $log.FullName }
           if ($process.ExitCode -ne 0) { throw "pluginval failed with exit code $($process.ExitCode)" }
@@ -80,3 +81,4 @@ jobs:
           name: POLYPRECISION-Windows-x64-research-candidate-${{ github.sha }}
           path: dist/
           if-no-files-found: error
+
