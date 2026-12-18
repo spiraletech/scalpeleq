@@ -1262,24 +1262,40 @@ bool runQualityTests(){
         if(auto* graph=dynamic_cast<BandsGraph*>(child))
             liveLens=editor->getLocalArea(graph,graph->getLocalBounds()).reduced(3);
     if(liveLens.isEmpty())return false;
-    auto rackReference=editor->createComponentSnapshot(editor->getLocalBounds());
-    for(int legacy=0;legacy<4;++legacy){
-        set(*p,"surgery_theme",(float)legacy);
-        juce::Thread::sleep(40);juce::Timer::callPendingTimersSynchronously();
-        auto recalled=editor->createComponentSnapshot(editor->getLocalBounds());
-        for(auto* child:editor->getChildren())if(auto* button=dynamic_cast<juce::TextButton*>(child))
-            if(button->getButtonText().startsWith("THEME"))return false;
-        for(int y=0;y<rackReference.getHeight();++y)for(int x=0;x<rackReference.getWidth();++x){
-            if(liveLens.contains(x,y))continue;
-            if(rackReference.getPixelAt(x,y)!=recalled.getPixelAt(x,y)){
-                std::cerr<<"Legacy theme changed static UI chrome at "<<x<<','<<y<<"\n";
-                return false;
+    // JUKE and SYMBIOTE are independent material telemetry. Hold the exact
+    // renderer inputs for each capture, including an energized dial and a
+    // refracted offset. This retains exact pixel equality over every dial
+    // face, pointer, ring, readout and static control outside the live lens.
+    auto* material=dynamic_cast<SurgeryLookAndFeel*>(&editor->getLookAndFeel());
+    if(!material){std::cerr<<"QUALITY: expected Scalpel look and feel for theme proof\n";return false;}
+    for(float level:{0.f,.63f}){
+        const auto captureHeldMaterial=[&](){
+            material->setDialMaterial(level,level>0.f?2.f:0.f,level>0.f?-1.f:0.f,3.25f);
+            return editor->createComponentSnapshot(editor->getLocalBounds());
+        };
+        const auto rackReference=captureHeldMaterial();
+        for(int legacy=0;legacy<4;++legacy){
+            set(*p,"surgery_theme",(float)legacy);
+            juce::Thread::sleep(40);juce::Timer::callPendingTimersSynchronously();
+            const auto recalled=captureHeldMaterial();
+            for(auto* child:editor->getChildren())if(auto* button=dynamic_cast<juce::TextButton*>(child))
+                if(button->getButtonText().startsWith("THEME"))return false;
+            for(int y=0;y<rackReference.getHeight();++y)for(int x=0;x<rackReference.getWidth();++x){
+                if(liveLens.contains(x,y))continue;
+                if(rackReference.getPixelAt(x,y)!=recalled.getPixelAt(x,y)){
+                    std::cerr<<"Legacy theme changed held UI chrome at "<<x<<','<<y
+                             <<" level="<<level<<" legacy="<<legacy<<"\n";
+                    return false;
+                }
             }
         }
     }
-    if(!verifyUI104(*p,*editor))return false;
-    if(!verifyUI105(*p,*editor))return false;
-    if(!verifyUI106(*p,*editor))return false;
+    // Return material ownership to the editor's normal timer.
+    juce::Thread::sleep(40);juce::Timer::callPendingTimersSynchronously();
+    std::cout<<"QUALITY: legacy theme preserves idle and energized JUKE pixel invariants\n";
+    if(!verifyUI104(*p,*editor)){std::cerr<<"QUALITY: UI104 failed\n";return false;}
+    if(!verifyUI105(*p,*editor)){std::cerr<<"QUALITY: UI105 failed\n";return false;}
+    if(!verifyUI106(*p,*editor)){std::cerr<<"QUALITY: UI106 failed\n";return false;}
     std::cout<<"QUALITY: all three modes rendered; legacy theme values preserve the rack\n";
     return true;
 }
