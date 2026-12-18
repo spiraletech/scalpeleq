@@ -160,19 +160,27 @@ inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double va
     g.setColour(ruby.withAlpha((dragging?.36f:.19f)*dim));g.drawLine(x*32,y*32,x*43,y*43,5.f);
     g.setColour(juce::Colour(0xfffff3f6).withMultipliedAlpha(dim));g.drawLine(x*32,y*32,x*43,y*43,1.9f);
 }
-inline void number(juce::Graphics& g,const juce::String& source,juce::Rectangle<float> r,bool enabled){
-    auto numeric=source.retainCharacters("0123456789.+-"),unitText=source.removeCharacters("0123456789.+- ");
-    // Fixed tabular cells and fixed unit anchor: signs/digit count do not move units.
-    static const auto numericFont=font(24,true,1);
-    static const float advance=numericFont.getStringWidthFloat("00")-numericFont.getStringWidthFloat("0");
-    const float anchor=r.getCentreX()+40.f;
+inline const juce::Font& numericFont(){
+    static const auto f=font(24,true,1);return f;
+}
+inline float numericAdvance(){
+    static const float a=numericFont().getStringWidthFloat("00")-numericFont().getStringWidthFloat("0");return a;
+}
+inline float numericCaretX(juce::Rectangle<float> r,int count,int index){
+    return r.getCentreX()+40.f-(count-juce::jlimit(0,count,index))*numericAdvance();
+}
+inline void number(juce::Graphics& g,const juce::String& numeric,const juce::String& unitText,juce::Rectangle<float> r,bool enabled){
+    const auto& f=numericFont();const float advance=numericAdvance(),anchor=r.getCentreX()+40.f;
     g.setColour(juce::Colours::white.withAlpha(enabled?.87f:.30f));
     for(int i=0;i<numeric.length();++i){
-        juce::GlyphArrangement a;a.addLineOfText(numericFont,numeric.substring(i,i+1),0,0);
+        juce::GlyphArrangement a;a.addLineOfText(f,numeric.substring(i,i+1),0,0);
         const auto b=a.getBoundingBox(0,-1,true);
         a.draw(g,juce::AffineTransform::translation(anchor-(numeric.length()-i)*advance+(advance-b.getWidth())*.5f-b.getX(),r.getY()+controls::numericOffset));
     }
     juce::GlyphArrangement units;units.addLineOfText(font(10),unitText,anchor+5,r.getY()+controls::numericOffset);units.draw(g);
+}
+inline void number(juce::Graphics& g,const juce::String& source,juce::Rectangle<float> r,bool enabled){
+    number(g,source.retainCharacters("0123456789.+-"),source.removeCharacters("0123456789.+- "),r,enabled);
 }
 inline bool navigation(const juce::String& t){return t=="BAND MODE"||t=="CARVE"||t=="ANALYZE";}
 // Render approved INFERNO and CRYSTAL glyphs. Software-backed images

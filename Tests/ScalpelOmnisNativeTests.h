@@ -54,15 +54,58 @@ inline bool verifyScalpelOmnisNative(){
             const auto r=s->getBounds();if(std::abs(r.getY()+scalpel::omnis::controls::localRotaryY-scalpel::omnis::controls::rotaryCentreY)>.001f||r.getWidth()!=168)return fail(__LINE__);
             auto* dial=dynamic_cast<SurgeryFineWheelSlider*>(s);
             if(!dial||dial->travel(false)<900||dial->travel(true)<=dial->travel(false)||s->getTooltip().isNotEmpty())return fail(__LINE__);
-            if(s->getComponentID()=="band-gain-dial"){
-                if(dial->travel(false)!=1200||dial->travel(true)!=12000)return fail(__LINE__);
+            if(s->getComponentID()=="band-gain-dial"&&(dial->travel(false)!=1200||dial->travel(true)!=12000))return fail(__LINE__);
+            if(s->isEnabled()){
+                juce::Label* label=nullptr;
+                for(auto* part:s->getChildren())if(auto* l=dynamic_cast<juce::Label*>(part))label=l;
+                if(!label)return fail(__LINE__);
+                const auto value=s->getValue();const auto original=label->getText();
+                const auto numeric=original.retainCharacters("0123456789.+-");
+                const auto idleBounds=label->getBounds();
+                const auto idle=label->createComponentSnapshot(label->getLocalBounds());
                 s->showTextBox();
-                auto* entry=s->findChildWithID("scalpel-direct-entry");
-                for(auto* part:s->getChildren())if(auto* label=dynamic_cast<juce::Label*>(part))
-                    if(label->isBeingEdited())entry=label->getCurrentTextEditor();
-                if(!entry||entry->getComponentID()!="scalpel-direct-entry")return fail(__LINE__);
-                if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-direct-entry.png"))return fail(__LINE__);
-                s->hideTextBox(true);
+                auto* entry=label->getCurrentTextEditor();
+                if(!entry||entry->getComponentID()!="scalpel-direct-entry"
+                    ||entry->getBounds()!=label->getLocalBounds()||label->getBounds()!=idleBounds
+                    ||s->getBounds()!=r||entry->getText()!=numeric||entry->getHighlightedRegion().getLength()!=numeric.length())return fail(__LINE__);
+                const auto editing=label->createComponentSnapshot(label->getLocalBounds());
+                const auto caretX=scalpel::omnis::numericCaretX(label->getLocalBounds().toFloat(),numeric.length(),0);
+                int caretPixels=0;
+                for(int y=0;y<idle.getHeight();++y)for(int x=0;x<idle.getWidth();++x){
+                    if(idle.getPixelAt(x,y)==editing.getPixelAt(x,y))continue;
+                    if(std::abs(float(x)-caretX)>2.f){
+                        std::cerr<<"OMNIS inline entry moved glyph/paint at "<<x<<','<<y<<" for "<<mode<<' '<<original<<'\n';
+                        return fail(__LINE__);
+                    }
+                    ++caretPixels;
+                }
+                if(caretPixels<8||caretPixels>80||s->getValue()!=value)return fail(__LINE__);
+                const auto tag=juce::String(mode).replaceCharacter(' ','-')+"-"+juce::String(r.getX());
+                if(!save(idle,"omnis-entry-idle-"+tag+".png")||!save(editing,"omnis-entry-active-"+tag+".png"))return fail(__LINE__);
+                if(s->getComponentID()=="band-gain-dial"&&!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-direct-entry.png"))return fail(__LINE__);
+                // Clicking then accepting an unchanged rounded display must never
+                // re-quantize the actual host parameter.
+                s->hideTextBox(false);
+                if(s->getValue()!=value||label->getText()!=original)return fail(__LINE__);
+                // Cancellation and invalid partial input are also lossless.
+                s->showTextBox();entry=label->getCurrentTextEditor();if(!entry)return fail(__LINE__);
+                entry->setText("12",false);s->hideTextBox(true);
+                if(s->getValue()!=value)return fail(__LINE__);
+                s->showTextBox();entry=label->getCurrentTextEditor();if(!entry)return fail(__LINE__);
+                entry->setText("-",false);s->hideTextBox(false);
+                if(s->getValue()!=value)return fail(__LINE__);
+                // Use each slider's real formatting/parser/range to choose a
+                // legal target, then type through the native replacement selection.
+                const auto target=s->getTextFromValue(s->getMinimum()).retainCharacters("0123456789.+-");
+                s->setValue(s->getValueFromText(target),juce::sendNotificationSync);
+                const double expected=s->getValue();s->setValue(value,juce::sendNotificationSync);
+                s->showTextBox();entry=label->getCurrentTextEditor();if(!entry)return fail(__LINE__);
+                entry->insertTextAtCaret(target);
+                if(entry->getText()!=target||s->getValue()!=value)return fail(__LINE__);
+                s->hideTextBox(false);
+                if(std::abs(s->getValue()-expected)>1.e-6)return fail(__LINE__);
+                s->setValue(value,juce::sendNotificationSync);
+                log<<"PASS inline numeric entry "<<mode<<' '<<original<<" caretPixels="<<caretPixels<<'\n';
             }
             const auto before=s->getValue();s->setValue(s->getMinimum(),juce::sendNotificationSync);
             if(!save(s->createComponentSnapshot(s->getLocalBounds()),"omnis-rotary-"+juce::String(r.getX())+"-"+juce::String(mode).replaceCharacter(' ','-')+"-min.png"))return fail(__LINE__);

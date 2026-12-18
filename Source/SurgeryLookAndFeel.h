@@ -11,6 +11,124 @@
 #include "ScalpelMaterials.h"
 #include "ScalpelFinish.h"
 #include "ScalpelOmnis.h"
+// The custom readout is also the editable surface. Native TextEditor still
+// owns keyboard input, clipboard, selection, undo, focus and host commit.
+class OmnisNumberEntry final : public juce::TextEditor, private juce::Timer {
+    juce::String original_,initialNumeric_,suffix_,unit_,lastText_;
+    int lastCaret_=-1,dragAnchor_=0;
+    double blinkStart_=0.;
+    bool caretOn_=true;
+    int visualCaret() const {
+        const auto selection=getHighlightedRegion();
+        return selection.isEmpty()?getCaretPosition():selection.getStart();
+    }
+    int characterAt(float x) const {
+        const int n=getTotalNumChars();
+        const float left=scalpel::omnis::numericCaretX(getLocalBounds().toFloat(),n,0);
+        return juce::jlimit(0,n,juce::roundToInt((x-left)/scalpel::omnis::numericAdvance()));
+    }
+    void resetBlink(){
+        blinkStart_=juce::Time::getMillisecondCounterHiRes();caretOn_=true;repaint();
+    }
+    void timerCallback() override {
+        const auto current=getText();const int pos=visualCaret();
+        if(current!=lastText_||pos!=lastCaret_){
+            lastText_=current;lastCaret_=pos;resetBlink();return;
+        }
+        const bool on=std::fmod(juce::Time::getMillisecondCounterHiRes()-blinkStart_,1000.)<500.;
+        if(on!=caretOn_){caretOn_=on;repaint();}
+    }
+    static bool validDecimal(const juce::String& text){
+        bool digit=false,dot=false;
+        for(int i=0;i<text.length();++i){
+            const auto ch=text[i];
+            if(ch>='0'&&ch<='9'){digit=true;continue;}
+            if(ch=='.'&&!dot){dot=true;continue;}
+            if((ch=='+'||ch=='-')&&i==0)continue;
+            return false;
+        }
+        return digit;
+    }
+public:
+    OmnisNumberEntry(){
+        setComponentID("scalpel-direct-entry");
+        setOpaque(false);
+        setMultiLine(false);setReturnKeyStartsNewLine(false);
+        setScrollbarsShown(false);setPopupMenuEnabled(false);
+        setCaretVisible(false);
+        setColour(juce::TextEditor::textColourId,juce::Colours::transparentBlack);
+        setColour(juce::TextEditor::backgroundColourId,juce::Colours::transparentBlack);
+        setColour(juce::TextEditor::highlightColourId,juce::Colours::transparentBlack);
+        setColour(juce::TextEditor::highlightedTextColourId,juce::Colours::transparentBlack);
+        setColour(juce::TextEditor::outlineColourId,juce::Colours::transparentBlack);
+        setColour(juce::TextEditor::focusedOutlineColourId,juce::Colours::transparentBlack);
+        setBorder(juce::BorderSize<int>(0));setIndents(0,0);
+        applyFontToAllText(scalpel::omnis::numericFont());
+    }
+    void begin(const juce::String& source){
+        original_=source;
+        initialNumeric_=source.retainCharacters("0123456789.+-");
+        suffix_=source.removeCharacters("0123456789.+-");
+        unit_=suffix_.removeCharacters(" ");
+        setText(initialNumeric_,false);
+        setInputRestrictions(10,"0123456789.+-");
+        // Invisible replacement selection: first key replaces the value;
+        // the only focus indication is the caret before the first character.
+        selectAll();lastText_=getText();lastCaret_=visualCaret();
+        resetBlink();startTimerHz(30);
+    }
+    void finish(){
+        stopTimer();
+        const auto typed=getText();
+        // No-op and invalid/partial input must not quantize, reset or move a dial.
+        setText(typed==initialNumeric_||!validDecimal(typed)?original_:typed+suffix_,false);
+    }
+    void paint(juce::Graphics&) override {}
+    void paintOverChildren(juce::Graphics& g) override {
+        const auto r=getLocalBounds().toFloat();
+        const auto n=getText().retainCharacters("0123456789.+-");
+        scalpel::omnis::number(g,n,unit_,r,isEnabled());
+        if(caretOn_){
+            const float x=scalpel::omnis::numericCaretX(r,n.length(),visualCaret())-.75f;
+            const float y=r.getY()+scalpel::omnis::controls::numericOffset;
+            g.setColour(juce::Colours::white.withAlpha(.87f));
+            g.fillRect(x,y-18.f,1.f,21.f);
+        }
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        if(e.mods.isPopupMenu())return;
+        grabKeyboardFocus();newTransaction();
+        const int p=characterAt(e.position.x);
+        dragAnchor_=e.mods.isShiftDown()?getCaretPosition():p;
+        if(e.mods.isShiftDown())setHighlightedRegion({std::min(dragAnchor_,p),std::max(dragAnchor_,p)});
+        else setCaretPosition(p);
+        resetBlink();
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if(e.mods.isPopupMenu())return;
+        const int p=characterAt(e.position.x);
+        setHighlightedRegion({std::min(dragAnchor_,p),std::max(dragAnchor_,p)});
+        resetBlink();
+    }
+    void mouseUp(const juce::MouseEvent&) override {}
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        if(!e.mods.isPopupMenu()){selectAll();resetBlink();}
+    }
+};
+class OmnisNumberLabel final : public juce::Label {
+protected:
+    juce::TextEditor* createEditorComponent() override {return new OmnisNumberEntry();}
+    void editorShown(juce::TextEditor* editor) override {
+        static_cast<OmnisNumberEntry*>(editor)->begin(getText());
+        juce::Label::editorShown(editor);
+    }
+    void editorAboutToBeHidden(juce::TextEditor* editor) override {
+        static_cast<OmnisNumberEntry*>(editor)->finish();
+        juce::Label::editorAboutToBeHidden(editor);
+    }
+public:
+    void mouseWheelMove(const juce::MouseEvent&,const juce::MouseWheelDetails&) override {}
+};
 class SurgeryLookAndFeel final : public juce::LookAndFeel_V4 {
     bool finish_=false,omnis_=false;
     float liquid_=0.f,motionX_=0.f,motionY_=0.f,time_=0.f;
@@ -27,34 +145,14 @@ public:
         return omnis_?scalpel::omnis::font(12):juce::LookAndFeel_V4::getSliderPopupFont(slider);
     }
     juce::Label* createSliderTextBox(juce::Slider& slider) override {
-        auto* label=juce::LookAndFeel_V4::createSliderTextBox(slider);
-        if(!omnis_)return label;
-        label->onEditorShow=[label]{
-            if(auto* editor=label->getCurrentTextEditor()){
-                editor->setComponentID("scalpel-direct-entry");
-                editor->setOpaque(false);
-                editor->setColour(juce::TextEditor::textColourId,juce::Colour(0xfff5f7fa));
-                editor->setColour(juce::TextEditor::highlightColourId,juce::Colour(0xff922e43));
-                editor->setColour(juce::TextEditor::highlightedTextColourId,juce::Colours::white);
-                editor->setColour(juce::CaretComponent::caretColourId,juce::Colour(0xffff5961));
-                editor->setBorder(juce::BorderSize<int>(0));
-                editor->setIndents(4,0);
-                editor->setJustification(juce::Justification::centred);
-                editor->applyFontToAllText(scalpel::omnis::font(20.f,true));
-                editor->selectAll();
-            }
-        };
+        if(!omnis_)return juce::LookAndFeel_V4::createSliderTextBox(slider);
+        auto* label=new OmnisNumberLabel();
+        label->setJustificationType(juce::Justification::centred);
+        label->setKeyboardType(juce::TextInputTarget::decimalKeyboard);
         return label;
     }
     void fillTextEditorBackground(juce::Graphics& g,int w,int h,juce::TextEditor& e) override {
-        if(e.getComponentID()!="scalpel-direct-entry"){
-            juce::LookAndFeel_V4::fillTextEditorBackground(g,w,h,e);return;
-        }
-        const auto field=e.getLocalBounds().toFloat().reduced(1.f);
-        g.setColour(juce::Colour(0xff0b0e13));g.fillRoundedRectangle(field,6.f);
-        g.setColour(juce::Colour(0xff454954));g.drawRoundedRectangle(field,6.f,1.f);
-        g.setColour(juce::Colour(0xffff4b56));
-        g.drawLine(field.getX()+12,field.getBottom(),field.getRight()-12,field.getBottom(),1.5f);
+        if(e.getComponentID()!="scalpel-direct-entry")juce::LookAndFeel_V4::fillTextEditorBackground(g,w,h,e);
     }
     void drawTextEditorOutline(juce::Graphics& g,int w,int h,juce::TextEditor& e) override {
         if(e.getComponentID()!="scalpel-direct-entry")juce::LookAndFeel_V4::drawTextEditorOutline(g,w,h,e);
