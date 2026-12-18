@@ -199,7 +199,7 @@ inline bool verifySonarRecovery(){
         graph->selectNode(0);
         const auto muteId=PRISMVSTAudioProcessor::bandMuteId(bandOrdinal);
         auto* muteParam=processor->apvts.getParameter(muteId);
-        if(!muteParam)return false;
+        if(!muteParam){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         const auto floorY=juce::roundToInt(plot.getBottom()-2.f);
         const auto floorPigment=target.brighter(.65f);
         const auto xFor=[&](double f){return plot.getX()+plot.getWidth()*(float)prism::bands::visual::graphUnit((float)f);};
@@ -213,20 +213,22 @@ inline bool verifySonarRecovery(){
                 const int diff=std::max({std::abs(c.getRed()-floorPigment.getRed()),std::abs(c.getGreen()-floorPigment.getGreen()),std::abs(c.getBlue()-floorPigment.getBlue())});
                 matched+=diff<=18;
             }
-            return save(image,"surgery-ui-mute-target-"+juce::String(tab)+"-"+phase+".png")
-                &&hi>lo&&matched>=.8f*(hi-lo+1);
+            const bool saved=save(image,"surgery-ui-mute-target-"+juce::String(tab)+"-"+phase+".png");
+            if(!saved||hi<=lo||matched<.8f*(hi-lo+1))
+                std::cerr<<"Recovery: MUTE floor "<<tab<<' '<<phase<<" matched="<<matched<<" expected="<<(hi-lo+1)<<" saved="<<saved<<'\n';
+            return saved&&hi>lo&&matched>=.8f*(hi-lo+1);
         };
         muteParam->setValueNotifyingHost(1.f);
         auto moved=model;
         const auto& band=model.bands[(size_t)bandOrdinal];
         if(!moved.moveSeam(bandOrdinal,scalpel::bands::Anchor::left,band.left*1.12)
-            ||!moved.moveSeam(bandOrdinal,scalpel::bands::Anchor::right,band.right*.90))return false;
+            ||!moved.moveSeam(bandOrdinal,scalpel::bands::Anchor::right,band.right*.90)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
-            if(!mode(tab))return false;
+            if(!mode(tab)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             processor->setMagneticBandModel(model);pump(220);
-            if(!checkFloor(model,tab,"original"))return false;
+            if(!checkFloor(model,tab,"original")){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             processor->setMagneticBandModel(moved);pump(60);
-            if(!checkFloor(moved,tab,"moved"))return false;
+            if(!checkFloor(moved,tab,"moved")){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         }
         processor->setMagneticBandModel(model);
         muteParam->setValueNotifyingHost(0.f);
@@ -241,16 +243,16 @@ inline bool verifySonarRecovery(){
         const auto checkRegions=[&](unsigned mask){
             const auto regions=graph->soloSpectrumRegions(model,mask);
             for(int band=0;band<7;++band)
-                if(regions.containsPoint(samplePoint(band))!=(mask==0||bool(mask&(1u<<band))))return false;
+                if(regions.containsPoint(samplePoint(band))!=(mask==0||bool(mask&(1u<<band)))){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             return true;
         };
         for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
-            if(!mode(tab))return false;pump(220);
-            if(!checkRegions(0))return false;
+            if(!mode(tab)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}pump(220);
+            if(!checkRegions(0)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             const auto before=graph->createComponentSnapshot(graph->getLocalBounds());
             solo(1,true);solo(4,true);pump(60);
             auto image=graph->createComponentSnapshot(graph->getLocalBounds());
-            if(!checkRegions((1u<<1)|(1u<<4)))return false;
+            if(!checkRegions((1u<<1)|(1u<<4))){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             // Compare an interior spectral pixel away from label, rail,
             // handle, response and guide lines. Excluded bands must change.
             int changedOutside=0;
@@ -258,51 +260,51 @@ inline bool verifySonarRecovery(){
             for(int y=juce::roundToInt(plot.getCentreY())+22;y<juce::roundToInt(plot.getBottom())-8;++y)
                 for(int x=p.x-5;x<=p.x+5;++x)
                     changedOutside+=before.getPixelAt(x,y)!=image.getPixelAt(x,y);
-            if(changedOutside<20)return false;
-            if(!save(image,"surgery-ui-solo-union-"+juce::String(tab)+".png"))return false;
+            if(changedOutside<20){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
+            if(!save(image,"surgery-ui-solo-union-"+juce::String(tab)+".png")){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             solo(1,false);pump(40);
-            if(!checkRegions(1u<<4))return false;
+            if(!checkRegions(1u<<4)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             solo(4,false);pump(40);
-            if(!checkRegions(0))return false;
+            if(!checkRegions(0)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         }
         graph->setFrozen(false);
-        if(!mode("BAND MODE"))return false;
+        if(!mode("BAND MODE")){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         // Exercise the exact domain command used by the asynchronous
         // popup callback, including state recall and independent master.
         for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal)for(int domain:{1,2,0}){
-            if(!graph->setBandDomainFromMenu(bandOrdinal,domain))return false;
+            if(!graph->setBandDomainFromMenu(bandOrdinal,domain)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             pump(25);
             const auto routed=processor->magneticBandModel();
             for(int j=0;j<7;++j){
                 const auto& a=routed.bands[(size_t)j];const auto& b=model.bands[(size_t)j];
                 if(a.left!=b.left||a.right!=b.right||a.present!=b.present||
-                    (int)a.domain!=(j==bandOrdinal?domain:0))return false;
+                    (int)a.domain!=(j==bandOrdinal?domain:0)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             }
             for(int seam=0;seam<6;++seam){
                 using scalpel::bands::Anchor;
                 if(routed.link(seam,Anchor::right).band!=seam+1||routed.link(seam+1,Anchor::left).band!=seam
-                   ||graph->magnetDisplayPoint(2*seam+1)!=graph->magnetDisplayPoint(2*seam+2))return false;
+                   ||graph->magnetDisplayPoint(2*seam+1)!=graph->magnetDisplayPoint(2*seam+2)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             }
-            if(processor->getMasterDomain()!=0)return false;
+            if(processor->getMasterDomain()!=0){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         }
-        if(!graph->setBandDomainFromMenu(4,2))return false;
+        if(!graph->setBandDomainFromMenu(4,2)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         graph->selectNode(8);pump(40);
         solo(1,true);solo(4,true);
-        if(!feed(1,.12f,48)||processor->getAnalyzerDomain()!=0)return false;
+        if(!feed(1,.12f,48)||processor->getAnalyzerDomain()!=0){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         set("master_output_domain",1.f);
-        if(!feed(1,.12f,48)||processor->getAnalyzerDomain()!=1)return false;
+        if(!feed(1,.12f,48)||processor->getAnalyzerDomain()!=1){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         set("master_output_domain",0.f);
         juce::MemoryBlock state;processor->getStateInformation(state);
         auto restored=std::make_unique<PRISMVSTAudioProcessor>();
         restored->setStateInformation(state.getData(),(int)state.getSize());
         if((int)restored->magneticBandModel().bands[4].domain!=2||
-           restored->getMasterDomain()!=0||restored->getBandSoloMask()!=((1u<<1)|(1u<<4)))return false;
+           restored->getMasterDomain()!=0||restored->getBandSoloMask()!=((1u<<1)|(1u<<4))){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         const auto recalled=restored->magneticBandModel();
         for(int seam=0;seam<6;++seam)
             if(recalled.link(seam,scalpel::bands::Anchor::right).band!=seam+1
-               ||recalled.link(seam+1,scalpel::bands::Anchor::left).band!=seam)return false;
+               ||recalled.link(seam+1,scalpel::bands::Anchor::left).band!=seam){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         solo(1,false);solo(4,false);
-        if(!graph->setBandDomainFromMenu(4,0))return false;
+        if(!graph->setBandDomainFromMenu(4,0)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         graph->selectNode(0);pump(40);
     }
     // Button hover must never produce a tooltip. Check every native
@@ -311,15 +313,15 @@ inline bool verifySonarRecovery(){
         if(auto* button=dynamic_cast<juce::Button*>(&parent)){
             if(button->getTooltip().isNotEmpty()){
                 std::cerr<<"Recovery: button tooltip drift: "<<button->getButtonText()<<'\n';
-                return false;
+                {std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
             }
         }
-        for(auto* child:parent.getChildren())if(!self(self,*child))return false;
+        for(auto* child:parent.getChildren())if(!self(self,*child)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
         return true;
     };
     for(const char* tab:{"BAND MODE","CARVE","ANALYZE"}){
-        if(!mode(tab))return false;pump(25);
-        if(!noButtonTooltips(noButtonTooltips,*editor))return false;
+        if(!mode(tab)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}pump(25);
+        if(!noButtonTooltips(noButtonTooltips,*editor)){std::cerr<<"Recovery assertion at "<<__LINE__<<'\n';return false;}
     }
     if(!mode("BAND MODE"))return false;
     float firstPeak=0;

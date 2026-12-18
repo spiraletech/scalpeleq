@@ -549,7 +549,10 @@ bool runQualityTests(){
         if(surgery::precision::tightnessPercent(q->convertFrom0to1(q->getValue()))!=0)return false;
         std::cout<<"CARVE: band-local continuous Hz/Q travel, 0% default, and recall-safe attachments passed\n";
     }
-    if(!verifyCarveGraphSync()||!verifySonarRecovery()||!verifyChassis105()||!verifyWeatherUI())return false;
+    if(!verifyCarveGraphSync()){std::cerr<<"QUALITY: CARVE graph sync failed\n";return false;}
+    if(!verifySonarRecovery()){std::cerr<<"QUALITY: sonar recovery failed\n";return false;}
+    if(!verifyChassis105()){std::cerr<<"QUALITY: chassis validation failed\n";return false;}
+    if(!verifyWeatherUI()){std::cerr<<"QUALITY: weather UI validation failed\n";return false;}
     if(!verifyPluginRemovalLifecycle())return false;
     juce::MidiBuffer midi;
     {

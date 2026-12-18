@@ -551,7 +551,6 @@ void BandsGraph::paint(juce::Graphics& g){
     }else if(displayVisible_>=1.&&screenPowered_){
         shutdownCaptured_=false;shutdownFrame_={};
         paintSignal(g);
-        scalpel::omnis::crtGlass(g,r,opticalX_,opticalY_,true);
     }else{
         paintStaticFrame(g);
         if(!screenPowered_){
@@ -578,7 +577,6 @@ void BandsGraph::paint(juce::Graphics& g){
                 const float h=r.getHeight()*float(displayVisible_);
                 g.reduceClipRegion(r.withSizeKeepingCentre(r.getWidth(),h).toNearestInt());
                 paintSignal(g);
-                scalpel::omnis::crtGlass(g,r,opticalX_,opticalY_,true);
             }
         }
     }
@@ -614,6 +612,9 @@ void BandsGraph::paintSignal(juce::Graphics& g){
         paintStaticFrame(frame);staticFrameScale_=frameScale;
     }
     g.setOpacity(1);g.drawImage(staticFrame_,full);
+    // Glass belongs below calibrated telemetry, so its bezel cannot darken the
+    // mute floor or contaminate the magnet and contour pigment readouts.
+    scalpel::omnis::crtGlass(g,r,opticalX_,opticalY_,true);
     const auto bandModel=loadBandModel();
     const unsigned soloMask=processor_.getAuditionSoloMask();
     const auto audition=soloSpectrumRegions(bandModel,soloMask);
