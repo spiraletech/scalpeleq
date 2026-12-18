@@ -1181,7 +1181,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     if(bandMuted){
         scalpel::omnis::text(g,"MUTE TARGET",r.reduced(10.f).removeFromTop(15.f),11,.90f,false,0,1);
     }
-    if(showResponse){
+    if(showResponse&&!bandMuted){
         const auto graphLabel=bandEnabled
             ? "BAND LEVEL  "+juce::String(gain>=0.0?"+":"")+juce::String(gain,1)+" dB"
             : juce::String("BAND OFF");
@@ -1237,10 +1237,16 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             const auto& moved=bandModel.bands[(size_t)draggingInterior_];
             text=hzText((float)moved.left)+" Hz - "+hzText((float)moved.right)+" Hz";
         }
-        // Keep the measurement in a fixed corner, away from the cursor.
-        const auto dock=r.reduced(10.f,6.f).removeFromTop(16.f);
-        scalpel::omnis::text(g,text,dock.translated(0.f,1.f),11,.28f,false,0,1);
-        scalpel::omnis::text(g,text,dock,11,.94f,false,0,1);
+        // Reserve left and right for the band peak and level/COMP readouts.
+        // Fit unusually long CARVE measurements entirely inside the centre slot.
+        const auto dock=r.reduced(236.f,10.f).removeFromTop(15.f);
+        if(dock.getWidth()>0.f){
+            juce::Graphics::ScopedSaveState saved(g);
+            g.reduceClipRegion(dock.toNearestInt());
+            g.setFont(scalpel::omnis::font(11.f));
+            g.setColour(juce::Colours::white.withAlpha(.94f));
+            g.drawFittedText(text,dock.toNearestInt(),juce::Justification::centred,1,.74f);
+        }
     }
 }
 int BandsGraph::hitCarveTab(juce::Point<float> point) const {
