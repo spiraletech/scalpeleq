@@ -11,12 +11,13 @@ int main(){
         for(double f:{20.,100.,1000.,5000.,19000.}){
           auto h=transfer(b,std::polar(1.,-2*std::numbers::pi*f/sr));
           if(!check(std::isfinite(std::abs(h))))return 1;
-          if(type==9&&!check(std::abs(std::abs(h)-1.)<1e-6))return 1;
+          if(type==9&&!check(std::abs(std::abs(h)-std::pow(10.,gain/20.))<1e-6))return 1;
         }
       }
     for(int type=1;type<10;++type){
         Bell b;if(!check(designType(48000,1000,1.,12.,0,type,b)))return 1;
-        const double low=responseDb(b,48000,100),mid=responseDb(b,48000,1000),high=responseDb(b,48000,10000);
+        const double trim=usesGain(type)?0.:12.;
+        const double low=responseDb(b,48000,100)-trim,mid=responseDb(b,48000,1000)-trim,high=responseDb(b,48000,10000)-trim;
         std::cout<<typeNames[(size_t)type]<<": "<<low<<","<<mid<<","<<high<<" dB\n";
         if(type==1&&!check(low>10&&high<1))return 1;
         if(type==2&&!check(low< -18&&high>-.1))return 1;
