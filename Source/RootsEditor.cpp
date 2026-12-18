@@ -2401,12 +2401,10 @@ void BandsEditor::refreshMonitorButtons(){
 }
 void BandsEditor::timerCallback(){
     if(closing_)return;
-    // Keep initial unattached construction synchronization, but do no
-    // recurring visual work for a previously displayed, now-hidden editor.
-    if(initialScreenChecked_&&!isShowing()){
-        dialBudget_.shouldPaint(0.,false,0.,0.,0.);
-        return;
-    }
+    // Visibility controls animation work, never parameter/control ownership.
+    // Host automation and explicit bank/page actions must bind immediately
+    // even after the editor has been temporarily detached or hidden.
+    const bool visualSuspended=initialScreenChecked_&&!isShowing();
     refreshMonitorButtons();
     const int editDomain=processor_.getCarveEditDomain();
     const unsigned routeRevision=processor_.getCarveRouteRevision();
@@ -2420,7 +2418,7 @@ void BandsEditor::timerCallback(){
         graph_.refreshCarveDomain();bindNode(node_);
     }
     const double auraNow=juce::Time::getMillisecondCounterHiRes();
-    if(resizeRasterPending_&&auraNow-lastResizeMs_>=90.0){
+    if(!visualSuspended&&resizeRasterPending_&&auraNow-lastResizeMs_>=90.0){
         resizeRasterPending_=false;refreshTransitionRaster();repaint();
     }
     const bool clackReduced=reducedMotion();
@@ -2438,7 +2436,7 @@ void BandsEditor::timerCallback(){
     updatePowerScreen(auraNow);
     const bool transitioning=transition_.running;transition_.tick(auraNow,reducedMotion());
     transitionShield_.setVisible(transition_.running);
-    if(transitioning)repaint(scalpel::omnis::Layout(getWidth(),getHeight()).physical(scalpel::omnis::content));
+    if(transitioning&&!visualSuspended)repaint(scalpel::omnis::Layout(getWidth(),getHeight()).physical(scalpel::omnis::content));
 
     const bool b=processor_.comparisonSlot()==1;
     compare_.setButtonText(b?"A / B: B":"A / B: A");
@@ -2489,6 +2487,26 @@ thresholdLabel_.setText("COMP CONTROL",
     // project a different analyzer domain than the accepted band layout.
     processor_.setAnalyzerDomain(processor_.isPolyMatrixActive()?
         (editDomain==3?0:editDomain):processor_.getMasterDomain());
+    const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
+    graph_.setXray(xray);
+    const bool blood=pval(processor_.apvts,"black_blood_enabled")>=.5f;
+    graph_.setBlackBlood(blood);
+    const int optical=juce::jlimit(0,3,juce::roundToInt(pval(processor_.apvts,"black_blood_optics")));
+    graph_.setOpticalMode(optical);
+    const bool rawHeat=pval(processor_.apvts,"aura_color")>=.5f;
+    const auto companion=scalpel::optics::resolveCompanion(false,rawHeat,blood,optical);
+    if(companion.selected!=3||mode_!=3)closeCustomWheel();
+    heatToggle_.setToggleState(companion.heat,juce::dontSendNotification);
+    vitalButton_.setToggleState(companion.liquid,juce::dontSendNotification);
+    for(int i:{0,1,3})opticalButtons_[(size_t)i].setToggleState(i==companion.selected,juce::dontSendNotification);
+    // Hidden editors still follow routing, controls, bypass, and optics.
+    // Suspend only costly spectrum/particle/weather computation and repaint.
+    if(visualSuspended){
+        dialBudget_.shouldPaint(0.,false,0.,0.,0.);
+        weatherTick_=0.;
+        liquidTimeMs_=0.;
+        return;
+    }
     int measuredDomain=0;
     scalpel::analysis::AnalyzerFrameContext frameContext;
     processor_.copyPrismLabBars(bars,peaks,measuredDomain,&frameContext);
@@ -2518,18 +2536,6 @@ thresholdLabel_.setText("COMP CONTROL",
         for(auto* child:getChildren())
             if(auto* dial=dynamic_cast<SurgeryFineWheelSlider*>(child);dial&&dial->isVisible())dial->repaint();
     }
-    const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
-    graph_.setXray(xray);
-    const bool blood=pval(processor_.apvts,"black_blood_enabled")>=.5f;
-    graph_.setBlackBlood(blood);
-    const int optical=juce::jlimit(0,3,juce::roundToInt(pval(processor_.apvts,"black_blood_optics")));
-    graph_.setOpticalMode(optical);
-    const bool rawHeat=pval(processor_.apvts,"aura_color")>=.5f;
-    const auto companion=scalpel::optics::resolveCompanion(false,rawHeat,blood,optical);
-    if(companion.selected!=3||mode_!=3)closeCustomWheel();
-    heatToggle_.setToggleState(companion.heat,juce::dontSendNotification);
-    vitalButton_.setToggleState(companion.liquid,juce::dontSendNotification);
-    for(int i:{0,1,3})opticalButtons_[(size_t)i].setToggleState(i==companion.selected,juce::dontSendNotification);
     const double now=juce::Time::getMillisecondCounterHiRes()/1000.;
     const double elapsed=weatherTick_>0?now-weatherTick_:1./60.;weatherTick_=now;
     surgery::weather::Snapshot weatherSnapshot;
