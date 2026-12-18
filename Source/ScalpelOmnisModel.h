@@ -41,6 +41,38 @@ struct BlackoutTrajectory : Trajectory {
         from=sample(now);to=v;started=now;duration=rising?220.:320.;
     }
 };
+// Message-thread visual motion. Exact critically damped integration of a
+// held target, independent of callback rate; no parameter or audio writes.
+struct SymbioteAxis {
+    double position=0.,velocity=0.;
+    void step(double target,double dt) noexcept {
+        dt=std::clamp(dt,0.,.10);target=std::clamp(target,-18.,18.);
+        constexpr double omega=15.;
+        const double y=position-target,k=velocity+omega*y,d=std::exp(-omega*dt);
+        position=target+(y+k*dt)*d;velocity=(velocity-omega*k*dt)*d;
+    }
+};
+struct SymbioteMotion {
+    SymbioteAxis x,y;
+    double priorX=0.,priorY=0.,lastMs=-1.;
+    void update(double screenX,double screenY,double now) noexcept {
+        if(lastMs<0.||now-lastMs>250.||now<=lastMs){priorX=screenX;priorY=screenY;lastMs=now;x={};y={};return;}
+        const double dt=(now-lastMs)*.001;
+        x.step(-(screenX-priorX)*.018/dt,dt);
+        y.step(-(screenY-priorY)*.018/dt,dt);
+        priorX=screenX;priorY=screenY;lastMs=now;
+    }
+};
+inline double juiceTarget(double db) noexcept {return unit((db+72.)/60.);}
+struct LiquidEnvelope {
+    double level=0.;
+    void update(double target,double dt) noexcept {
+        target=unit(target);
+        const double tau=target>level?.045:.25;
+        level=target+(level-target)*std::exp(-std::clamp(dt,0.,.1)/tau);
+        if(level<.0001)level=0.;
+    }
+};
 struct PowerScreenFrame {
     bool brandVisible=false;
     double brandProgress=0.;
@@ -49,7 +81,7 @@ struct PowerScreenFrame {
 // Dedicated, testable UI lifecycle. Intentionally independent of analyzer
 // reduced-motion preferences: hardware power must visibly boot and shut down.
 struct PowerScreenLifecycle {
-    static constexpr double brandDurationMs=1800.;
+    static constexpr double brandDurationMs=1800.,shutdownDurationMs=2600.;
     bool lastPowered=false;
     BlackoutTrajectory trajectory{};
     double bootStartedMs=-1.;
@@ -72,7 +104,9 @@ struct PowerScreenLifecycle {
                 return {true,unit(elapsed/brandDurationMs),0.};
             bootStartedMs=-1.;
         }
+        const bool startingShutdown=!powered&&trajectory.to!=0.;
         trajectory.target(powered?1.:0.,now,false);
+        if(startingShutdown)trajectory.duration=shutdownDurationMs;
         return {false,0.,unit(trajectory.sample(now))};
     }
 };

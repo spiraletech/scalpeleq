@@ -13,7 +13,11 @@
 #include "ScalpelOmnis.h"
 class SurgeryLookAndFeel final : public juce::LookAndFeel_V4 {
     bool finish_=false,omnis_=false;
+    float liquid_=0.f,motionX_=0.f,motionY_=0.f,time_=0.f;
 public:
+    void setDialMaterial(float level,float x,float y,float time) noexcept {
+        liquid_=level;motionX_=x;motionY_=y;time_=time;
+    }
     void setOmnisEnabled(bool enabled){omnis_=enabled;setFinishEnabled(finish_);}
     juce::Font getLabelFont(juce::Label& label) override {
         if(!omnis_)return juce::LookAndFeel_V4::getLabelFont(label);
@@ -145,7 +149,7 @@ public:
     }
     void drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,float position,
                           float start,float end,juce::Slider& slider) override {
-        if(omnis_){scalpel::omnis::rotary(g,{x+w*.5f,y+scalpel::omnis::controls::localRotaryY},scalpel::omnis::RotaryGeometry::outer,position,slider.isEnabled(),slider.isMouseButtonDown());return;}
+        if(omnis_){scalpel::omnis::rotary(g,{x+w*.5f,y+scalpel::omnis::controls::localRotaryY},scalpel::omnis::RotaryGeometry::outer,position,slider.isEnabled(),slider.isMouseButtonDown(),liquid_,motionX_,motionY_,time_,slider.getComponentID()=="band-gain-dial"||slider.getComponentID()=="band-threshold-dial"||slider.getComponentID()=="carve-gain-dial");return;}
         if(finish_){scalpel::finish::knob(g,x,y,w,h,position,start,end,slider);return;}
         const float cx=x+w*.5f,cy=y+h*.46f;
         const float radius=juce::jlimit(14.f,44.f,.48f*(float)std::min(w,h));

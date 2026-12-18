@@ -52,6 +52,16 @@ inline bool verifyDualKnobCalibration(){
     if(raw(tid)>=0||raw(cid)!=1)return fail(__LINE__);
     if(!click("CARVE")||!click("C1"))return fail(__LINE__);
     controls=sliders();if(controls.size()!=3)return fail(__LINE__);auto* q=controls.back();
+    auto* gain=controls[1];
+    const auto typeId=processor->editCarveId(0,0,"filter_type");
+    const auto gainId=processor->editCarveId(0,0,"gain_db");
+    for(int type=0;type<10;++type){
+        set(typeId,float(type));pump();
+        if(!gain->isEnabled())return fail(__LINE__);
+        gain->setValue(type%2?3.25:-4.75,juce::sendNotificationSync);
+        if(std::abs(raw(gainId)-(type%2?3.25:-4.75))>.011)return fail(__LINE__);
+    }
+    set(typeId,0);gain->setValue(0.,juce::sendNotificationSync);pump();
     for(double p:{0.,.5,1.}){q->setValue(q->proportionOfLengthToValue(p),juce::sendNotificationSync);
         if(std::abs(raw(qid)-surgery::calibration::qFromPosition(p))>.0006||
            std::abs(q->valueToProportionOfLength(q->getValue())-p)>.0001||q->getTextFromValue(q->getValue())!=juce::String(100*p,1))return fail(__LINE__);

@@ -295,6 +295,10 @@ public:
     }
     bool isFrozen() const noexcept {return frozen_;}
     void setDisplayVisibility(double v){if(displayVisible_!=v){displayVisible_=v;repaint();}}
+    void setScreenPowered(bool powered);
+    void setOpticalInertia(float x,float y) {
+        if(opticalX_!=x||opticalY_!=y){opticalX_=x;opticalY_=y;repaint();}
+    }
     void setBootProgress(double p){if(bootProgress_!=p){bootProgress_=p;repaint();}}
     // Read-only message-thread diagnostics; the native test cannot force a screen state.
     double bootProgressForDiagnostics() const noexcept {return bootProgress_;}
@@ -345,6 +349,10 @@ private:
     void paintSignal(juce::Graphics&);
     void paintRails(juce::Graphics&) const;
     double displayVisible_=1;
+    float opticalX_=0.f,opticalY_=0.f;
+    juce::Image shutdownFrame_;
+    bool shutdownCaptured_=false,screenPowered_=true;
+    float shutdownDpi_=1.f;
     double bootProgress_=-1.; // Negative: normal measured-spectrum compositor.
     juce::Image signalFrame_;
     juce::Image staticFrame_;
@@ -457,6 +465,10 @@ private:
     bool closing_=false;
     OmnisClackButton graphPower_{"GRAPH POWER"};
     scalpel::omnis::PowerScreenLifecycle powerScreen_;
+    scalpel::omnis::SymbioteMotion symbiote_;
+    scalpel::omnis::LiquidEnvelope liquid_;
+    double liquidTimeMs_=0.,lastAudioMs_=-1000.;
+    std::uint64_t liquidRevision_=0;
     bool screenReady_=false,initialScreenChecked_=false;
     void updatePowerScreen(double now);
     void visibilityChanged() override;

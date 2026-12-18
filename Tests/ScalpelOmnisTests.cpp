@@ -45,11 +45,11 @@ int main(){
     frame=screen.update(end+220,true);
     check(!frame.brandVisible&&frame.graphVisibility==1.);
     frame=screen.update(end+240,false);
-    check(frame.graphVisibility==1.&&screen.trajectory.duration==320.);
-    frame=screen.update(end+400,false);
+    check(frame.graphVisibility==1.&&screen.trajectory.duration==PowerScreenLifecycle::shutdownDurationMs);
+    frame=screen.update(end+240+PowerScreenLifecycle::shutdownDurationMs*.5,false);
     check(frame.graphVisibility>0.&&frame.graphVisibility<1.);
-    check(screen.update(end+560,false).graphVisibility==0.);
-    for(double start:{end+600,end+640,end+690}){
+    check(screen.update(end+240+PowerScreenLifecycle::shutdownDurationMs,false).graphVisibility==0.);
+    for(double start:{end+2910,end+2950,end+3000}){
         frame=screen.update(start,true);
         check(frame.brandVisible&&frame.brandProgress==0.&&frame.graphVisibility==0.);
         check(screen.update(start+10,true).brandProgress>0.);
@@ -61,6 +61,21 @@ int main(){
     check(!screen.update(5200+duration,true).brandVisible);
     check(screen.update(5420+duration,true).graphVisibility==1.);
     check(!screen.update(6000+duration,true).brandVisible);
+    SymbioteMotion motion;
+    motion.update(100,100,0);
+    motion.update(120,80,16);
+    check(motion.x.position<0&&motion.y.position>0);
+    for(int i=2;i<100;++i)motion.update(120,80,i*16.);
+    check(std::abs(motion.x.position)<.001&&std::abs(motion.y.position)<.001);
+    motion.update(100,100,1600.);
+    check(motion.x.position>0&&motion.y.position<0);
+    motion.update(100,100,2000.);
+    check(motion.x.position==0&&motion.y.position==0);
+    LiquidEnvelope liquid;
+    for(int i=0;i<30;++i)liquid.update(juiceTarget(-12),1./60.);
+    check(liquid.level>.99&&liquid.level<=1.);
+    for(int i=0;i<180;++i)liquid.update(juiceTarget(-144),1./60.);
+    check(liquid.level<.001&&liquid.level>=0.);
     ClackMotion clack;
     check(clack.sample(0)==0);clack.target(true,100);
     check(clack.sample(100)==0&&clack.sample(145)==1);

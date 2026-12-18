@@ -531,29 +531,55 @@ void BandsGraph::paintRails(juce::Graphics& g) const {
         text(g,ch==0?"L":"R",{x,244,15,14},10,.75f);
     }
 }
+void BandsGraph::setScreenPowered(bool powered){
+    if(screenPowered_==powered)return;
+    screenPowered_=powered;shutdownCaptured_=false;
+    if(!powered&&bootProgress_<0.&&displayVisible_>0.&&getWidth()>0&&getHeight()>0){
+        shutdownDpi_=1.f;
+        shutdownFrame_=juce::Image(juce::Image::ARGB,getWidth(),getHeight(),true);
+        juce::Graphics frame(shutdownFrame_);paintSignal(frame);
+        shutdownCaptured_=true;
+    }
+    if(powered)shutdownFrame_={};
+    repaint();
+}
 void BandsGraph::paint(juce::Graphics& g){
     const auto r=area();
     if(bootProgress_>=0.){
         paintStaticFrame(g);
-        scalpel::omnis::lotusScreen(g,r,float(bootProgress_));
-    }
-    else if(displayVisible_>=1.)paintSignal(g);
-    else {
-        // Axes and optical rail are never part of the viewport collapse.
+        scalpel::omnis::crtIgnition(g,r,float(bootProgress_),opticalX_,opticalY_);
+    }else if(displayVisible_>=1.&&screenPowered_){
+        shutdownCaptured_=false;shutdownFrame_={};
+        paintSignal(g);
+        scalpel::omnis::crtGlass(g,r,opticalX_,opticalY_,true);
+    }else{
         paintStaticFrame(g);
-        scalpel::omnis::lotusScreen(g,r,0.f);
-        if(displayVisible_>0){
-            const auto dpi=juce::jlimit(.5f,4.f,g.getInternalContext().getPhysicalPixelScaleFactor());
-            const int w=juce::roundToInt(getWidth()*dpi),h=juce::roundToInt(getHeight()*dpi);
-            if(signalFrame_.getWidth()!=w||signalFrame_.getHeight()!=h)signalFrame_=juce::Image(juce::Image::ARGB,w,h,true);
-            signalFrame_.clear(signalFrame_.getBounds());
-            juce::Graphics signal(signalFrame_);signal.addTransform(juce::AffineTransform::scale(dpi));paintSignal(signal);
-            const auto e=scalpel::omnis::crt(displayVisible_);
-            const auto dest=r.withSizeKeepingCentre(r.getWidth()*(float)e.width,r.getHeight()*(float)e.height);
-            juce::Graphics::ScopedSaveState saved(g);g.reduceClipRegion(r.toNearestInt());
-            g.drawImage(signalFrame_,dest.getX(),dest.getY(),dest.getWidth(),dest.getHeight(),
-                        r.getX()*dpi,r.getY()*dpi,r.getWidth()*dpi,r.getHeight()*dpi);
-            g.setColour(juce::Colours::white.withAlpha((float)e.phosphor));g.drawLine(dest.getX(),dest.getCentreY(),dest.getRight(),dest.getCentreY(),.8f);
+        if(!screenPowered_){
+            if(displayVisible_>0.){
+                if(!shutdownCaptured_){
+                    // Capture the last coherent analyzer frame once. The
+                    // shutdown sequence never advances audio or re-renders the analyzer.
+                    shutdownDpi_=juce::jlimit(.5f,2.f,g.getInternalContext().getPhysicalPixelScaleFactor());
+                    shutdownFrame_=juce::Image(juce::Image::ARGB,std::max(1,juce::roundToInt(getWidth()*shutdownDpi_)),
+                                              std::max(1,juce::roundToInt(getHeight()*shutdownDpi_)),true);
+                    juce::Graphics frame(shutdownFrame_);frame.addTransform(juce::AffineTransform::scale(shutdownDpi_));
+                    paintSignal(frame);shutdownCaptured_=true;
+                }
+                scalpel::omnis::crtShutdown(g,r,shutdownFrame_,shutdownDpi_,float(1.-displayVisible_),opticalX_,opticalY_);
+            }else{
+                shutdownFrame_={};
+                scalpel::omnis::crtGlass(g,r,opticalX_,opticalY_);
+            }
+        }else{
+            scalpel::omnis::crtGlass(g,r,opticalX_,opticalY_);
+            if(displayVisible_>0.){
+                juce::Graphics::ScopedSaveState saved(g);g.reduceClipRegion(r.toNearestInt());
+                // Brief reveal of live analyzer after the wordmark.
+                const float h=r.getHeight()*float(displayVisible_);
+                g.reduceClipRegion(r.withSizeKeepingCentre(r.getWidth(),h).toNearestInt());
+                paintSignal(g);
+                scalpel::omnis::crtGlass(g,r,opticalX_,opticalY_,true);
+            }
         }
     }
     paintRails(g);
@@ -1199,6 +1225,14 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             scalpel::omnis::text(g,dynamics,status,9,.82f,false,0,1);
         }
     }
+    // Only the refracted glow has inertia. The measured spectrum, markers
+    // and target curves remain registered to the calibrated frequency axis.
+    if(std::abs(opticalX_)+std::abs(opticalY_)>.08f){
+        juce::Graphics::ScopedSaveState glass(g);g.reduceClipRegion(r.toNearestInt());
+        g.setColour(juce::Colour(0xffff3558).withAlpha(.075f));
+        g.strokePath(spectrumPath,juce::PathStrokeType(4.f),
+                     juce::AffineTransform::translation(opticalX_*.54f,opticalY_*.54f));
+    }
     // Hover is a pointer readout, not another magnetic boundary.
     // During a magnet drag report committed geometry, not pointer overshoot.
     const bool magnetTip=dragging_>=0||draggingInterior_>=0;
@@ -1786,6 +1820,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     for(auto* s:{&carveFrequency_,&carveDepth_,&carveQ_}){
         rotary(*s,"",0.0);addAndMakeVisible(*s);
     }
+    carveDepth_.setComponentID("carve-gain-dial");
     carveDepth_.setDoubleClickReturnValue(true,0.0);
     gain_.setNumDecimalPlacesToDisplay(2);gain_.setTextValueSuffix(" dB");
     carveFrequency_.setNumDecimalPlacesToDisplay(2);carveFrequency_.setTextValueSuffix(" Hz");
@@ -2204,7 +2239,7 @@ void BandsEditor::setSelectedEnabled(bool carve,bool enabled){
 }
 void BandsEditor::updateCarveButtons(){
     const int type=juce::roundToInt(pval(processor_.apvts,processor_.editCarveId(node_/2,carveSlot_,"filter_type")));
-    carveDepth_.setEnabled(excalibur::precision::usesGain(type));
+    carveDepth_.setEnabled(excalibur::precision::supportsGain(type));
     for(int i=0;i<4;++i){
         auto& button=carveSlotButtons_[(size_t)i];
         button.setToggleState(i==carveSlot_,juce::dontSendNotification);
@@ -2442,6 +2477,29 @@ thresholdLabel_.setText("COMP CONTROL",
     scalpel::analysis::AnalyzerFrameContext frameContext;
     processor_.copyPrismLabBars(bars,peaks,measuredDomain,&frameContext);
     graph_.updateAnalyzer(bars,peaks,measuredDomain,&frameContext);
+    const auto location=getScreenPosition();
+    symbiote_.update(location.x,location.y,auraNow);
+    const float ox=float(symbiote_.x.position),oy=float(symbiote_.y.position);
+    const auto revision=processor_.getBandPeakRevision();
+    if(revision!=liquidRevision_){liquidRevision_=revision;lastAudioMs_=auraNow;}
+    // The analyzer frame is in the user's actual currently selected domain.
+    // Meter the selected physical territory, independent of any knob value.
+    const auto territory=layout.bands[(size_t)(node_/2)];
+    float measured=-144.f;
+    if(powered&&territory.present&&frameContext.current&&auraNow-lastAudioMs_<200.){
+        for(int i=0;i<(int)bars.size();++i){
+            const auto hz=prism::analysis::LabBands::centreFrequency(i);
+            if(hz>=territory.left&&hz<=territory.right&&std::isfinite(bars[(size_t)i]))
+                measured=std::max(measured,bars[(size_t)i]);
+        }
+        measured=std::max(measured,processor_.getBandPeakDb(node_/2));
+    }
+    liquid_.update(scalpel::omnis::juiceTarget(measured),liquidTimeMs_>0?(auraNow-liquidTimeMs_)*.001:1./60.);
+    liquidTimeMs_=auraNow;
+    graph_.setOpticalInertia(ox,oy);
+    lookAndFeel_.setDialMaterial(float(liquid_.level),ox,oy,float(std::fmod(auraNow*.001,600.)));
+    if(isShowing())for(auto* child:getChildren())
+        if(auto* dial=dynamic_cast<SurgeryFineWheelSlider*>(child);dial&&dial->isVisible())dial->repaint();
     const bool xray=pval(processor_.apvts,"scalpel_xray")>=0.5f;
     graph_.setXray(xray);
     const bool blood=pval(processor_.apvts,"black_blood_enabled")>=.5f;
@@ -2532,6 +2590,7 @@ void BandsEditor::updatePowerScreen(double now){
         if(powered)powerScreen_.beginBoot(now);
     }
     const auto frame=powerScreen_.update(now,powered);
+    graph_.setScreenPowered(powered);
     graph_.setBootProgress(frame.brandVisible?frame.brandProgress:-1.);
     graph_.setDisplayVisibility(frame.graphVisibility);
 }

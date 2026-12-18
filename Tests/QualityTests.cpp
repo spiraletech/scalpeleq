@@ -328,8 +328,8 @@ bool verifyCarveGraphSync(){
     if(!waitFor([&]{return graph->screenVisibilityForDiagnostics()==0.;}))
         return fail("power off never settled");
     const auto off=snapshot();
-    if(litPixels(off,55)<100||litPixels(off,180)>100||!save(off,"surgery-ui-GENESIS-off.png"))
-        return fail("standby grid missing or excessively bright");
+    if(litPixels(off,16)<100||litPixels(off,180)>100||!save(off,"surgery-ui-GENESIS-off.png"))
+        return fail("standby glass missing or excessively bright");
     power->triggerClick();
     if(!waitFor([&]{const auto t=graph->bootProgressForDiagnostics();return t>=.44&&t<=.76;}))
         return fail("power on did not replay logo");
@@ -345,7 +345,7 @@ bool verifyCarveGraphSync(){
         return fail("power on never reached online");
     if(p->apvts.getRawParameterValue("sonar_reduced_motion")->load()<.5f)
         return fail("power cycle changed the analyzer preference");
-    std::cout<<"GENESIS NATIVE: branded boot, intermediate shutdown/wake, Lotus standby and replay, online and bypass synchronization PASS\n";
+    std::cout<<"GENESIS NATIVE: branded boot, intermediate shutdown/wake, reflective CRT standby and replay, online and bypass synchronization PASS\n";
     // Original redraw/marker checks remain unchanged.
     pump(100);
     for(int bandOrdinal:{0,3,6}){

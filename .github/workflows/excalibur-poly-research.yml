@@ -10,6 +10,7 @@ on:
       - research/scalpel-3-1-r07-transitions
       - research/scalpel-3-1-r08-polish
       - research/scalpel-3-1-r09-lotus
+      - research/scalpel-3-1-r10-ghosts
 permissions:
   contents: read
 concurrency:

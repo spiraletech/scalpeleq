@@ -92,63 +92,73 @@ inline void material(juce::Graphics& g,juce::Rectangle<float> r,const Material& 
     g.setGradientFill(reflection);g.fillRect(f);
     g.setColour(juce::Colours::black.withAlpha(m.depth*.002f));g.drawRoundedRectangle(f.reduced(1),radius-2,.6f+m.thickness*.008f);
 }
-inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double value,bool enabled,bool dragging=false){
-    const float s=radius/RotaryGeometry::outer;const int lit=litSegments(value);
+inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double value,bool enabled,bool dragging=false,
+                   float liquid=0.f,float mx=0.f,float my=0.f,float time=0.f,bool signedDial=false){
+    const float s=radius/RotaryGeometry::outer,dim=enabled?1.f:.32f;
     juce::Graphics::ScopedSaveState saved(g);g.addTransform(juce::AffineTransform::scale(s).translated(c.x,c.y));
-    // Machined graphite, two inset bevels and a continuous scale under the detents.
     const auto disc=[](float r){return juce::Rectangle<float>(-r,-r,r*2,r*2);};
-    const float strength=enabled?1.f:.32f;
-    const auto red=juce::Colour(0xff000000u|scalpel::visualdefaults::dialRed);
-    g.setColour(juce::Colour(0xcc010205));g.fillEllipse(disc(48.f).translated(0.f,2.f));
-    juce::ColourGradient rim(juce::Colour(0xff9298a1),-20,-44,juce::Colour(0xff17181c),19,43,false);
-    rim.addColour(.34,juce::Colour(0xff272930));rim.addColour(.74,juce::Colour(0xff06070a));
-    g.setGradientFill(rim);g.fillEllipse(disc(46.5f));
-    g.setColour(juce::Colour(0xff090b0e));g.fillEllipse(disc(44.f));
-    juce::ColourGradient faceLight(juce::Colour(0xff393c43),-17,-32,juce::Colour(0xff101116),21,37,true);
-    faceLight.addColour(.62,juce::Colour(0xff21232a));
-    g.setGradientFill(faceLight);g.fillEllipse(disc(41.5f));
-    for(int k=0;k<9;++k){
-        g.setColour(juce::Colours::white.withAlpha(.028f*strength));
-        g.drawEllipse(disc(20.f+2.25f*k),.65f);
+    const juce::Colour ruby(0xffff3052);
+    g.setColour(juce::Colour(0xff06080b));g.fillEllipse(disc(61.f));
+    g.setColour(juce::Colour(0xff363b44));g.drawEllipse(disc(60.5f),.75f);
+    for(int i=0;i<=60;++i){
+        const double u=i/60.;const auto a=angle(u);const float x=float(std::cos(a)),y=float(std::sin(a));
+        const bool lit=signedDial?(i==30||(value>.5?u>=.5&&u<=value:u<=.5&&u>=value)):u<=value&&value>0.;
+        g.setColour((lit?ruby:juce::Colour(0xff464b55)).withMultipliedAlpha(dim));
+        const float inner=i%5==0?52.f:55.8f;
+        g.drawLine(x*inner,y*inner,x*60.f,y*60.f,i%5==0?1.5f:.85f);
     }
-    const auto arc=[&](float radiusPx,float width,juce::Colour colour){
-        if(value<=0.)return;
-        juce::Path path;
-        path.addCentredArc(0,0,radiusPx,radiusPx,0,float(angle(0)+pi*.5),float(angle(value)+pi*.5),true);
-        g.setColour(colour.withMultipliedAlpha(strength));
-        g.strokePath(path,juce::PathStrokeType(width,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
-    };
-    arc(48.f,dragging?6.f:4.f,red.withAlpha(dragging?.24f:.09f));
-    arc(48.f,1.3f,red.withAlpha(dragging?1.f:.76f));
-    for(int i=0;i<33;++i){const auto a=angle(i/32.);const float x=(float)std::cos(a),y=(float)std::sin(a);
-        g.setColour((i<lit?juce::Colour(0xff000000u|scalpel::visualdefaults::dialRed).withAlpha(.86f):juce::Colour(0xff36373a)).withMultipliedAlpha(enabled?1.f:.35f));
-        g.drawLine(x*RotaryGeometry::inner,y*RotaryGeometry::inner,x*RotaryGeometry::outer,y*RotaryGeometry::outer,RotaryGeometry::thickness);
-        // HALO: bounded inner edge accents, no outer silhouette or radius change.
-        const float dim=enabled?1.f:.35f;
-        const auto insetLine=[&](float offset,float width,juce::Colour colour){
-            g.setColour(colour);
-            g.drawLine(x*(RotaryGeometry::inner+.55f)-y*offset,y*(RotaryGeometry::inner+.55f)+x*offset,
-                       x*(RotaryGeometry::outer-.55f)-y*offset,y*(RotaryGeometry::outer-.55f)+x*offset,width);
-        };
-        insetLine(-.95f,.85f,juce::Colours::black.withAlpha(haloDepth*.8f*dim));
-        insetLine(.95f,.85f,(i<lit?juce::Colour(0xffe8a1a6):juce::Colour(0xffb1b1b1))
-            .withAlpha((i<lit?haloIllumination*.65f:haloDepth*.38f)*dim));
+    juce::ColourGradient metal(juce::Colour(0xff818993),-34,-42,juce::Colour(0xff15181e),30,41,false);
+    metal.addColour(.35,juce::Colour(0xff3f444c));metal.addColour(.72,juce::Colour(0xff14171c));
+    g.setGradientFill(metal);g.fillEllipse(disc(48.7f));
+    g.setColour(juce::Colour(0xff06080c));g.fillEllipse(disc(46.8f));
+    {
+        juce::Graphics::ScopedSaveState face(g);
+        juce::Path clip;clip.addEllipse(disc(45.f));g.reduceClipRegion(clip);
+        juce::ColourGradient glass(juce::Colour(0xff30313a),-13,-20,juce::Colour(0xff090b10),22,39,true);
+        g.setGradientFill(glass);g.fillEllipse(disc(45.f));
+        for(int k=0;k<10;++k){
+            g.setColour(juce::Colours::white.withAlpha(.025f*dim));
+            g.drawEllipse(disc(8.f+3.7f*k),.45f);
+        }
+        const float level=juce::jlimit(0.f,1.f,liquid)*dim;
+        if(level>.001f){
+            const float surface=45.f-90.f*level;
+            const auto wave=[&](float x){return surface+mx*x*.012f+my*.15f
+                +level*(1.8f*std::sin(x*.19f+time*4.f)+1.1f*std::sin(x*.076f-time*2.f));};
+            juce::Path top,body;
+            for(int i=-46;i<=46;i+=2){const float x=float(i),y=wave(x);
+                if(i==-46){top.startNewSubPath(x,y);body.startNewSubPath(x,y);}
+                else{top.lineTo(x,y);body.lineTo(x,y);}}
+            body.lineTo(46,46);body.lineTo(-46,46);body.closeSubPath();
+            juce::ColourGradient fluid(juce::Colour(0xff76283a),0,surface-3,
+                                       juce::Colour(0xff11070d),0,45,false);
+            fluid.addColour(.22,juce::Colour(0xff421626));
+            g.setGradientFill(fluid);g.fillPath(body);
+            {
+                juce::Graphics::ScopedSaveState submerged(g);g.reduceClipRegion(body);
+                juce::ColourGradient caustic(ruby.withAlpha(.35f*level),mx*.6f+10.f*std::sin(time),surface+10,
+                                             ruby.withAlpha(0.f),0,45,true);
+                g.setGradientFill(caustic);g.fillEllipse(disc(45.f));
+                // Bubbles rise inside the fluid, with no audio-thread particle state.
+                for(int i=0;i<28;++i){
+                    const float phase=std::fmod(time*(.13f+.026f*(i%7))+float((i*47)%101)*.01f,1.f);
+                    const float x=float((i*37)%83-41)+std::sin(phase*6.f+time*.8f+i)*1.4f+mx*.2f*phase;
+                    const float y=45.f-phase*(90.f*level+5.f);
+                    const float r=.43f+.23f*(i%4);
+                    g.setColour(juce::Colour(0xffffa9bb).withAlpha(.16f+.43f*level));
+                    g.drawEllipse(x-r,y-r,r*2,r*2,.38f);
+                    g.fillEllipse(x-r*.45f,y-r*.5f,.5f,.5f);
+                }
+            }
+            g.setColour(juce::Colour(0xffff819a).withAlpha(.68f*dim));g.strokePath(top,juce::PathStrokeType(.65f));
+        }
+        juce::ColourGradient reflection(juce::Colours::white.withAlpha(.10f),-30+mx*.6f,-40+my*.6f,
+                                        juce::Colours::transparentWhite,22,21,false);
+        g.setGradientFill(reflection);g.fillEllipse(-65+mx*.5f,-48+my*.5f,100,39);
     }
-    const auto a=angle(value);const float x=(float)std::cos(a),y=(float)std::sin(a);
-    g.setColour(juce::Colours::black.withAlpha(.7f));
-    g.drawLine(x*22,y*22+1,x*41,y*41+1,4.f);
-    g.setColour(juce::Colours::white.withAlpha(.94f*strength));
-    g.drawLine(x*22,y*22,x*41,y*41,2.3f);
-    g.fillEllipse(x*40-1.8f,y*40-1.8f,3.6f,3.6f);
-    g.setColour(juce::Colours::white.withAlpha(enabled?.87f+haloPointer*.13f:.30f));g.drawLine(x*RotaryGeometry::pointerInner,y*RotaryGeometry::pointerInner,x*RotaryGeometry::pointerOuter,y*RotaryGeometry::pointerOuter,RotaryGeometry::pointerThickness);
-    // HALO: a recessed inner edge gives the approved pointer finish visible depth.
-    // Both accents remain inside the original pointer silhouette.
-    g.setColour(juce::Colours::black.withAlpha(haloPointer*.4f*(enabled?1.f:.35f)));
-    g.drawLine(x*(RotaryGeometry::pointerInner+.3f)+y*.45f,y*(RotaryGeometry::pointerInner+.3f)-x*.45f,
-               x*(RotaryGeometry::pointerOuter-.3f)+y*.45f,y*(RotaryGeometry::pointerOuter-.3f)-x*.45f,.5f);
-    g.setColour(juce::Colours::white.withAlpha(haloPointer*.4f*(enabled?1.f:.35f)));
-    g.drawLine(x*(RotaryGeometry::pointerInner+.3f)-y*.45f,y*(RotaryGeometry::pointerInner+.3f)+x*.45f,
-               x*(RotaryGeometry::pointerOuter-.3f)-y*.45f,y*(RotaryGeometry::pointerOuter-.3f)+x*.45f,.5f);
+    const auto a=angle(value);const float x=float(std::cos(a)),y=float(std::sin(a));
+    g.setColour(ruby.withAlpha((dragging?.36f:.19f)*dim));g.drawLine(x*32,y*32,x*43,y*43,5.f);
+    g.setColour(juce::Colour(0xfffff3f6).withMultipliedAlpha(dim));g.drawLine(x*32,y*32,x*43,y*43,1.9f);
 }
 inline void number(juce::Graphics& g,const juce::String& source,juce::Rectangle<float> r,bool enabled){
     auto numeric=source.retainCharacters("0123456789.+-"),unitText=source.removeCharacters("0123456789.+- ");

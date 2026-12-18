@@ -43,6 +43,8 @@ enum class Type:int {bell,lowShelf,lowCut,highShelf,highCut,notch,bandPass,tiltS
 inline constexpr std::array<const char*,10> typeNames{
  "Bell","Low Shelf","Low Cut","High Shelf","High Cut","Notch","Band Pass","Tilt Shelf","Flat Tilt","All Pass"};
 inline bool usesGain(int type) noexcept {return type==0||type==1||type==3||type==7||type==8;}
+// Shape-only filters retain their original 0 dB response; their signed gain trims the filter branch.
+inline bool supportsGain(int type) noexcept {return type>=0&&type<=9;}
 inline double markerDb(int type,double gain) noexcept {
  switch(type){case 1:case 3:return gain*.5;case 2:case 4:return -3.;case 5:return -36.;
  case 6:case 7:case 8:case 9:return 0.;default:return gain;}
@@ -99,6 +101,10 @@ inline bool designType(double sr,double hz,double q,double db,int profile,int ty
         else if(type==9)next.sections[i]=normalized(a2,a1,a0,a0,a1,a2);
         else return false;
     }
+  if(db!=0.){
+     const double scale=std::pow(10.,db/20.);
+     next.sections[0].b0*=scale;next.sections[0].b1*=scale;next.sections[0].b2*=scale;
+  }
  }
  for(int i=0;i<next.order;++i){
     const auto& v=next.sections[i];

@@ -71,6 +71,22 @@ inline bool verifyScalpelOmnisNative(){
             s->setValue(before,juce::sendNotificationSync);
         }
     }
+    // Native color and intensity evidence driven by real audio, with BAND
+    // 1 selected, the gain control still at its unchanged parameter value.
+    if(!click("BAND MODE")||!click("BAND 1"))return fail(__LINE__);
+    juce::Slider* gainDial=nullptr;
+    for(auto* child:e->getChildren())if(child->getComponentID()=="band-gain-dial")gainDial=dynamic_cast<juce::Slider*>(child);
+    if(!gainDial)return fail(__LINE__);
+    const auto priorGain=gainDial->getValue();
+    juce::AudioBuffer<float> liquidAudio(2,512);juce::MidiBuffer liquidMidi;
+    for(int block=0;block<72;++block){
+        for(int i=0;i<512;++i){
+            const float x=.22f*std::sin(float(2.*std::numbers::pi*40.*(block*512+i)/48000.));
+            liquidAudio.setSample(0,i,x);liquidAudio.setSample(1,i,x);
+        }
+        p->processBlock(liquidAudio,liquidMidi);pump(5);
+    }
+    if(gainDial->getValue()!=priorGain||!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-R10-juke-live.png"))return fail(__LINE__);
     std::vector<float> parameters;for(auto* v:p->getParameters())parameters.push_back(v->getValue());
     const auto powerMatches=[&](bool powered){
         const auto* b=button("GRAPH POWER");
@@ -79,14 +95,14 @@ inline bool verifyScalpelOmnisNative(){
             &&(value->load()<0.5f)==powered;
     };
     if(!powerMatches(true))return fail(__LINE__);
-    if(!click("GRAPH POWER")||!powerMatches(false))return fail(__LINE__);pump(380);
+    if(!click("GRAPH POWER")||!powerMatches(false))return fail(__LINE__);pump(int(scalpel::omnis::PowerScreenLifecycle::shutdownDurationMs)+80);
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-graph-standby.png"))return fail(__LINE__);
     if(!click("GRAPH POWER")||!powerMatches(true))return fail(__LINE__);pump(35);
     if(!set("sonar_reduced_motion",0))return fail(__LINE__);
     // Actual time-based native frames, not generated animation illustrations.
-    if(!click("GRAPH POWER")||!powerMatches(false))return fail(__LINE__);pump(90);
+    if(!click("GRAPH POWER")||!powerMatches(false))return fail(__LINE__);pump(1000);
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-CRT-collapse.png"))return fail(__LINE__);
-    if(!click("GRAPH POWER")||!powerMatches(true))return fail(__LINE__);pump(80);
+    if(!click("GRAPH POWER")||!powerMatches(true))return fail(__LINE__);pump(900);
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-CRT-ignition.png"))return fail(__LINE__);
     pump(300);if(!click("BAND MODE"))return fail(__LINE__);pump(100);
     if(!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-MONOLITH-collapse.png"))return fail(__LINE__);

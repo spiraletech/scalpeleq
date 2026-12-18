@@ -74,6 +74,28 @@ int main(){
         }
         ++measured;
     }
+    // Each type has an audible signed gain adjustment. Shape-only
+    // types preserve their zero-dB shape and trim the filtered branch.
+    for(double rate:{44100.,48000.,96000.})for(int type=0;type<10;++type){
+        using namespace excalibur::precision;
+        if(!supportsGain(type))return 24;
+        Bell zero,boost,cut;
+        if(!designType(rate,1200.,2.,0.,2,type,zero)||
+           !designType(rate,1200.,2.,6.,2,type,boost)||
+           !designType(rate,1200.,2.,-6.,2,type,cut))return 24;
+        double delta=0.;
+        for(double hz:{300.,600.,1200.,2400.,4800.}){
+            const auto z=std::polar(1.,-2.*std::numbers::pi*hz/rate);
+            const auto a=transfer(zero,z),b=transfer(boost,z),c=transfer(cut,z);
+            delta=std::max(delta,std::abs(b-c));
+            if(!usesGain(type)&&std::abs(a)>1.e-5){
+                if(std::abs(b/a-std::pow(10.,.3))>1.e-7||
+                   std::abs(c/a-std::pow(10.,-.3))>1.e-7)return 24;
+            }
+        }
+        if(delta<.1)return 24;
+    }
+    std::cout<<"R10 all ten CARVE types expose measured signed gain at three sample rates\n";
     for(int type=0;type<10;++type){
         const auto x=measure(48000.,{},3,-6.,type);
         if(!std::isfinite(x.mid)||!std::isfinite(x.side)||std::abs(x.mid)>200.||std::abs(x.side)>200.)return 5;
