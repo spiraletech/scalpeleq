@@ -226,6 +226,22 @@ inline bool verifyScalpelOmnisNative(){
         e.reset();pump(50);
         if(neighbor.isCurrentlyBlockedByAnotherModalComponent())return fail(__LINE__);
     }
+    // Hide midway through live CRT animation. The host lifecycle may
+    // settle the display but must not touch the independent audio bypass.
+    for(int phase=0;phase<2;++phase){
+        if(!set("surgery_bypass",phase==0?0.f:1.f))return fail(__LINE__);
+        e.reset(p->createEditor());e->setSize(1000,585);e->addToDesktop(0);e->setVisible(true);
+        pump(phase==0?2100:40);
+        if(!click("GRAPH POWER"))return fail(__LINE__);pump(40);
+        BandsGraph* graph=nullptr;for(auto* child:e->getChildren())if(auto* g=dynamic_cast<BandsGraph*>(child))graph=g;
+        if(!graph)return fail(__LINE__);
+        const float bypass=p->apvts.getRawParameterValue("surgery_bypass")->load();
+        e->setVisible(false);pump(30);
+        if(graph->bootProgressForDiagnostics()>=0.||
+           graph->screenVisibilityForDiagnostics()!=(bypass<.5f?1.:0.))return fail(__LINE__);
+        e->removeFromDesktop();e.reset();pump(60);
+        if(p->apvts.getRawParameterValue("surgery_bypass")->load()!=bypass)return fail(__LINE__);
+    }
     neighbor.removeFromDesktop();
     log<<"PASS native peer coexistence, active-entry destruction, hide/show and deferred callbacks\n";
     std::cout<<"PASS OMNIS native presentation, POWER bypass, immediate native attachments, CRT, 100 mode requests, 20 lifecycles\n";return true;

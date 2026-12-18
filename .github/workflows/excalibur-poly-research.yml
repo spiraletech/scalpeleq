@@ -13,6 +13,7 @@ on:
       - research/scalpel-3-1-r10-ghosts
       - research/scalpel-3-1-r10-1-entry
       - research/scalpel-3-1-r10-2-host-stability
+      - research/scalpel-3-1-r10-3-close-isolation
 permissions:
   contents: read
 concurrency:

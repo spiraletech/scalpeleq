@@ -68,10 +68,21 @@ BandsGraph::BandsGraph(PRISMVSTAudioProcessor& owner):processor_(owner) {
     peakReadouts_.fill(-144.f);
 }
 BandsGraph::~BandsGraph(){
-    for(auto& attachment:carveRepaintAttachments_)attachment.reset();
+    prepareForClose();
     processor_.endWeatherConsumer();
-    endBandGesture();
-    endCarveGesture();
+}
+void BandsGraph::cancelPresentation(bool powered) noexcept {
+    // Snap without any repaint, screenshot, processor write or new GPU work.
+    screenPowered_=powered;displayVisible_=powered?1.:0.;bootProgress_=-1.;
+    shutdownFrame_={};shutdownCaptured_=false;opticalX_=opticalY_=0.f;
+}
+void BandsGraph::prepareForClose(){
+    if(closingVisual_)return;
+    closingVisual_=true;onSelectNode=nullptr;onSelectCarve=nullptr;
+    for(auto& attachment:carveRepaintAttachments_)attachment.reset();
+    endBandGesture();endCarveGesture();
+    shutdownFrame_={};signalFrame_={};staticFrame_={};responseOverlay_={};
+    mercury3D_.reset();mercury3DImage_={};
 }
 void BandsGraph::endCarveGesture(){
     for(auto*& p:dragCarveParameters_){if(p)p->endChangeGesture();p=nullptr;}
@@ -397,7 +408,7 @@ void BandsGraph::bindCarveRepaints(){
     const auto observe=[this,&index](const juce::String& id){
         if(auto* parameter=processor_.apvts.getParameter(id))
             carveRepaintAttachments_[index++]=std::make_unique<juce::ParameterAttachment>(
-                *parameter,[this](float){responseOverlayValid_=false;repaint();},nullptr);
+                *parameter,[this](float){if(!closingVisual_){responseOverlayValid_=false;repaint();}},nullptr);
     };
     for(int bandOrdinal=0;bandOrdinal<7;++bandOrdinal){
         for(int slot=0;slot<surgery::kSlots;++slot)
@@ -541,6 +552,7 @@ void BandsGraph::setScreenPowered(bool powered){
     repaint();
 }
 void BandsGraph::paint(juce::Graphics& g){
+    if(closingVisual_)return;
     const auto r=area();
     if(bootProgress_>=0.){
         paintStaticFrame(g);
@@ -1344,7 +1356,7 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
         const auto screen=e.getScreenPosition();
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withDeletionCheck(*this)
             .withTargetScreenArea({screen.x,screen.y,1,1}),[safe,graphHz,menuLook](int id){
-                if(safe==nullptr)return;
+                if(safe==nullptr||safe->closingVisual_)return;
                 if(id>=addMissingBandMenuBase&&id<addMissingBandMenuBase+7){
                     safe->restoreBandFromMenu(id-addMissingBandMenuBase,graphHz);return;
                 }
@@ -1403,7 +1415,7 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
                 juce::Component::SafePointer<BandsGraph> safe(this);
                 menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withDeletionCheck(*this)
                     .withTargetScreenArea({screen.x,screen.y,1,1}),[safe,graphHz,menuLook](int id){
-                        if(safe!=nullptr&&id>=addMissingBandMenuBase&&id<addMissingBandMenuBase+7)
+                        if(safe!=nullptr&&!safe->closingVisual_&&id>=addMissingBandMenuBase&&id<addMissingBandMenuBase+7)
                             safe->restoreBandFromMenu(id-addMissingBandMenuBase,graphHz);
                     });
             }
@@ -1639,7 +1651,7 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
     const double menuHz=bandButton?std::sqrt(model.bands[(size_t)bandOrdinal].left*model.bands[(size_t)bandOrdinal].right):
         xToFreq((float)getLocalPoint(nullptr,screenPoint).x);
     menu.showMenuAsync(options.withDeletionCheck(*this),[safe,bandOrdinal,magnetNode,menuPeer,menuDomain,menuSlot,menuHz,menuRevision,menuLook](int id){
-            if(safe==nullptr||id<=0)return;
+            if(safe==nullptr||safe->closingVisual_||id<=0)return;
             auto& graph=*safe;
             if(id==6){graph.restoreBandFromMenu(bandOrdinal);return;}
             if(id>=addMissingBandMenuBase&&id<addMissingBandMenuBase+7){
@@ -1979,9 +1991,12 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
 }
 BandsEditor::~BandsEditor(){
     // The owner must become inert before anything can dispatch callbacks.
-    closing_=true;
+    closing_=true;screenReady_=false;
     stopTimer();
     removeMouseListener(this);
+    // Close without animating or touching the host bypass parameter.
+    transition_.running=false;outgoing_={};incoming_={};
+    graph_.prepareForClose();
     // End editable child sessions before LAF changes recreate slider labels.
     // Discard pending text on destruction rather than writing to the host.
     for(auto* child:getChildren())
@@ -1990,9 +2005,6 @@ BandsEditor::~BandsEditor(){
     closeCustomWheel();
     customCallout_.reset();
     presetChooser_.reset();
-    graph_.onSelectNode=nullptr;
-    graph_.onSelectCarve=nullptr;
-    graph_.releaseVisualResources();
     setLookAndFeel(nullptr);
 }
 void BandsEditor::choosePreset(bool saving){
@@ -2155,7 +2167,7 @@ void BandsEditor::bindCarve(){
 void BandsEditor::setMode(int next){
     next=next==1||next==3?next:0;
     if(next!=3)closeCustomWheel();
-    const bool animate=next!=mode_&&getWidth()>0;
+    const bool animate=!closing_&&next!=mode_&&getWidth()>0&&(!initialScreenChecked_||isShowing());
     juce::Image before;
     if(animate){
         if(transition_.running){
@@ -2598,13 +2610,45 @@ void BandsEditor::resized(){
     layoutRack();repaint();
 }
 
-void BandsEditor::visibilityChanged(){
-    if(screenReady_&&!closing_)updatePowerScreen(juce::Time::getMillisecondCounterHiRes());
+void BandsEditor::suspendPresentation(double now){
+    const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
+    if(!presentationSuspended_){
+        presentationSuspended_=true;
+        transition_.running=false;outgoing_={};incoming_={};
+        transitionShield_.setVisible(false);
+        closeCustomWheel();
+        symbiote_={};dialBudget_.shouldPaint(0.,false,0.,0.,0.);
+        weatherTick_=0.;liquidTimeMs_=0.;
+    }
+    // A host can hide/detach before destroying the editor. Settle cosmetics
+    // locally, even if bypass automation changes while no window exists.
+    powerScreen_.reset(powered,now);
+    graph_.cancelPresentation(powered);
 }
-void BandsEditor::parentHierarchyChanged(){
-    if(screenReady_&&!closing_)updatePowerScreen(juce::Time::getMillisecondCounterHiRes());
+void BandsEditor::hostVisibilityChanged(){
+    if(!screenReady_||closing_)return;
+    const auto now=juce::Time::getMillisecondCounterHiRes();
+    if(initialScreenChecked_&&!isShowing()){suspendPresentation(now);return;}
+    if(isShowing()&&presentationSuspended_){
+        presentationSuspended_=false;
+        // Same editor reattached: restore display, never replay a shutdown.
+        const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
+        powerScreen_.reset(powered,now);
+        graph_.cancelPresentation(powered);
+        graph_.repaint();
+    }
+    updatePowerScreen(now);
 }
+void BandsEditor::visibilityChanged(){hostVisibilityChanged();}
+void BandsEditor::parentHierarchyChanged(){hostVisibilityChanged();}
 void BandsEditor::updatePowerScreen(double now){
+    if(closing_)return;
+    if(initialScreenChecked_&&!isShowing()){suspendPresentation(now);return;}
+    // Parent visibility may change without a direct child callback.
+    if(isShowing()&&presentationSuspended_){
+        presentationSuspended_=false;
+        graph_.repaint();
+    }
     const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
     // Power-screen motion is a dedicated hardware lifecycle. It must not inherit
     // SONAR Reduced Motion (which defaults ON for analyzer material/performance).
@@ -2727,7 +2771,7 @@ void BandsEditor::drawTransition(juce::Graphics& g,double now){
     if(distortion>0){g.setColour(juce::Colours::white.withAlpha(.39f*distortion));g.fillRect(content.getCentreX()-.5f,content.getY()+14.f,1.f,content.getHeight()-28.f);}
 }
 void BandsEditor::paintOverChildren(juce::Graphics& g){
-    if(!transition_.running)return;
+    if(closing_||presentationSuspended_||!transition_.running)return;
     refreshTransitionRaster();
     juce::Graphics::ScopedSaveState saved(g);g.addTransform(scalpel::omnis::Layout(getWidth(),getHeight()).transform());
     g.reduceClipRegion(scalpel::omnis::content.toNearestInt());

@@ -305,7 +305,9 @@ public:
     // Read-only message-thread diagnostics; the native test cannot force a screen state.
     double bootProgressForDiagnostics() const noexcept {return bootProgress_;}
     double screenVisibilityForDiagnostics() const noexcept {return displayVisible_;}
-    void releaseVisualResources() noexcept {mercury3D_.reset();mercury3DImage_={};}
+    // Host close/detach is not an animated hardware power operation.
+    void cancelPresentation(bool powered) noexcept;
+    void prepareForClose();
     void setOpticalMode(int mode) {
         mode=juce::jlimit(0,3,mode);
         if(opticalMode_!=mode){opticalMode_=mode;mercuryPaintCount_=0;repaint();}
@@ -346,6 +348,7 @@ public:
         if(mode_!=mode||slot_!=slot){mode_=mode;slot_=slot;mercuryPaintCount_=0;repaint();}
     }
 private:
+    bool closingVisual_=false;
     std::uint64_t paintedFrames_=0;
     void paintStaticFrame(juce::Graphics&) const;
     void paintSignal(juce::Graphics&);
@@ -472,7 +475,9 @@ private:
     scalpel::omnis::DialFrameBudget dialBudget_;
     double liquidTimeMs_=0.,lastAudioMs_=-1000.;
     std::uint64_t liquidRevision_=0;
-    bool screenReady_=false,initialScreenChecked_=false;
+    bool screenReady_=false,initialScreenChecked_=false,presentationSuspended_=false;
+    void suspendPresentation(double now);
+    void hostVisibilityChanged();
     void updatePowerScreen(double now);
     void visibilityChanged() override;
     void parentHierarchyChanged() override;

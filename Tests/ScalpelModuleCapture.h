@@ -111,6 +111,9 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
         return e;
     };
     auto other=open(*b,100,80);if(!other)return fail("second editor");
+    juce::AudioProcessorParameter* power=nullptr;
+    for(auto* param:a->getParameters())if(param->getName(128)=="Surgery Bypass")power=param;
+    if(!power)return fail("host power parameter missing");
     juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
     for(int i=0;i<6;++i){
         auto e=open(*a,40,40);if(!e)return fail("first editor");
@@ -135,6 +138,22 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
         }
         e.reset();pump(75); // close without closing/committing the text editor first
         if(!other->isShowing()||!other->getPeer())return fail("other peer lost");
+    }
+    // Explicit close phases: an active shader/CRT shutdown must never be
+    // waited on or restarted by host editor hide or peer destruction.
+    for(int phase=0;phase<3;++phase){
+        power->setValueNotifyingHost(phase==1?1.f:0.f);
+        auto e=open(*a,40,40);if(!e)return fail("phase editor");
+        pump(phase==0?2100:80);
+        if(phase==0)power->setValueNotifyingHost(1.f); // begin collapse
+        if(phase==1)power->setValueNotifyingHost(0.f); // begin ignition
+        pump(50);
+        const float savedPower=power->getValue();
+        e->setVisible(false);e->removeFromDesktop();e.reset();
+        pump(80);
+        if(power->getValue()!=savedPower)return fail("close changed audio bypass");
+        audio.clear();a->processBlock(audio,midi);audio.clear();b->processBlock(audio,midi);
+        if(!other->isShowing()||!other->getPeer())return fail("neighbor lost during CRT close");
     }
     other.reset();pump(60);a->releaseResources();b->releaseResources();
     a.reset();b.reset();pump(100);
