@@ -215,8 +215,9 @@ inline bool verifyScalpelFinish(){
         b->setToggleState(original,juce::dontSendNotification);
     }
     std::cout<<"CELESTIAL native geometry and neutral material phases passed\n";
-    // Exercise the actual shared LAF rotary entry, including all 33 regions.
+    // Exercise the new precision detents, needle halo and independent fluid.
     SurgeryLookAndFeel laf;laf.setOmnisEnabled(true);juce::Slider dial;dial.setBounds(0,0,168,166);
+    int previousRed=-1;
     for(float value:{0.f,.5f,1.f}){
         // Reference pixel assertions use a software surface and finish drawing
         // before readback. Windows native image contexts may defer their writes.
@@ -224,8 +225,26 @@ inline bool verifyScalpelFinish(){
         {juce::Graphics g(im);laf.drawRotarySlider(g,0,0,168,130,value,0,0,dial);}
         int red=0;for(int y=0;y<130;++y)for(int x=0;x<168;++x){const auto c=im.getPixelAt(x,y);red+=c.getRed()>c.getGreen()+25&&c.getRed()>c.getBlue()+20;}
         std::cout<<"OMNIS software rotary value="<<value<<" red_pixels="<<red<<'\n';
-        if(value==0&&red!=0)return fail(__LINE__);if(value==.5f&&red<200)return fail(__LINE__);if(value==1&&red<400)return fail(__LINE__);
+        if(red<=0||(previousRed>=0&&red<previousRed+40))return fail(__LINE__);
+        previousRed=red;
     }
+    // True zero-gain energy must fill from below, not recolor the value ticks.
+    dial.setComponentID("band-gain-dial");
+    auto render=[&](float level){
+        juce::Image im(juce::Image::ARGB,168,130,true,juce::SoftwareImageType{});
+        laf.setDialMaterial(level,0.f,0.f,0.f);
+        {juce::Graphics g(im);laf.drawRotarySlider(g,0,0,168,130,.5f,0,0,dial);}
+        return im;
+    };
+    const auto dry=render(0.f),wet=render(.60f);
+    int lower=0,upper=0;
+    for(int y=36;y<100;++y)for(int x=60;x<108;++x){
+        if(wet.getPixelAt(x,y)!=dry.getPixelAt(x,y)){
+            if(y>=68)++lower;
+            if(y<48)++upper;
+        }
+    }
+    if(lower<500||upper>50)return fail(__LINE__);
     for(const auto* value:{"-60.00 dB","60.00 dB","20000.00 Hz","20.00 Hz","100.0","-9.0 dB","+9.0 dB"}){
         juce::Image im(juce::Image::ARGB,168,31,true,juce::SoftwareImageType{});
         {juce::Graphics g(im);scalpel::omnis::number(g,value,{0,0,168,31},true);}

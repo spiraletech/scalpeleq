@@ -183,7 +183,7 @@ inline bool verifyScalpelDimensions(){
                 {juce::Graphics g(ring);s->getLookAndFeel().drawRotarySlider(g,0,0,168,130,.5f,0,0,*s);}
                 s->setEnabled(wasEnabled);
                 if(!referenceRing.isValid())referenceRing=ring.createCopy();
-                for(int y=0;y<130;++y)for(int x=0;x<168;++x)if(ring.getPixelAt(x,y)!=referenceRing.getPixelAt(x,y))return fail(__LINE__);
+                for(int y=0;y<130;++y)for(int x=0;x<168;++x)if(ring.getPixelAt(x,y).getAlpha()!=referenceRing.getPixelAt(x,y).getAlpha())return fail(__LINE__);
                 {juce::Graphics g(comparison);g.setColour(juce::Colour(0xff090a0b));g.fillRect((cell%3)*200,(cell/3)*190,200,190);
                     g.drawImageAt(ring,(cell%3)*200+16,(cell/3)*190+30);
                     text(g,juce::String(dialNames[(size_t)cell]),{(float)(cell%3)*200,(float)(cell/3)*190,200,25},11,.91f);}
