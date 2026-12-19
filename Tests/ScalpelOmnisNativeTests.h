@@ -64,6 +64,7 @@ inline bool verifyScalpelOmnisNative(){
                 const auto idleBounds=label->getBounds();
                 const auto idle=label->createComponentSnapshot(label->getLocalBounds());
                 s->showTextBox();
+                if(label->isCurrentlyModal(false))return fail(__LINE__);
                 auto* entry=label->getCurrentTextEditor();
                 if(!entry||entry->getComponentID()!="scalpel-direct-entry"
                     ||entry->getBounds()!=label->getLocalBounds()||label->getBounds()!=idleBounds
@@ -216,7 +217,9 @@ inline bool verifyScalpelOmnisNative(){
         juce::Label* readout=nullptr;
         for(auto* c:dial->getChildren())if(auto* l=dynamic_cast<juce::Label*>(c))readout=l;
         if(!readout)return fail(__LINE__);
-        dial->showTextBox();pump(35);
+        dial->showTextBox();
+        if(readout->isCurrentlyModal(false)||neighbor.isCurrentlyBlockedByAnotherModalComponent())return fail(__LINE__);
+        pump(35);
         if(!readout->isBeingEdited())return fail(__LINE__);
         if(neighbor.isCurrentlyBlockedByAnotherModalComponent())return fail(__LINE__);
         if(i%2==0){

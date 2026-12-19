@@ -1,5 +1,6 @@
 #include "ScalpelVisualDefaults.h"
 #include "PluginProcessor.h"
+#include "ScalpelLifecycleTrace.h"
 #include "ExcaliburCarveRouting.h"
 #include "RootsEditor.h"
 #include "PluginEditor.h"
@@ -455,6 +456,7 @@ PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
 {
     // Reject new asynchronous host reconciliation before unregistering
     // listeners. Cancellation belongs after the last producer is detached.
+    scalpel::lifecycle::trace("processor destructor begin");
     shuttingDown_.store(true,std::memory_order_release);
     for (const auto& id : soloParameterIds)
         apvts.removeParameterListener(id, this);
@@ -464,8 +466,10 @@ PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
         apvts.removeParameterListener(id,this);
 
     cancelPendingUpdate();
+    scalpel::lifecycle::trace("processor listeners detached");
     releaseResources();
     cancelPendingUpdate();
+    scalpel::lifecycle::trace("processor destructor body complete");
 }
 
 int PRISMVSTAudioProcessor::getActiveSoloSection() const noexcept
@@ -721,15 +725,26 @@ void PRISMVSTAudioProcessor::resetTrackOwners() noexcept
 
 void PRISMVSTAudioProcessor::releaseResources()
 {
-    const juce::ScopedLock callbackGuard(getCallbackLock());
-    // VST3 setActive(false) and terminate may both call releaseResources.
-    // Stop the worker and reset its owners exactly once per preparation.
-    if(!processingPrepared_)return;
-    processingPrepared_=false;
+    scalpel::lifecycle::trace("release enter");
+    const std::lock_guard<std::mutex> lifecycleGuard(lifecycleMutex_);
+    scalpel::lifecycle::trace("release lifecycle lock acquired");
+    // VST3 may release twice. First exclude the active callback, mark this
+    // instance inactive and DROP its lock before waiting for the worker.
+    bool prepared=false;
+    {
+        const juce::ScopedLock callbackGuard(getCallbackLock());
+        prepared=processingPrepared_;
+        processingPrepared_=false;
+    }
+    scalpel::lifecycle::trace("release callback lock released");
+    if(!prepared){scalpel::lifecycle::trace("release already inactive");return;}
     analyzerWorker.signalThreadShouldExit();
     analyzerEvent.signal();
-    analyzerWorker.stopThread(-1); // Indefinite clean join: never force-kill the FFT worker.
+    scalpel::lifecycle::trace("release analyzer join begin");
+    analyzerWorker.stopThread(-1); // Clean join, never force-kill the FFT worker.
+    scalpel::lifecycle::trace("release analyzer join complete");
     resetTrackOwners();
+    scalpel::lifecycle::trace("release complete");
 }
 
 bool PRISMVSTAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -1146,11 +1161,12 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     // No lookahead or intentional buffering latency in PRISM.
     setLatencySamples(0);
 
-    // JUCE VST3 calls prepare/release outside its process callback lock.
-    // Serialize state transitions with both hosted and direct audio callbacks.
-    const juce::ScopedLock callbackGuard(getCallbackLock());
+    // Quiesce the audio state under the host callback lock, then let audio
+    // pass through while old worker resources are joined/rebuilt. Do not
+    // hold the callback lock across a background thread join.
+    const std::lock_guard<std::mutex> lifecycleGuard(lifecycleMutex_);
     if(shuttingDown_.load(std::memory_order_acquire))return;
-    processingPrepared_=false;
+    {const juce::ScopedLock callbackGuard(getCallbackLock());processingPrepared_=false;}
     analyzerWorker.signalThreadShouldExit();
     analyzerEvent.signal();
     analyzerWorker.stopThread(-1); // Indefinite clean join: never force-kill the FFT worker.
@@ -1249,7 +1265,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     loudIntegratedHistory_.prepare(864000); // 24 hours at 10 windows/sec
     loudLastPublished_=0;loudLastPublishMs_=0.;
     analyzerWorker.startThread();
-    processingPrepared_=true;
+    {const juce::ScopedLock callbackGuard(getCallbackLock());processingPrepared_=true;}
 }
 
 void PRISMVSTAudioProcessor::updateCrossoverCoefficients(int blockSamples)

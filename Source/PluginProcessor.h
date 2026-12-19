@@ -421,6 +421,9 @@ private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     // Access processingPrepared_ only under AudioProcessor::getCallbackLock().
     bool processingPrepared_=false;
+    // Only non-audio lifecycle methods take this; never hold the audio
+    // callback lock while acquiring it or joining the analyzer.
+    std::mutex lifecycleMutex_;
     std::atomic<bool> shuttingDown_{false};
     void handleAsyncUpdate() override;
     void reconcileExclusiveSolo(); // only invoked on message thread

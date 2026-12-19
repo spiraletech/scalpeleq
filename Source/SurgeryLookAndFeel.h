@@ -31,10 +31,6 @@ class OmnisNumberEntry final : public juce::TextEditor, private juce::Timer {
         blinkStart_=juce::Time::getMillisecondCounterHiRes();caretOn_=true;repaint();
     }
     void timerCallback() override {
-        // The JUCE Label can enter modality after editorShown. Release it
-        // from this owned, cancellable timer instead of a queued DLL lambda.
-        if(auto* label=dynamic_cast<juce::Label*>(getParentComponent()))
-            if(label->isCurrentlyModal(false))label->exitModalState(0);
         const auto current=getText();const int pos=visualCaret();
         if(current!=lastText_||pos!=lastCaret_){
             lastText_=current;lastCaret_=pos;resetBlink();return;
@@ -80,7 +76,7 @@ public:
         // Invisible replacement selection: first key replaces the value;
         // the only focus indication is the caret before the first character.
         selectAll();lastText_=getText();lastCaret_=visualCaret();
-        resetBlink();startTimerHz(60);
+        resetBlink();startTimerHz(30);
     }
     void finish(){
         stopTimer();
@@ -121,9 +117,6 @@ public:
     }
 };
 class OmnisNumberLabel final : public juce::Label {
-    void releaseEntryModality(){
-        if(isBeingEdited()&&isCurrentlyModal(false))exitModalState(0);
-    }
 protected:
     juce::TextEditor* createEditorComponent() override {return new OmnisNumberEntry();}
     void editorShown(juce::TextEditor* editor) override {
@@ -135,15 +128,7 @@ protected:
         juce::Label::editorAboutToBeHidden(editor);
     }
 public:
-    void mouseUp(const juce::MouseEvent& e) override {
-        juce::Label::mouseUp(e);releaseEntryModality();
-    }
-    void mouseDoubleClick(const juce::MouseEvent& e) override {
-        juce::Label::mouseDoubleClick(e);releaseEntryModality();
-    }
-    void focusGained(juce::Component::FocusChangeType cause) override {
-        juce::Label::focusGained(cause);releaseEntryModality();
-    }
+    OmnisNumberLabel(){setComponentID("scalpel-nonmodal-number-label");}
     // Native Label updates its value BEFORE editorAboutToBeHidden on Return.
     // Route Return/focus loss through hideEditor(false) instead, restoring
     // units and validating partial input before the slider sees the value.

@@ -6,6 +6,7 @@
 #include "ScalpelIcePsiR05.h"
 #include "ScalpelPsionicR04.h"
 #include "RootsEditor.h"
+#include "ScalpelLifecycleTrace.h"
 #include "ScalpelLotusScreen.h"
 #include "ExcaliburMagnetMotion.h"
 #include "ScalpelCustomWheel.h"
@@ -68,8 +69,10 @@ BandsGraph::BandsGraph(PRISMVSTAudioProcessor& owner):processor_(owner) {
     peakReadouts_.fill(-144.f);
 }
 BandsGraph::~BandsGraph(){
+    scalpel::lifecycle::trace("graph destructor begin");
     prepareForClose();
     processor_.endWeatherConsumer();
+    scalpel::lifecycle::trace("graph destructor body complete");
 }
 void BandsGraph::cancelPresentation(bool powered) noexcept {
     // Snap without any repaint, screenshot, processor write or new GPU work.
@@ -2009,27 +2012,34 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
 }
 BandsEditor::~BandsEditor(){
     // The owner must become inert before anything can dispatch callbacks.
+    scalpel::lifecycle::trace("editor destructor begin");
     closing_=true;screenReady_=false;
     stopTimer();
+    scalpel::lifecycle::trace("editor timer stopped");
     removeMouseListener(this);
     // Close without animating or touching the host bypass parameter.
     transition_.running=false;outgoing_={};incoming_={};
     graph_.prepareForClose();
+    scalpel::lifecycle::trace("editor graph closed");
     // Detach all parameter listeners before focus/LAF teardown. No host
     // parameter writes or attachment callbacks may originate from closing UI.
     disconnectControls();
+    scalpel::lifecycle::trace("editor controls disconnected");
     // End editable child sessions before LAF changes recreate slider labels.
     // Discard pending text on destruction rather than writing to the host.
     for(auto* child:getChildren())
         if(auto* slider=dynamic_cast<juce::Slider*>(child))
             slider->hideTextBox(true);
+    scalpel::lifecycle::trace("editor numbers dismissed");
     closeCustomWheel();
     customCallout_.reset();
     presetChooser_.reset();
-    // Detach children before clearing the inherited LAF, so the root
-    // does not rebuild nested slider labels in a dying native window.
-    removeAllChildren();
+    // Restore Canon's member-owned child lifetime. Do not forcibly remove
+    // every child during native wrapper teardown (which dispatches hierarchy
+    // and focus callbacks). Controls are already inert and entries closed.
+    scalpel::lifecycle::trace("editor clear look and feel begin");
     setLookAndFeel(nullptr);
+    scalpel::lifecycle::trace("editor destructor body complete");
 }
 void BandsEditor::disconnectControls(){
     compressor_.onChange=nullptr;
@@ -2627,12 +2637,14 @@ void BandsEditor::resized(){
 void BandsEditor::suspendPresentation(double now){
     const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
     if(!presentationSuspended_){
+        scalpel::lifecycle::trace("editor presentation suspend begin");
         presentationSuspended_=true;
         transition_.running=false;outgoing_={};incoming_={};
         transitionShield_.setVisible(false);
         closeCustomWheel();
         symbiote_={};
         weatherTick_=0.;
+        scalpel::lifecycle::trace("editor presentation suspend complete");
     }
     // A host can hide/detach before destroying the editor. Settle cosmetics
     // locally, even if bypass automation changes while no window exists.

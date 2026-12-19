@@ -227,9 +227,13 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
         if(state.getSize()==0)return fail("remove slot state");
         removed->setStateInformation(state.getData(),(int)state.getSize());
         removingEditor.reset();
+        const double unloadStart=juce::Time::getMillisecondCounterHiRes();
         removed->releaseResources();
         removed->releaseResources(); // setActive(false), then terminate
         removed.reset();
+        const double unloadMs=juce::Time::getMillisecondCounterHiRes()-unloadStart;
+        std::cout<<"MIXER SLOT unload cycle "<<cycle<<" duration_ms="<<unloadMs<<'\n';
+        if(unloadMs>5000.)return fail("mixer slot teardown exceeded 5 seconds");
         pump(100);
         if(audioBlocks.load()<=before||!other->isShowing()||!other->getPeer())
             return fail("other mixer slot interrupted");
