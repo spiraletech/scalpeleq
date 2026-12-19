@@ -1971,7 +1971,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     peakHold_.onClick=[this]{processor_.resetPeakHold();graph_.clearPeakReadouts();peakHold_.confirmRecall();};
     bypass_.setClickingTogglesState(true);
     bypassA_=std::make_unique<ButtonA>(processor_.apvts,"surgery_bypass",bypass_);
-    compare_.onClick=[this]{processor_.switchComparison();timerCallback();};
+    compare_.onClick=[this]{processor_.switchComparison();refreshEditor(true);};
     copy_.onClick=[this]{processor_.copyComparison();};
     save_.onClick=[this]{choosePreset(true);};
     load_.onClick=[this]{choosePreset(false);};
@@ -2005,7 +2005,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     setSize(scalpel::omnis::defaultWidth,scalpel::omnis::defaultHeight);
     addMouseListener(this,true);
     screenReady_=true;
-    timerCallback();startTimerHz(30);
+    timerCallback();startTimerHz(60);
 }
 BandsEditor::~BandsEditor(){
     // The owner must become inert before anything can dispatch callbacks.
@@ -2052,7 +2052,7 @@ void BandsEditor::choosePreset(bool saving){
         const bool ok=saving?safe->processor_.savePreset(file.withFileExtension("surgerypreset")):safe->processor_.loadPreset(file);
         if(!ok)juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,"Preset could not be opened",
             saving?"Could not write this preset. Choose a writable folder.":"Choose a valid SCALPEL + preset file.");
-        safe->timerCallback();
+        safe->refreshEditor(true);
     });
 }
 void BandsEditor::showCarveTypeMenu(int slot){
@@ -2267,7 +2267,7 @@ void BandsEditor::setMode(int next){
     graph_.setPresentation(mode_,carveSlot_);
     resized();
     if(animate){outgoing_=before;incoming_=captureLower();transition_.request(mode_,juce::Time::getMillisecondCounterHiRes(),reducedMotion());transitionShield_.setVisible(transition_.running);transitionShield_.toFront(false);}
-    timerCallback();
+    refreshEditor(true);
     repaint();
 }
 void BandsEditor::setSelectedEnabled(bool carve,bool enabled){
@@ -2407,7 +2407,7 @@ void BandsEditor::chooseOpticalCompanion(int slot,bool on){
         setOpticalHostValue("black_blood_enabled",0.f);
         setOpticalHostValue("black_blood_optics",(float)slot);
     }
-    timerCallback();
+    refreshEditor(true);
 }
 void BandsEditor::selectMonitorView(MonitorView view){
     // MASTER is an override, not an additional mode latch. All other
@@ -2422,7 +2422,7 @@ void BandsEditor::selectMonitorView(MonitorView view){
     processor_.setCarveEditDomain(view==MonitorView::master?3:domain);
     processor_.setAnalyzerDomain(domain);
     processor_.setInputAnalysis(false);
-    refreshMonitorButtons();timerCallback();graph_.repaint();
+    refreshMonitorButtons();refreshEditor(true);graph_.repaint();
 }
 void BandsEditor::refreshMonitorButtons(){
     // Follow host routing, retaining explicit STEREO when the full domain
@@ -2445,11 +2445,14 @@ void BandsEditor::refreshMonitorButtons(){
     for(int i=0;i<3;++i)
         masterButtons_[(size_t)i].setToggleState(!audition&&monitorView_==static_cast<MonitorView>(i+1),juce::dontSendNotification);
 }
-void BandsEditor::timerCallback(){
+void BandsEditor::timerCallback(){refreshEditor(false);}
+void BandsEditor::refreshEditor(bool explicitControlAction){
     if(closing_)return;
-    // Never rebind controls, update focus, render or notify the host from
-    // a detached view. APVTS owns automation while the editor is hidden.
-    if(initialScreenChecked_&&!isShowing()){
+    // Periodic work must be inert when a host hides/detaches the editor.
+    // Explicit control actions still synchronize their own edit bank
+    // immediately, including programmatic host/accessibility invocations.
+    const bool hidden=initialScreenChecked_&&!isShowing();
+    if(hidden&&!explicitControlAction){
         suspendPresentation(juce::Time::getMillisecondCounterHiRes());return;
     }
     refreshMonitorButtons();
@@ -2546,6 +2549,7 @@ thresholdLabel_.setText("COMP CONTROL",
     heatToggle_.setToggleState(companion.heat,juce::dontSendNotification);
     vitalButton_.setToggleState(companion.liquid,juce::dontSendNotification);
     for(int i:{0,1,3})opticalButtons_[(size_t)i].setToggleState(i==companion.selected,juce::dontSendNotification);
+    if(hidden)return; // explicit control synchronization never renders a detached analyzer
     int measuredDomain=0;
     scalpel::analysis::AnalyzerFrameContext frameContext;
     processor_.copyPrismLabBars(bars,peaks,measuredDomain,&frameContext);

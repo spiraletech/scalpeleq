@@ -575,6 +575,7 @@ private:
     void updateCarveButtons();
     void updateBandTerritoryButtons();
     void timerCallback() override;
+    void refreshEditor(bool explicitControlAction);
     void setOpticalHostValue(const char* id,float value);
     void chooseOpticalCompanion(int slot,bool on=true);
     void showCustomWheel();
