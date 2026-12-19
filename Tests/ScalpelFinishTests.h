@@ -215,7 +215,7 @@ inline bool verifyScalpelFinish(){
         b->setToggleState(original,juce::dontSendNotification);
     }
     std::cout<<"CELESTIAL native geometry and neutral material phases passed\n";
-    // Exercise the precision detents, needle halo and independent tick JUKE.
+    // Exercise the precision detents and needle halo.
     SurgeryLookAndFeel laf;laf.setOmnisEnabled(true);juce::Slider dial;dial.setBounds(0,0,168,166);
     int previousRed=-1;
     for(float value:{0.f,.5f,1.f}){
@@ -228,26 +228,6 @@ inline bool verifyScalpelFinish(){
         if(red<=0||(previousRed>=0&&red<previousRed+40))return fail(__LINE__);
         previousRed=red;
     }
-    // True zero-gain energy must illuminate only the outer tick tips.
-    dial.setComponentID("band-gain-dial");
-    auto render=[&](float level){
-        juce::Image im(juce::Image::ARGB,168,130,true,juce::SoftwareImageType{});
-        laf.setDialMaterial(level,0.f,0.f,0.f);
-        {juce::Graphics g(im);laf.drawRotarySlider(g,0,0,168,130,.5f,0,0,dial);}
-        return im;
-    };
-    const auto dry=render(0.f),wet=render(.60f);
-    // The host-facing LookAndFeel must keep the entire face and needle static.
-    // At zero gain the only energy-dependent pixels are the outer tick tips.
-    int changedTicks=0;
-    for(int y=0;y<130;++y)for(int x=0;x<168;++x){
-        if(wet.getPixelAt(x,y)==dry.getPixelAt(x,y))continue;
-        const float dx=x-84.f,dy=y-scalpel::omnis::controls::localRotaryY;
-        const float distanceSquared=dx*dx+dy*dy;
-        if(distanceSquared<55.f*55.f||distanceSquared>63.f*63.f)return fail(__LINE__);
-        ++changedTicks;
-    }
-    if(changedTicks<20)return fail(__LINE__);
     for(const auto* value:{"-60.00 dB","60.00 dB","20000.00 Hz","20.00 Hz","100.0","-9.0 dB","+9.0 dB"}){
         juce::Image im(juce::Image::ARGB,168,31,true,juce::SoftwareImageType{});
         {juce::Graphics g(im);scalpel::omnis::number(g,value,{0,0,168,31},true);}

@@ -63,33 +63,6 @@ struct SymbioteMotion {
         priorX=screenX;priorY=screenY;lastMs=now;
     }
 };
-inline double juiceTarget(double db) noexcept {return unit((db+72.)/60.);}
-struct LiquidEnvelope {
-    double level=0.;
-    void update(double target,double dt) noexcept {
-        target=unit(target);
-        const double tau=target>level?.045:.25;
-        level=target+(level-target)*std::exp(-std::clamp(dt,0.,.1)/tau);
-        if(level<.0001)level=0.;
-    }
-};
-// Cosmetic dial refresh is independent of the 60 Hz analyzer clock.
-// JUKE is a stepped ring indicator, not a continuously animated simulation.
-inline constexpr int jukeSteps=24;
-inline int jukeStep(double level) noexcept {return int(std::floor(unit(level)*jukeSteps+.5));}
-inline int jukeTickCount(double level) noexcept {return (jukeStep(level)*61+jukeSteps/2)/jukeSteps;}
-struct DialFrameBudget {
-    double lastMs=-1.;
-    int lastStep=-1;
-    bool shouldPaint(double now,bool showing,double level,double,double) noexcept {
-        if(!showing){lastMs=-1.;lastStep=-1;return false;}
-        const bool first=lastMs<0.||now<lastMs;
-        if(!first&&now-lastMs<50.-.25)return false;
-        const int step=jukeStep(level);
-        if(!first&&step==lastStep)return false;
-        lastMs=now;lastStep=step;return true;
-    }
-};
 struct PowerScreenFrame {
     bool brandVisible=false;
     double brandProgress=0.;

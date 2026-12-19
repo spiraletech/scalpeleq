@@ -8,22 +8,6 @@ inline bool verifyScalpelOmnisNative(){
     const auto fail=[](int line){std::cerr<<"OMNIS native regression at "<<line<<'\n';return false;};
     const auto pump=[](int ms){juce::MessageManager::getInstance()->runDispatchLoopUntil(ms);};
     const auto save=[&](const juce::Image& im,const juce::String& name){juce::FileOutputStream f(juce::File::getCurrentWorkingDirectory().getChildFile(name));f.setPosition(0);f.truncate();return juce::PNGImageFormat{}.writeImageToStream(im,f);};
-    // A/B render isolates JUKE to tick pixels, not the face or pointer.
-    const auto tickFrame=[](float energy){
-        juce::Image im(juce::Image::ARGB,136,136,true,juce::SoftwareImageType{});
-        juce::Graphics g(im);
-        scalpel::omnis::rotary(g,{68.f,68.f},scalpel::omnis::RotaryGeometry::outer,.5,true,false,energy,0,0,0,true);
-        return im;
-    };
-    const auto silent=tickFrame(0.f),energized=tickFrame(.75f);
-    int changedTicks=0;
-    for(int y=0;y<136;++y)for(int x=0;x<136;++x){
-        if(silent.getPixelAt(x,y)==energized.getPixelAt(x,y))continue;
-        const auto dx=x-68,dy=y-68;
-        if(dx*dx+dy*dy<55*55||dx*dx+dy*dy>63*63)return fail(__LINE__);
-        ++changedTicks;
-    }
-    if(changedTicks<20||!save(silent,"omnis-tick-juke-idle.png")||!save(energized,"omnis-tick-juke-active.png"))return fail(__LINE__);
     auto p=std::make_unique<PRISMVSTAudioProcessor>();p->prepareToPlay(48000,512);
     auto set=[&](const juce::String& id,float value){auto* v=p->apvts.getParameter(id);if(!v)return fail(__LINE__);v->setValueNotifyingHost(v->convertTo0to1(value));return true;};
     const auto now=juce::Time::getMillisecondCounterHiRes();
@@ -131,13 +115,13 @@ inline bool verifyScalpelOmnisNative(){
             s->setValue(before,juce::sendNotificationSync);
         }
     }
-    // Native color and intensity evidence driven by real audio, with BAND
-    // 1 selected, the gain control still at its unchanged parameter value.
+    // Actual live audio must not alter any pixels of the static gain dial.
     if(!click("BAND MODE")||!click("BAND 1"))return fail(__LINE__);
     juce::Slider* gainDial=nullptr;
     for(auto* child:e->getChildren())if(child->getComponentID()=="band-gain-dial")gainDial=dynamic_cast<juce::Slider*>(child);
     if(!gainDial)return fail(__LINE__);
     const auto priorGain=gainDial->getValue();
+    const auto idleDial=gainDial->createComponentSnapshot(gainDial->getLocalBounds());
     juce::AudioBuffer<float> liquidAudio(2,512);juce::MidiBuffer liquidMidi;
     for(int block=0;block<72;++block){
         for(int i=0;i<512;++i){
@@ -146,7 +130,10 @@ inline bool verifyScalpelOmnisNative(){
         }
         p->processBlock(liquidAudio,liquidMidi);pump(5);
     }
-    if(gainDial->getValue()!=priorGain||!save(e->createComponentSnapshot(e->getLocalBounds()),"omnis-R10-juke-live.png"))return fail(__LINE__);
+    const auto liveDial=gainDial->createComponentSnapshot(gainDial->getLocalBounds());
+    for(int y=0;y<idleDial.getHeight();++y)for(int x=0;x<idleDial.getWidth();++x)
+        if(idleDial.getPixelAt(x,y)!=liveDial.getPixelAt(x,y))return fail(__LINE__);
+    if(gainDial->getValue()!=priorGain||!save(liveDial,"omnis-static-dial-live.png"))return fail(__LINE__);
     std::vector<float> parameters;for(auto* v:p->getParameters())parameters.push_back(v->getValue());
     const auto powerMatches=[&](bool powered){
         const auto* b=button("GRAPH POWER");

@@ -24,6 +24,30 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
+# JUCE 8.0.4 creates Windows peers with D2D (index 1), then our old
+# editor switched to GDI after the HWND was already live. Avoid that
+# teardown/recreate race: choose GDI at peer construction for the plugin
+# only. The native host-test executable still uses JUCE's default D2D.
+if(WIN32)
+  set(_scalpel_windowing "${juce_SOURCE_DIR}/modules/juce_gui_basics/native/juce_Windowing_windows.cpp")
+  file(READ "${_scalpel_windowing}" _scalpel_windowing_src)
+  set(_scalpel_default_peer "return new HWNDComponentPeer { *this, styleFlags, (HWND) parentHWND, false, 1 };")
+  set(_scalpel_gdi_peer "#if defined(SCALPEL_HOST_SAFE_GDI) && SCALPEL_HOST_SAFE_GDI
+    return new HWNDComponentPeer { *this, styleFlags, (HWND) parentHWND, false, 0 };
+   #else
+    ${_scalpel_default_peer}
+   #endif")
+  string(FIND "${_scalpel_windowing_src}" "defined(SCALPEL_HOST_SAFE_GDI)" _scalpel_gdi_patched)
+  if(_scalpel_gdi_patched EQUAL -1)
+    string(FIND "${_scalpel_windowing_src}" "${_scalpel_default_peer}" _scalpel_default_found)
+    if(_scalpel_default_found EQUAL -1)
+      message(FATAL_ERROR "Pinned JUCE HWND peer constructor changed; review safe renderer selection")
+    endif()
+    string(REPLACE "${_scalpel_default_peer}" "${_scalpel_gdi_peer}" _scalpel_windowing_src "${_scalpel_windowing_src}")
+    file(WRITE "${_scalpel_windowing}" "${_scalpel_windowing_src}")
+  endif()
+endif()
+
 set(PRISMVST_VST2_SDK_PATH "" CACHE PATH "Path to a licensed Steinberg VST2 SDK include directory")
 set(PRISMVST_FORMATS VST3)
 
@@ -141,6 +165,7 @@ target_sources(PRISMVST PRIVATE
 )
 
 target_compile_definitions(PRISMVST PUBLIC
+  SCALPEL_HOST_SAFE_GDI=1
   SCALPEL_RELEASE_VERSION="1.0.8.7"
   JUCE_WEB_BROWSER=0
   JUCE_USE_CURL=0

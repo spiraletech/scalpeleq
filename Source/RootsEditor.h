@@ -475,16 +475,10 @@ private:
     OmnisClackButton graphPower_{"GRAPH POWER"};
     scalpel::omnis::PowerScreenLifecycle powerScreen_;
     scalpel::omnis::SymbioteMotion symbiote_;
-    scalpel::omnis::LiquidEnvelope liquid_;
-    scalpel::omnis::DialFrameBudget dialBudget_;
-    double liquidTimeMs_=0.,lastAudioMs_=-1000.;
-    std::uint64_t liquidRevision_=0;
     bool screenReady_=false,initialScreenChecked_=false,presentationSuspended_=false;
     void suspendPresentation(double now);
     void hostVisibilityChanged();
-    void configureNativeRenderer();
-    juce::ComponentPeer* configuredPeer_=nullptr;
-    bool softwarePeerActive_=false;
+    void disconnectControls();
     void updatePowerScreen(double now);
     void visibilityChanged() override;
     void parentHierarchyChanged() override;

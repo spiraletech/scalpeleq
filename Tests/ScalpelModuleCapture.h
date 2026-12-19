@@ -160,6 +160,32 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
         e.reset();pump(75); // close without closing/committing the text editor first
         if(!other->isShowing()||!other->getPeer())return fail("other peer lost");
     }
+    // Close the actual native HOST window via WM_CLOSE, rather than
+    // directly deleting a standalone editor. The view is nested inside a
+    // foreign HWND, and the host removes it during the close callback.
+    struct CloseHost final : juce::DocumentWindow {
+        bool closed=false;
+        CloseHost():juce::DocumentWindow("SCALPEL hosted close",juce::Colours::black,juce::DocumentWindow::closeButton,true){}
+        void closeButtonPressed() override {
+            closed=true;setVisible(false);clearContentComponent();
+        }
+    };
+    for(int n=0;n<8;++n){
+        auto e=std::unique_ptr<juce::AudioProcessorEditor>(a->createEditorIfNeeded());
+        if(!e)return fail("native close editor");
+        e->setSize(1000,585);
+        CloseHost host;
+        host.setUsingNativeTitleBar(true);
+        host.setContentNonOwned(e.get(),true);
+        host.centreWithSize(1000,585);host.setVisible(true);host.toFront(true);
+        pump(n%2==0?30:180);
+        auto* peer=host.getPeer();if(!peer)return fail("native close host peer");
+        if(!PostMessageW((HWND)peer->getNativeHandle(),WM_CLOSE,0,0))return fail("post WM_CLOSE");
+        pump(60);
+        if(!host.closed||e->isShowing())return fail("native close did not detach");
+        e.reset();pump(60);
+        if(!other->isShowing()||!other->getPeer())return fail("neighbor lost after native WM_CLOSE");
+    }
     // Explicit close phases: an active shader/CRT shutdown must never be
     // waited on or restarted by host editor hide or peer destruction.
     for(int phase=0;phase<3;++phase){

@@ -31,6 +31,10 @@ class OmnisNumberEntry final : public juce::TextEditor, private juce::Timer {
         blinkStart_=juce::Time::getMillisecondCounterHiRes();caretOn_=true;repaint();
     }
     void timerCallback() override {
+        // The JUCE Label can enter modality after editorShown. Release it
+        // from this owned, cancellable timer instead of a queued DLL lambda.
+        if(auto* label=dynamic_cast<juce::Label*>(getParentComponent()))
+            if(label->isCurrentlyModal(false))label->exitModalState(0);
         const auto current=getText();const int pos=visualCaret();
         if(current!=lastText_||pos!=lastCaret_){
             lastText_=current;lastCaret_=pos;resetBlink();return;
@@ -65,6 +69,7 @@ public:
         setBorder(juce::BorderSize<int>(0));setIndents(0,0);
         applyFontToAllText(scalpel::omnis::numericFont());
     }
+    ~OmnisNumberEntry() override {stopTimer();}
     void begin(const juce::String& source){
         original_=source;
         initialNumeric_=source.retainCharacters("0123456789.+-");
@@ -75,7 +80,7 @@ public:
         // Invisible replacement selection: first key replaces the value;
         // the only focus indication is the caret before the first character.
         selectAll();lastText_=getText();lastCaret_=visualCaret();
-        resetBlink();startTimerHz(30);
+        resetBlink();startTimerHz(60);
     }
     void finish(){
         stopTimer();
@@ -124,11 +129,6 @@ protected:
     void editorShown(juce::TextEditor* editor) override {
         static_cast<OmnisNumberEntry*>(editor)->begin(getText());
         juce::Label::editorShown(editor);
-        // JUCE 8 Label::showEditor enters a modal state AFTER this hook.
-        // Release it on the next message for programmatic/accessibility entry;
-        // pointer and tab paths release synchronously below.
-        juce::Component::SafePointer<OmnisNumberLabel> safe(this);
-        juce::MessageManager::callAsync([safe]{if(safe!=nullptr)safe->releaseEntryModality();});
     }
     void editorAboutToBeHidden(juce::TextEditor* editor) override {
         static_cast<OmnisNumberEntry*>(editor)->finish();
@@ -152,11 +152,7 @@ public:
 };
 class SurgeryLookAndFeel final : public juce::LookAndFeel_V4 {
     bool finish_=false,omnis_=false;
-    float tickEnergy_=0.f;
 public:
-    void setDialMaterial(float level,float,float,float) noexcept {
-        tickEnergy_=float(scalpel::omnis::jukeStep(level))/scalpel::omnis::jukeSteps;
-    }
     void setOmnisEnabled(bool enabled){omnis_=enabled;setFinishEnabled(finish_);}
     juce::Font getLabelFont(juce::Label& label) override {
         if(!omnis_)return juce::LookAndFeel_V4::getLabelFont(label);
@@ -268,7 +264,7 @@ public:
     }
     void drawRotarySlider(juce::Graphics& g,int x,int y,int w,int h,float position,
                           float start,float end,juce::Slider& slider) override {
-        if(omnis_){scalpel::omnis::rotary(g,{x+w*.5f,y+scalpel::omnis::controls::localRotaryY},scalpel::omnis::RotaryGeometry::outer,position,slider.isEnabled(),slider.isMouseButtonDown(),tickEnergy_,0.f,0.f,0.f,slider.getComponentID()=="band-gain-dial"||slider.getComponentID()=="band-threshold-dial"||slider.getComponentID()=="carve-gain-dial");return;}
+        if(omnis_){scalpel::omnis::rotary(g,{x+w*.5f,y+scalpel::omnis::controls::localRotaryY},scalpel::omnis::RotaryGeometry::outer,position,slider.isEnabled(),slider.isMouseButtonDown(),slider.getComponentID()=="band-gain-dial"||slider.getComponentID()=="band-threshold-dial"||slider.getComponentID()=="carve-gain-dial");return;}
         if(finish_){scalpel::finish::knob(g,x,y,w,h,position,start,end,slider);return;}
         const float cx=x+w*.5f,cy=y+h*.46f;
         const float radius=juce::jlimit(14.f,44.f,.48f*(float)std::min(w,h));

@@ -71,26 +71,6 @@ int main(){
     check(motion.x.position>0&&motion.y.position<0);
     motion.update(100,100,2000.);
     check(motion.x.position==0&&motion.y.position==0);
-    LiquidEnvelope liquid;
-    for(int i=0;i<30;++i)liquid.update(juiceTarget(-12),1./60.);
-    check(liquid.level>.99&&liquid.level<=1.);
-    for(int i=0;i<180;++i)liquid.update(juiceTarget(-144),1./60.);
-    check(liquid.level<.001&&liquid.level>=0.);
-    check(jukeTickCount(0)==0&&jukeTickCount(1)==61&&jukeTickCount(.5)==31);
-    DialFrameBudget dialFrames;
-    check(dialFrames.shouldPaint(0,true,0,0,0));
-    for(int i=1;i<=60;++i)check(!dialFrames.shouldPaint(i*1000./60.,true,0,0,0));
-    int painted=0;
-    for(int i=61;i<=120;++i)painted+=dialFrames.shouldPaint(i*1000./60.,true,.7,0,0);
-    check(painted==1); // held audio energy has no animation/repaint cost
-    check(!dialFrames.shouldPaint(2050,false,.7,9,-9));
-    check(dialFrames.shouldPaint(2060,true,0,0,0));
-    check(!dialFrames.shouldPaint(2100,true,0,.02,-.02));
-    check(!dialFrames.shouldPaint(2150,true,0,1,-1)); // motion never animates a dial
-    check(dialFrames.shouldPaint(2185,true,1,0,0));
-    check(!dialFrames.shouldPaint(2200,true,0,0,0)); // rate cap
-    check(dialFrames.shouldPaint(2240,true,0,0,0));
-    check(!dialFrames.shouldPaint(2300,true,0,0,0));
     ClackMotion clack;
     check(clack.sample(0)==0);clack.target(true,100);
     check(clack.sample(100)==0&&clack.sample(145)==1);

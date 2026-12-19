@@ -94,14 +94,13 @@ inline void material(juce::Graphics& g,juce::Rectangle<float> r,const Material& 
     g.setColour(juce::Colours::black.withAlpha(m.depth*.002f));g.drawRoundedRectangle(f.reduced(1),radius-2,.6f+m.thickness*.008f);
 }
 inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double value,bool enabled,bool dragging=false,
-                   float energy=0.f,float /*mx*/=0.f,float /*my*/=0.f,float /*time*/=0.f,bool signedDial=false){
+                   bool signedDial=false){
     const float s=radius/RotaryGeometry::outer,dim=enabled?1.f:.32f;
     juce::Graphics::ScopedSaveState saved(g);g.addTransform(juce::AffineTransform::scale(s).translated(c.x,c.y));
     const auto disc=[](float r){return juce::Rectangle<float>(-r,-r,r*2,r*2);};
     const juce::Colour ruby(0xffff3052);
     g.setColour(juce::Colour(0xff06080b));g.fillEllipse(disc(61.f));
     g.setColour(juce::Colour(0xff363b44));g.drawEllipse(disc(60.5f),.75f);
-    const int litEnergyTicks=jukeTickCount(energy);
     static const auto tickDirections=[]{
         std::array<juce::Point<float>,61> result{};
         for(int i=0;i<=60;++i){const auto a=angle(i/60.);result[(size_t)i]={float(std::cos(a)),float(std::sin(a))};}
@@ -113,10 +112,6 @@ inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double va
         g.setColour((lit?ruby:juce::Colour(0xff464b55)).withMultipliedAlpha(dim));
         const float inner=i%5==0?52.f:55.8f;
         g.drawLine(x*inner,y*inner,x*60.f,y*60.f,i%5==0?1.5f:.85f);
-        // Only the outer ends of the existing ticks carry band energy.
-        // The parameter scale and pointer remain independent and readable.
-        if(i<litEnergyTicks){g.setColour(juce::Colour(0xffff8199).withMultipliedAlpha(dim));
-            g.drawLine(x*57.8f,y*57.8f,x*60.f,y*60.f,i%5==0?1.5f:1.05f);}
     }
     juce::ColourGradient metal(juce::Colour(0xff818993),-34,-42,juce::Colour(0xff15181e),30,41,false);
     metal.addColour(.35,juce::Colour(0xff3f444c));metal.addColour(.72,juce::Colour(0xff14171c));

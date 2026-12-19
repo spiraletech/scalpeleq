@@ -1338,6 +1338,7 @@ int BandsGraph::hitCarveNode(juce::Point<float> point) const {
     return target;
 }
 void BandsGraph::mouseDown(const juce::MouseEvent& e){
+    if(closingVisual_)return;
     mouse_=e.position;hover_=true;
     // Magnet context takes priority on the actual magnet across all shelves.
     // Empty ANALYZE graph keeps the display-range menu.
@@ -1456,6 +1457,7 @@ void BandsGraph::mouseDown(const juce::MouseEvent& e){
     }
 }
 void BandsGraph::mouseDrag(const juce::MouseEvent& e){
+    if(closingVisual_)return;
     // MouseMove is not delivered during a captured drag. Never retain the
     // mouse-down position as the hover position in subsequent frames.
     mouse_=e.position;hover_=area().contains(mouse_);
@@ -1531,6 +1533,7 @@ void BandsGraph::mouseDrag(const juce::MouseEvent& e){
     repaint();
 }
 void BandsGraph::mouseUp(const juce::MouseEvent& e){
+    if(closingVisual_)return;
     endCarveGesture();
     endBandGesture();
     // Geometry changes park CARVEs in DSP; never overwrite stored frequencies.
@@ -1539,6 +1542,7 @@ void BandsGraph::mouseUp(const juce::MouseEvent& e){
     mouseMove(e);
 }
 void BandsGraph::mouseMove(const juce::MouseEvent& e){
+    if(closingVisual_)return;
     mouse_=e.position;
     const bool inside=area().contains(e.position);
     hover_=inside;
@@ -1548,8 +1552,9 @@ void BandsGraph::mouseMove(const juce::MouseEvent& e){
     repaint();
 }
 void BandsGraph::mouseEnter(const juce::MouseEvent& e){mouseMove(e);}
-void BandsGraph::mouseExit(const juce::MouseEvent&){hover_=false;setMouseCursor(juce::MouseCursor::NormalCursor);repaint();}
+void BandsGraph::mouseExit(const juce::MouseEvent&){if(closingVisual_)return;hover_=false;setMouseCursor(juce::MouseCursor::NormalCursor);repaint();}
 void BandsGraph::mouseDoubleClick(const juce::MouseEvent& e){
+    if(closingVisual_)return;
     if(e.mods.isPopupMenu()||!area().contains(e.position))return;
     const int carve=hitCarveNode(e.position);
     const int boundary=hitNode(e.position,false);
@@ -1574,6 +1579,7 @@ void BandsGraph::mouseDoubleClick(const juce::MouseEvent& e){
 }
 void BandsGraph::mouseWheelMove(const juce::MouseEvent& e,
                                 const juce::MouseWheelDetails& wheel){
+    if(closingVisual_)return;
     const int hit=mode_==1?hitCarveNode(e.position):-1;
     if(hit<0)return; // wheel over BAND boundary never changes another parameter
     const int bandOrdinal=hit/4,slot=hit%4;
@@ -1999,7 +2005,7 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
     setSize(scalpel::omnis::defaultWidth,scalpel::omnis::defaultHeight);
     addMouseListener(this,true);
     screenReady_=true;
-    timerCallback();startTimerHz(60);
+    timerCallback();startTimerHz(30);
 }
 BandsEditor::~BandsEditor(){
     // The owner must become inert before anything can dispatch callbacks.
@@ -2009,6 +2015,9 @@ BandsEditor::~BandsEditor(){
     // Close without animating or touching the host bypass parameter.
     transition_.running=false;outgoing_={};incoming_={};
     graph_.prepareForClose();
+    // Detach all parameter listeners before focus/LAF teardown. No host
+    // parameter writes or attachment callbacks may originate from closing UI.
+    disconnectControls();
     // End editable child sessions before LAF changes recreate slider labels.
     // Discard pending text on destruction rather than writing to the host.
     for(auto* child:getChildren())
@@ -2017,7 +2026,20 @@ BandsEditor::~BandsEditor(){
     closeCustomWheel();
     customCallout_.reset();
     presetChooser_.reset();
+    // Detach children before clearing the inherited LAF, so the root
+    // does not rebuild nested slider labels in a dying native window.
+    removeAllChildren();
     setLookAndFeel(nullptr);
+}
+void BandsEditor::disconnectControls(){
+    compressor_.onChange=nullptr;
+    weatherModeA_.reset();jukeModeA_.reset();reducedMotionA_.reset();
+    xrayAttachment_.reset();carveFrequencyA_.reset();carveQA_.reset();carveDepthA_.reset();
+    carveOnA_.reset();carveDynamicA_.reset();
+    gainA_.reset();limitAmountA_.reset();analyzerSlopeA_.reset();analyzerMemoryA_.reset();
+    traceMorphA_.reset();displayRangeA_.reset();thresholdA_.reset();analyzerDepthA_.reset();
+    monoA_.reset();onA_.reset();soloA_.reset();phaseA_.reset();limitA_.reset();
+    compressorA_.reset();ratioA_.reset();detectorA_.reset();outputA_.reset();bypassA_.reset();
 }
 void BandsEditor::choosePreset(bool saving){
     presetChooser_=std::make_unique<juce::FileChooser>(saving?"Save SCALPEL + preset":"Load SCALPEL + preset",
@@ -2425,11 +2447,11 @@ void BandsEditor::refreshMonitorButtons(){
 }
 void BandsEditor::timerCallback(){
     if(closing_)return;
-    configureNativeRenderer();
-    // Visibility controls animation work, never parameter/control ownership.
-    // Host automation and explicit bank/page actions must bind immediately
-    // even after the editor has been temporarily detached or hidden.
-    const bool visualSuspended=initialScreenChecked_&&!isShowing();
+    // Never rebind controls, update focus, render or notify the host from
+    // a detached view. APVTS owns automation while the editor is hidden.
+    if(initialScreenChecked_&&!isShowing()){
+        suspendPresentation(juce::Time::getMillisecondCounterHiRes());return;
+    }
     refreshMonitorButtons();
     const int editDomain=processor_.getCarveEditDomain();
     const unsigned routeRevision=processor_.getCarveRouteRevision();
@@ -2443,7 +2465,7 @@ void BandsEditor::timerCallback(){
         graph_.refreshCarveDomain();bindNode(node_);
     }
     const double auraNow=juce::Time::getMillisecondCounterHiRes();
-    if(!visualSuspended&&resizeRasterPending_&&auraNow-lastResizeMs_>=90.0){
+    if(resizeRasterPending_&&auraNow-lastResizeMs_>=90.0){
         resizeRasterPending_=false;refreshTransitionRaster();repaint();
     }
     const bool clackReduced=reducedMotion();
@@ -2461,7 +2483,7 @@ void BandsEditor::timerCallback(){
     updatePowerScreen(auraNow);
     const bool transitioning=transition_.running;transition_.tick(auraNow,reducedMotion());
     transitionShield_.setVisible(transition_.running);
-    if(transitioning&&!visualSuspended)repaint(scalpel::omnis::Layout(getWidth(),getHeight()).physical(scalpel::omnis::content));
+    if(transitioning)repaint(scalpel::omnis::Layout(getWidth(),getHeight()).physical(scalpel::omnis::content));
 
     const bool b=processor_.comparisonSlot()==1;
     compare_.setButtonText(b?"A / B: B":"A / B: A");
@@ -2524,44 +2546,15 @@ thresholdLabel_.setText("COMP CONTROL",
     heatToggle_.setToggleState(companion.heat,juce::dontSendNotification);
     vitalButton_.setToggleState(companion.liquid,juce::dontSendNotification);
     for(int i:{0,1,3})opticalButtons_[(size_t)i].setToggleState(i==companion.selected,juce::dontSendNotification);
-    // Hidden editors still follow routing, controls, bypass, and optics.
-    // Suspend only costly spectrum/particle/weather computation and repaint.
-    if(visualSuspended){
-        dialBudget_.shouldPaint(0.,false,0.,0.,0.);
-        weatherTick_=0.;
-        liquidTimeMs_=0.;
-        return;
-    }
     int measuredDomain=0;
     scalpel::analysis::AnalyzerFrameContext frameContext;
     processor_.copyPrismLabBars(bars,peaks,measuredDomain,&frameContext);
-    graph_.beginVisualFrame(softwarePeerActive_);
+    graph_.beginVisualFrame(true);
     graph_.updateAnalyzer(bars,peaks,measuredDomain,&frameContext);
     const auto location=getScreenPosition();
     symbiote_.update(location.x,location.y,auraNow);
     const float ox=float(symbiote_.x.position),oy=float(symbiote_.y.position);
-    const auto revision=processor_.getBandPeakRevision();
-    if(revision!=liquidRevision_){liquidRevision_=revision;lastAudioMs_=auraNow;}
-    // The analyzer frame is in the user's actual currently selected domain.
-    // Meter the selected physical territory, independent of any knob value.
-    const auto territory=layout.bands[(size_t)(node_/2)];
-    float measured=-144.f;
-    if(powered&&territory.present&&frameContext.current&&auraNow-lastAudioMs_<200.){
-        for(int i=0;i<(int)bars.size();++i){
-            const auto hz=prism::analysis::LabBands::centreFrequency(i);
-            if(hz>=territory.left&&hz<=territory.right&&std::isfinite(bars[(size_t)i]))
-                measured=std::max(measured,bars[(size_t)i]);
-        }
-        measured=std::max(measured,processor_.getBandPeakDb(node_/2));
-    }
-    liquid_.update(scalpel::omnis::juiceTarget(measured),liquidTimeMs_>0?(auraNow-liquidTimeMs_)*.001:1./60.);
-    liquidTimeMs_=auraNow;
     graph_.setOpticalInertia(ox,oy);
-    if(dialBudget_.shouldPaint(auraNow,isShowing(),liquid_.level,0.,0.)){
-        lookAndFeel_.setDialMaterial(float(liquid_.level),0.f,0.f,0.f);
-        for(auto* child:getChildren())
-            if(auto* dial=dynamic_cast<SurgeryFineWheelSlider*>(child);dial&&dial->isVisible())dial->repaint();
-    }
     const double now=juce::Time::getMillisecondCounterHiRes()/1000.;
     const double elapsed=weatherTick_>0?now-weatherTick_:1./60.;weatherTick_=now;
     surgery::weather::Snapshot weatherSnapshot;
@@ -2580,7 +2573,7 @@ thresholdLabel_.setText("COMP CONTROL",
         newWeather&&weatherSnapshot.analyzerFirst==frameContext.first?weatherSnapshot.transient:0.f);
     graph_.updateWeather(newWeather?&weatherSnapshot:nullptr,elapsed,(sonar&&style>0)||juke<5||blood||companion.selected==1||companion.selected==3,reduced,pval(processor_.apvts,"aura_memory"),sonar?style:0);
     graph_.endVisualFrame(auraNow);
-    // TRACE is independent of weather and the rotary tick accent.
+    // TRACE is independent of weather and static rotary controls.
     const auto state=processor_.getBandsMeter();
     const juce::String status=
         "IN "+juce::String(processor_.getInputPeakDb(),1)+" dBFS  /  OUT "+
@@ -2598,6 +2591,7 @@ thresholdLabel_.setText("COMP CONTROL",
     } else status_.setText(status,juce::dontSendNotification);
 }
 void BandsEditor::paint(juce::Graphics& g){
+    if(closing_)return;
     // Match the chassis perimeter instead of exposing a black halo when
     // hosts deliver a transient or noncanonical editor aspect ratio.
     g.fillAll(scalpel::omnis::edgeColour());
@@ -2618,6 +2612,7 @@ void BandsEditor::paint(juce::Graphics& g){
     // cyan/purple JUKE rails are not part of Scalpel's 1980s hardware face.
 }
 void BandsEditor::resized(){
+    if(closing_)return;
     closeCustomWheel();
     // Reuse the last raster during a live drag; vectors/hit targets relayout
     // immediately. Rebuild once at the final physical size after 90 ms idle.
@@ -2632,35 +2627,16 @@ void BandsEditor::suspendPresentation(double now){
         transition_.running=false;outgoing_={};incoming_={};
         transitionShield_.setVisible(false);
         closeCustomWheel();
-        symbiote_={};dialBudget_.shouldPaint(0.,false,0.,0.,0.);
-        weatherTick_=0.;liquidTimeMs_=0.;
+        symbiote_={};
+        weatherTick_=0.;
     }
     // A host can hide/detach before destroying the editor. Settle cosmetics
     // locally, even if bypass automation changes while no window exists.
     powerScreen_.reset(powered,now);
     graph_.cancelPresentation(powered);
 }
-void BandsEditor::configureNativeRenderer(){
-#if JUCE_WINDOWS
-    if(closing_||processor_.wrapperType!=juce::AudioProcessor::wrapperType_VST3)return;
-    auto* peer=getPeer();
-    // JUCE VST3 embeds its own child HWND in the foreign host HWND.
-    // Never change a rendering engine on a foreign host window or other VST.
-    if(!peer){configuredPeer_=nullptr;softwarePeerActive_=false;return;}
-    if(peer==configuredPeer_)return;
-    if(&peer->getComponent()!=getTopLevelComponent()||!getTopLevelComponent()->isOnDesktop())return;
-    configuredPeer_=peer; // before switching: re-entrant callbacks cannot switch again
-    const auto engines=peer->getAvailableRenderingEngines();
-    const int software=engines.indexOf("Software Renderer");
-    if(software>=0){
-        if(peer->getCurrentRenderingEngine()!=software)peer->setCurrentRenderingEngine(software);
-        softwarePeerActive_=peer->getCurrentRenderingEngine()==software;
-    }
-#endif
-}
 void BandsEditor::hostVisibilityChanged(){
     if(!screenReady_||closing_)return;
-    configureNativeRenderer();
     const auto now=juce::Time::getMillisecondCounterHiRes();
     if(initialScreenChecked_&&!isShowing()){suspendPresentation(now);return;}
     if(isShowing()&&presentationSuspended_){
