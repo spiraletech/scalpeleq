@@ -419,6 +419,9 @@ private:
     scalpel::loudness::IntegratedMeterPublication loudIntegratedPublication_;
 
     void parameterChanged(const juce::String& parameterID, float newValue) override;
+    // Access processingPrepared_ only under AudioProcessor::getCallbackLock().
+    bool processingPrepared_=false;
+    std::atomic<bool> shuttingDown_{false};
     void handleAsyncUpdate() override;
     void reconcileExclusiveSolo(); // only invoked on message thread
     void sanitizeMagneticBandState(); // message thread only

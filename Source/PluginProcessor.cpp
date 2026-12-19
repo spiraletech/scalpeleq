@@ -453,7 +453,9 @@ PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
 
 PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
 {
-    cancelPendingUpdate();
+    // Reject new asynchronous host reconciliation before unregistering
+    // listeners. Cancellation belongs after the last producer is detached.
+    shuttingDown_.store(true,std::memory_order_release);
     for (const auto& id : soloParameterIds)
         apvts.removeParameterListener(id, this);
     for(const auto& id:magneticFrequencyParameterIds)
@@ -461,10 +463,9 @@ PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
     for(const auto& id:magneticStateParameterIds)
         apvts.removeParameterListener(id,this);
 
-    analyzerWorker.signalThreadShouldExit();
-    analyzerEvent.signal();
-    analyzerWorker.stopThread(-1); // Indefinite clean join: never force-kill the FFT worker.
-    resetTrackOwners();
+    cancelPendingUpdate();
+    releaseResources();
+    cancelPendingUpdate();
 }
 
 int PRISMVSTAudioProcessor::getActiveSoloSection() const noexcept
@@ -528,6 +529,7 @@ void PRISMVSTAudioProcessor::selectMasterMonitor(int domain)
 }
 void PRISMVSTAudioProcessor::parameterChanged(const juce::String& parameterID, float newValue)
 {
+    if(shuttingDown_.load(std::memory_order_acquire))return;
     for (int s = 0; s < numSections; ++s)
     {
         if (parameterID != soloParameterIds[(size_t)s])
@@ -551,6 +553,7 @@ void PRISMVSTAudioProcessor::parameterChanged(const juce::String& parameterID, f
 
 void PRISMVSTAudioProcessor::handleAsyncUpdate()
 {
+    if(shuttingDown_.load(std::memory_order_acquire))return;
     sanitizeMagneticBandState();
     reconcileExclusiveSolo();
 }
@@ -718,6 +721,11 @@ void PRISMVSTAudioProcessor::resetTrackOwners() noexcept
 
 void PRISMVSTAudioProcessor::releaseResources()
 {
+    const juce::ScopedLock callbackGuard(getCallbackLock());
+    // VST3 setActive(false) and terminate may both call releaseResources.
+    // Stop the worker and reset its owners exactly once per preparation.
+    if(!processingPrepared_)return;
+    processingPrepared_=false;
     analyzerWorker.signalThreadShouldExit();
     analyzerEvent.signal();
     analyzerWorker.stopThread(-1); // Indefinite clean join: never force-kill the FFT worker.
@@ -1138,6 +1146,11 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     // No lookahead or intentional buffering latency in PRISM.
     setLatencySamples(0);
 
+    // JUCE VST3 calls prepare/release outside its process callback lock.
+    // Serialize state transitions with both hosted and direct audio callbacks.
+    const juce::ScopedLock callbackGuard(getCallbackLock());
+    if(shuttingDown_.load(std::memory_order_acquire))return;
+    processingPrepared_=false;
     analyzerWorker.signalThreadShouldExit();
     analyzerEvent.signal();
     analyzerWorker.stopThread(-1); // Indefinite clean join: never force-kill the FFT worker.
@@ -1236,6 +1249,7 @@ void PRISMVSTAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     loudIntegratedHistory_.prepare(864000); // 24 hours at 10 windows/sec
     loudLastPublished_=0;loudLastPublishMs_=0.;
     analyzerWorker.startThread();
+    processingPrepared_=true;
 }
 
 void PRISMVSTAudioProcessor::updateCrossoverCoefficients(int blockSamples)
@@ -1942,6 +1956,10 @@ void PRISMVSTAudioProcessor::processBlockBypassed(juce::AudioBuffer<float>& buff
 }
 void PRISMVSTAudioProcessor::processAudioBlock(juce::AudioBuffer<float>& buffer,bool hostBypass)
 {
+    // The VST3 host already owns this recursive lock during process().
+    // Direct processor users share precisely the same lifecycle exclusion.
+    const juce::ScopedLock callbackGuard(getCallbackLock());
+    if(!processingPrepared_||shuttingDown_.load(std::memory_order_acquire))return;
     juce::ScopedNoDenormals noDenormals;
     if (buffer.getNumSamples() == 0 || buffer.getNumChannels() < 2) return;
     for(int c=0;c<2;++c){
@@ -2097,6 +2115,7 @@ void PRISMVSTAudioProcessor::getStateInformation(juce::MemoryBlock& dest)
 
 void PRISMVSTAudioProcessor::setStateInformation(const void* data, int size)
 {
+    if(shuttingDown_.load(std::memory_order_acquire))return;
     if (auto xml = getXmlFromBinary(data, size))
         if (xml->hasTagName(apvts.state.getType())&&finiteParameterState(*xml,apvts))
         {

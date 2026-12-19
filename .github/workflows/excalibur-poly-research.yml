@@ -16,6 +16,7 @@ on:
       - research/scalpel-3-1-r10-3-close-isolation
       - research/scalpel-3-1-r10-4-tick-juke
       - research/scalpel-3-1-r10-5-static-close
+      - research/scalpel-3-1-r10-6-unload
 permissions:
   contents: read
 concurrency:

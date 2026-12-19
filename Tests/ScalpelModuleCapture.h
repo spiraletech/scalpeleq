@@ -5,6 +5,7 @@
 #include <fstream>
 #include <thread>
 #include <atomic>
+#include <mutex>
 #if JUCE_WINDOWS && JUCE_PLUGINHOST_VST3
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -119,11 +120,13 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
     // Audio runs on an independent thread while the GUI opens, hides and
     // destroys VST3 views. Never call processBlock on the message thread too.
     std::atomic<int> audioBlocks{0};std::atomic<bool> audioOkay{true};
+    std::mutex slotMutex; // host owns the lifetime of the removable slot
     std::jthread audioWorker([&](std::stop_token stop){
         juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
         int64_t offset=0;
         while(!stop.stop_requested()){
-            for(auto* plug:{a.get(),b.get()}){
+            const auto processOne=[&](juce::AudioPluginInstance* plug){
+                if(!plug)return;
                 for(int i=0;i<512;++i){
                     const float x=.15f*std::sin(float(2.*juce::MathConstants<double>::pi*40.*(offset+i)/48000.));
                     audio.setSample(0,i,x);audio.setSample(1,i,x);
@@ -131,7 +134,9 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
                 midi.clear();plug->processBlock(audio,midi);
                 for(int c=0;c<2;++c)for(int i=0;i<512;++i)
                     if(!std::isfinite(audio.getSample(c,i)))audioOkay.store(false);
-            }
+            };
+            {const std::lock_guard<std::mutex> guard(slotMutex);processOne(a.get());}
+            processOne(b.get()); // sibling audio continues while slot A is removed
             offset+=512;++audioBlocks;
             std::this_thread::sleep_for(std::chrono::milliseconds(8));
         }
@@ -202,12 +207,71 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
         pump(80);
         if(!other->isShowing()||!other->getPeer())return fail("neighbor lost during CRT close");
     }
+    // Simulate removing a mixer slot, not merely closing its UI. The host
+    // stops routing to A but leaves B actively processing and visible.
+    // No message pump between queued parameter/state work and destruction.
+    for(int cycle=0;cycle<6;++cycle){
+        std::unique_ptr<juce::AudioProcessorEditor> removingEditor;
+        if(cycle%2==0){
+            removingEditor=open(*a,40,40);
+            if(!removingEditor)return fail("remove slot editor");
+            pump(35);
+        }
+        const int before=audioBlocks.load();
+        std::unique_ptr<juce::AudioPluginInstance> removed;
+        {
+            const std::lock_guard<std::mutex> guard(slotMutex);
+            removed=std::move(a);
+        }
+        juce::MemoryBlock state;removed->getStateInformation(state);
+        if(state.getSize()==0)return fail("remove slot state");
+        removed->setStateInformation(state.getData(),(int)state.getSize());
+        removingEditor.reset();
+        removed->releaseResources();
+        removed->releaseResources(); // setActive(false), then terminate
+        removed.reset();
+        pump(100);
+        if(audioBlocks.load()<=before||!other->isShowing()||!other->getPeer())
+            return fail("other mixer slot interrupted");
+        if(cycle<5){
+            auto replacement=formats.createPluginInstance(*types[0],48000,512,error);
+            if(!replacement)return fail("reinsert slot");
+            replacement->prepareToPlay(48000,512);
+            const std::lock_guard<std::mutex> guard(slotMutex);a=std::move(replacement);
+        }
+    }
     other.reset();pump(60);
     audioWorker.request_stop();audioWorker.join();
     if(!audioOkay.load()||audioBlocks.load()<20)return fail("concurrent audio failed");
-    a->releaseResources();b->releaseResources();
-    a.reset();b.reset();pump(100);
-    std::cout<<"PASS VST3 two-instance editor open/close, focus handoff, movement, audio callbacks and unload\n";
+    b->releaseResources();b.reset();pump(100);
+    // Direct processor coverage for an overlapping release/process callback
+    // without relying on the host wrapper to serialize its lifecycle.
+    auto direct=std::make_unique<PRISMVSTAudioProcessor>();
+    direct->prepareToPlay(48000,512);
+    std::atomic<bool> directOkay{true};std::atomic<int> directBlocks{0};
+    std::jthread directAudio([&](std::stop_token stop){
+        juce::AudioBuffer<float> block(2,512);juce::MidiBuffer midi;
+        while(!stop.stop_requested()){
+            for(int c=0;c<2;++c)for(int i=0;i<512;++i)block.setSample(c,i,.05f);
+            direct->processBlock(block,midi);
+            for(int c=0;c<2;++c)for(int i=0;i<512;++i)
+                if(!std::isfinite(block.getSample(c,i)))directOkay.store(false);
+            ++directBlocks;std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    });
+    for(int cycle=0;cycle<4;++cycle){
+        pump(25);direct->releaseResources();direct->releaseResources();pump(25);
+        if(cycle<3)direct->prepareToPlay(48000,512);
+    }
+    directAudio.request_stop();directAudio.join();
+    juce::AudioBuffer<float> afterRelease(2,512);juce::MidiBuffer midi;
+    for(int c=0;c<2;++c)for(int i=0;i<512;++i)afterRelease.setSample(c,i,.123f);
+    direct->processBlock(afterRelease,midi);
+    if(!directOkay.load()||directBlocks.load()<4)return fail("overlapping release audio");
+    for(int c=0;c<2;++c)for(int i=0;i<512;++i)
+        if(afterRelease.getSample(c,i)!=.123f)return fail("released processor did not pass through");
+    direct.reset();pump(100);
+    std::cout<<"PASS VST3 mixer slot removal/reinsert, sibling playback, pending recall, repeated release and overlapping processor callbacks\n";
     return true;
 }
 
