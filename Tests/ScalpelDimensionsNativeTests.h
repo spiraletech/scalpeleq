@@ -94,6 +94,53 @@ inline bool verifyScalpelDimensions(){
             }
         }
         std::cout<<"R12: actual shelf IDs, ten visible types, Q and steepness contour changes PASS\n";
+        // R10.10 field report: a -36.59 dB low shelf at 70.84 Hz used
+        // to paint a faint U-shaped estimate in addition to its own target.
+        // Read the real isolated CARVE raster, not a synthetic illustration.
+        graph.selectNode(0);graph.setPresentation(1,0);
+        const auto low=[&](const char* field){return PRISMVSTAudioProcessor::carveId(0,0,field);};
+        if(!set(low("on"),1)||!set(low("hz"),70.84f)||!set(low("gain_db"),-36.59f)
+           ||!set(low("q"),.3f)||!set(low("steepness"),0))return fail(__LINE__);
+        const auto take=[&](int type){
+            if(!set(low("filter_type"),(float)type))return juce::Image{};
+            graph.createComponentSnapshot(graph.getLocalBounds());
+            return graph.carveOverlayForDiagnostics();
+        };
+        const auto shelfOnly=[&](const juce::Image& im){
+            if(!im.isValid())return false;
+            const float scale=(float)im.getWidth()/graph.getWidth();
+            const auto band=fixture.magneticBandModel().bands[0];
+            const auto plot=scalpel::reference::plotLocal();
+            const float xlo=(plot.getX()+plot.getWidth()*(float)prism::bands::visual::graphUnit((float)band.left))*scale;
+            const float xhi=(plot.getX()+plot.getWidth()*(float)prism::bands::visual::graphUnit((float)band.right))*scale;
+            int columns=0;
+            for(int x=0;x<im.getWidth();++x){
+                int first=im.getHeight(),last=-1;
+                for(int y=0;y<im.getHeight();++y)if(im.getPixelAt(x,y).getAlpha()>20){
+                    first=std::min(first,y);last=std::max(last,y);
+                }
+                if(last<0)continue;
+                ++columns;
+                // A single thin contour must stay within its territory and
+                // cannot contain a second separated trace in any column.
+                if(x<xlo-2*scale||x>xhi+2*scale||last-first>juce::jmax(5,juce::roundToInt(7*scale))){
+                    std::cerr<<"R10.10 shelf duplicate or foreign pixels at column "<<x
+                        <<" span "<<last-first<<'\n';return false;
+                }
+            }
+            return columns>30;
+        };
+        const auto firstShelf=take(1);
+        if(!shelfOnly(firstShelf)||!save(firstShelf,"omnis-carve-single-low-shelf.png"))return fail(__LINE__);
+        const auto bell=take(0);if(!bell.isValid())return fail(__LINE__);
+        const auto replayedShelf=take(1);
+        if(!shelfOnly(replayedShelf)||replayedShelf.getBounds()!=firstShelf.getBounds())return fail(__LINE__);
+        for(int y=0;y<firstShelf.getHeight();++y)for(int x=0;x<firstShelf.getWidth();++x)
+            if(firstShelf.getPixelAt(x,y)!=replayedShelf.getPixelAt(x,y))return fail(__LINE__);
+        const auto highShelf=take(3);
+        if(!shelfOnly(highShelf)||!save(highShelf,"omnis-carve-single-high-shelf.png"))return fail(__LINE__);
+        std::cout<<"R10.10 single shelf target; Bell-to-shelf raster identical; no duplicate trace PASS\n";
+
     }
     // Exact slot identity across all 21 band/domain owners. Disabled
     // occupied records must never be overwritten by auto-allocation.
@@ -173,8 +220,15 @@ inline bool verifyScalpelDimensions(){
         for(auto* c:e->getChildren())if(c->isVisible()){
             if(auto* s=dynamic_cast<juce::Slider*>(c);s&&s->getComponentID()!="master-output-trim"){
                 ++dials;++totalDials;
-                if(s->getWidth()!=168||s->getHeight()!=154||std::abs(s->getY()+controls::localRotaryY-controls::rotaryCentreY)>.001f)return fail(__LINE__);
+                if(s->getWidth()!=168||s->getHeight()!=controls::dialHeight||std::abs(s->getY()+controls::localRotaryY-controls::rotaryCentreY)>.001f)return fail(__LINE__);
                 const auto layout=s->getLookAndFeel().getSliderLayout(*s);
+                // The ring does not move or shrink. Numeric paint and hit box
+                // share the lowered registered baseline; no overlap on any dial.
+                juce::GlyphArrangement ink;ink.addLineOfText(numericFont(),"0123456789.-+",0,0);
+                const float gap=controls::numericBaseline+ink.getBoundingBox(0,-1,true).getY()
+                    -(controls::rotaryCentreY+61.f);
+                if(gap<3.f||layout.textBoxBounds.getY()!=controls::textboxTop
+                    ||layout.textBoxBounds.getBottom()>s->getHeight())return fail(__LINE__);
                 if(std::abs(s->getY()+layout.textBoxBounds.getY()+controls::numericOffset-controls::numericBaseline)>.001f)return fail(__LINE__);
                 auto body=measure(mode,*s,juce::String(dialNames[(size_t)cell]),{84-RotaryGeometry::outer,controls::localRotaryY-RotaryGeometry::outer,2*RotaryGeometry::outer,2*RotaryGeometry::outer},"ring-reference");
                 if(std::abs(body.getWidth()-123.9f)>.002f||std::abs(body.getHeight()-123.9f)>.002f)return fail(__LINE__);

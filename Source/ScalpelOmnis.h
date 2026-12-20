@@ -15,8 +15,8 @@ inline const juce::Rectangle<float> header{8,8,1264,64},strip{8,80,1264,62},
     analyzer{8,150,1264,296},analyzerInner{16,158,1248,280},viewport{119,165,921,255},
     touchscreen{8,462,1264,250+expansion},touchInner{12,466,1256,242+expansion},content{16,538,1248,166+expansion};
 namespace controls {
-inline constexpr float labelBaseline=568.142857f,rotaryCentreY=634.142857f,numericBaseline=709.142857f;
-inline constexpr int dialTop=569,dialWidth=168,dialHeight=154,textboxTop=122,textboxHeight=31;
+inline constexpr float labelBaseline=568.142857f,rotaryCentreY=634.142857f,numericBaseline=719.142857f;
+inline constexpr int dialTop=569,dialWidth=168,dialHeight=164,textboxTop=132,textboxHeight=31;
 inline constexpr float localRotaryY=rotaryCentreY-dialTop,numericOffset=numericBaseline-dialTop-textboxTop;
 inline constexpr float powerWidth=143,powerHeight=46,functionWidth=154,functionHeight=47;
 inline constexpr float powerOnY=610.142857f,powerOffY=676.142857f,functionTopY=598.142857f,functionBottomY=665.142857f;

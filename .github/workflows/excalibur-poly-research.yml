@@ -20,6 +20,7 @@ on:
       - research/scalpel-3-1-r10-7-canon-lifecycle
       - research/scalpel-3-1-r10-8-native-lifecycle
       - research/scalpel-3-1-r10-9-loader-lock
+      - research/scalpel-3-1-r10-10-optical-calibration
 permissions:
   contents: read
 concurrency:
@@ -59,10 +60,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SCALPEL-R109-symbols-${{ github.sha }}
+          name: SCALPEL-R110-symbols-${{ github.sha }}
           path: |
-            build/scalpel-r109.pdb
-            build/scalpel-r109.map
+            build/scalpel-r110.pdb
+            build/scalpel-r110.map
           if-no-files-found: warn
       - name: Stage VST3
         shell: pwsh

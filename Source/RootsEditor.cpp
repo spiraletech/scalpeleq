@@ -976,10 +976,10 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             }
             if(!focused&&!hasResponse)continue;
             const scalpel::bands::TerritoryGainResponse bandLevel(sr,lo,hi,enabled?k[8]:0.);
-            std::array<juce::Path,4> nodes,effective;
+            std::array<juce::Path,4> nodes;
             // A move-only JUCE Path may still be empty. Explicit start flags
             // guarantee that the second and all later samples append lines.
-            std::array<bool,4> targetStarted{},effectiveStarted{};
+            std::array<bool,4> targetStarted{};
             const float xlo=freqToX((float)lo),xhi=freqToX((float)hi);
             for(size_t i=0;i<responseProbes_.size();++i){
                 const auto& probe=responseProbes_[i];
@@ -996,18 +996,14 @@ void BandsGraph::paintSignal(juce::Graphics& g){
                     const bool bell=types[slot]==0;
                     const bool neutral=std::abs(k[12+slot*4+3])<.001&&excalibur::precision::usesGain(types[slot]);
                     // Classic bell: full signature response, directly driven by Q.
-                    // Other shapes show their designed target inside the owning
-                    // territory; the thinner continuous line is the local-mix estimate.
+                    // Other shapes show only their designed target inside the owning
+                    // territory. Keep the local response calculation for the EQ readout,
+                    // not a second contour that can look like a stale Bell or Notch.
                     const bool visibleTarget=(bell&&!neutral)||(probe.x>=xlo&&probe.x<=xhi);
                     if(visibleTarget){
                         const auto y=responseY(magnitudeDb(target));
                         if(!targetStarted[slot]){nodes[slot].startNewSubPath(probe.x,y);targetStarted[slot]=true;}
                         else nodes[slot].lineTo(probe.x,y);
-                    }
-                    if(!bell&&enabled&&focused&&slot==(size_t)slot_){
-                        const auto y=responseY(magnitudeDb(contribution));
-                        if(!effectiveStarted[slot]){effective[slot].startNewSubPath(probe.x,y);effectiveStarted[slot]=true;}
-                        else effective[slot].lineTo(probe.x,y);
                     }
                 }
                 if(focused)responseDb_[i]=magnitudeDb(response);
@@ -1015,10 +1011,6 @@ void BandsGraph::paintSignal(juce::Graphics& g){
             for(size_t slot=0;slot<nodes.size();++slot){
                 if(nodes[slot].isEmpty())continue;
                 const bool selected=focused&&slot==(size_t)slot_;
-                if(!effective[slot].isEmpty()){
-                    overlay.setColour(colour(band).brighter(.65f).withAlpha(.38f));
-                    overlay.strokePath(effective[slot],juce::PathStrokeType(1.f));
-                }
                 const auto tint=colour(band).brighter(.65f);
                 overlay.setColour(tint.withAlpha(enabled?(selected?.98f:.78f):.32f));
                 const juce::PathStrokeType stroke(selected?2.f:1.5f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded);

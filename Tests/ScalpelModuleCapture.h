@@ -150,7 +150,7 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
         RECT rect{};GetClientRect(hwnd,&rect);POINT origin{};ClientToScreen(hwnd,&origin);
         const scalpel::omnis::Layout l(rect.right,rect.bottom);
         // Exact logical gain readout center, not the rotary surface.
-        SetCursorPos(origin.x+(int)std::lround(l.ox+328.*l.scale),origin.y+(int)std::lround(l.oy+705.*l.scale));
+        SetCursorPos(origin.x+(int)std::lround(l.ox+328.*l.scale),origin.y+(int)std::lround(l.oy+715.*l.scale));
         INPUT mouse[2]{};for(auto& input:mouse)input.type=INPUT_MOUSE;
         mouse[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN;mouse[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
         if(SendInput(2,mouse,sizeof(INPUT))!=2)return fail("numeric click");

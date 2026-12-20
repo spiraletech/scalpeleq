@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # CMake and Windows VERSIONINFO support four numeric fields. The human release
-# 1.0.8.8 is the R10.9 Windows loader-lock candidate.
-project(SCALPELEQ VERSION 1.0.8.8 LANGUAGES C CXX)
+# 1.0.8.9 is the R10.10 presentation-only follow-up to the R10.9 loader-lock correction.
+project(SCALPELEQ VERSION 1.0.8.9 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,10 +81,10 @@ endif()
 if(MSVC)
   target_compile_options(PRISMVST PRIVATE /Zi)
   target_compile_options(PRISMVST_VST3 PRIVATE /Zi)
-  set_target_properties(PRISMVST_VST3 PROPERTIES PDB_NAME "scalpel-r109"
+  set_target_properties(PRISMVST_VST3 PROPERTIES PDB_NAME "scalpel-r110"
     PDB_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
   target_link_options(PRISMVST_VST3 PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF
-    "/MAP:${CMAKE_BINARY_DIR}/scalpel-r109.map")
+    "/MAP:${CMAKE_BINARY_DIR}/scalpel-r110.map")
 endif()
 juce_generate_juce_header(PRISMVST)
 # Pinned upstream artwork used solely by the inherited JUKE renderer. The
@@ -178,7 +178,7 @@ target_sources(PRISMVST PRIVATE
 
 target_compile_definitions(PRISMVST PUBLIC
   SCALPEL_LIFECYCLE_TRACE=1
-  SCALPEL_RELEASE_VERSION="1.0.8.8"
+  SCALPEL_RELEASE_VERSION="1.0.8.9"
   JUCE_WEB_BROWSER=0
   JUCE_USE_CURL=0
   JUCE_VST3_CAN_REPLACE_VST2=0
@@ -300,7 +300,7 @@ if(PRISMVST_BUILD_TESTS)
   juce_generate_juce_header(prismvst_tests)
   target_link_libraries(prismvst_tests PRIVATE SurgeryRackAssets)
   target_compile_definitions(prismvst_tests PRIVATE
-    SCALPEL_RELEASE_VERSION="1.0.8.8"
+    SCALPEL_RELEASE_VERSION="1.0.8.9"
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
