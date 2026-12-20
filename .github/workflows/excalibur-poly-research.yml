@@ -22,6 +22,7 @@ on:
       - research/scalpel-3-1-r10-9-loader-lock
       - research/scalpel-3-1-r10-10-optical-calibration
       - research/scalpel-3-1-r10-10-1-shelf-fixture
+      - research/scalpel-3-1-r10-10-2-isolated-budget-ci
 permissions:
   contents: read
 concurrency:
@@ -35,10 +36,22 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configure
         run: cmake -S . -B build -A x64 -DPRISMVST_BUILD_TESTS=ON -DSCALPEL_POLY_RESEARCH_BUILD=ON
+      # Same MATRIX workload and deadline gates, scheduled before full build.
+      - name: Build isolated MATRIX benchmark
+        run: cmake --build build --config Release --target excalibur_poly_matrix_tests --parallel 1
+      - name: Isolated MATRIX realtime budget
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed | Format-List
+          Start-Sleep -Seconds 30
+          ctest --test-dir build -C Release -R "^excalibur_poly_matrix$" --output-on-failure --verbose
+          $budgetExit = $LASTEXITCODE
+          if (Test-Path build/Testing/Temporary/LastTest.log) { Copy-Item build/Testing/Temporary/LastTest.log build/Testing/Temporary/MatrixBudget.log }
+          if ($budgetExit -ne 0) { throw "MATRIX realtime budget failed under isolated schedule" }
       - name: Build
         run: cmake --build build --config Release --parallel 2
-      - name: Native regression
-        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Native regression (remaining 62 tests)
+        run: ctest --test-dir build -C Release -E "^excalibur_poly_matrix$" --output-on-failure
       - name: Research regression and visual evidence
         if: always()
         uses: actions/upload-artifact@v4
