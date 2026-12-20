@@ -19,6 +19,7 @@ on:
       - research/scalpel-3-1-r10-6-unload
       - research/scalpel-3-1-r10-7-canon-lifecycle
       - research/scalpel-3-1-r10-8-native-lifecycle
+      - research/scalpel-3-1-r10-9-loader-lock
 permissions:
   contents: read
 concurrency:
@@ -54,6 +55,15 @@ jobs:
             build/**/surgery-ui-floor-failure-*.png
           if-no-files-found: warn
 
+      - name: Matching Windows debug symbols
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SCALPEL-R109-symbols-${{ github.sha }}
+          path: |
+            build/scalpel-r109.pdb
+            build/scalpel-r109.map
+          if-no-files-found: warn
       - name: Stage VST3
         shell: pwsh
         run: |

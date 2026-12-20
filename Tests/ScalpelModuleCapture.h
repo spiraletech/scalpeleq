@@ -286,6 +286,68 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
     return true;
 }
 
+// Unlike editor-destruction tests, this gate checks the Windows loader's
+// actual module mapping after the LAST hosted instance and format are gone.
+// GetModuleHandleW does not acquire a module reference. Never force a release
+// or pin a module: host normal ownership and WM message pumping must suffice.
+inline bool verifyHostedModuleUnload(const juce::String& modulePath){
+    const auto file=juce::File(modulePath);
+    const auto loaded=[&](){return GetModuleHandleW(file.getFullPathName().toWideCharPointer())!=nullptr
+        || GetModuleHandleW(file.getFileName().toWideCharPointer())!=nullptr;};
+    const auto pump=[](int ms){juce::MessageManager::getInstance()->runDispatchLoopUntil(ms);};
+    const auto fail=[](const char* msg){std::cerr<<"MODULE UNLOAD: "<<msg<<std::endl;return false;};
+    if(!file.existsAsFile()||loaded())return fail("entry: module missing or already mapped");
+    for(int cycle=0;cycle<3;++cycle){
+        std::cout<<"MODULE UNLOAD cycle "<<cycle+1<<" scan"<<std::endl;
+        {
+            juce::AudioPluginFormatManager formats;formats.addFormat(new juce::VST3PluginFormat());
+            juce::OwnedArray<juce::PluginDescription> types;
+            formats.getFormat(0)->findAllTypesForFile(types,modulePath);
+            if(types.isEmpty()){
+                auto bundle=file.getParentDirectory().getParentDirectory().getParentDirectory();
+                formats.getFormat(0)->findAllTypesForFile(types,bundle.getFullPathName());
+            }
+            if(types.isEmpty())return fail("scan");
+            juce::String error;
+            auto plugin=formats.createPluginInstance(*types[0],48000,512,error);
+            if(!plugin||!loaded())return fail("instance did not map module");
+            plugin->prepareToPlay(48000,512);
+            // Exercise both ordinary and X-RAY graphics; X-RAY remains a
+            // separately owned GPU compute device where hardware supports it.
+            juce::AudioProcessorParameter* xray=nullptr;
+            for(auto* p:plugin->getParameters())if(p->getName(128)=="X-RAY Visualizer")xray=p;
+            if(!xray)return fail("X-RAY parameter missing");
+            xray->setValueNotifyingHost(cycle==0?0.f:1.f);
+            for(int reopen=0;reopen<2;++reopen){
+                std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditorIfNeeded());
+                if(!editor)return fail("editor");
+                editor->setSize(1000,585);editor->addToDesktop(0);editor->setVisible(true);
+                if(!editor->getPeer())return fail("native peer");
+                juce::AudioBuffer<float> audio(2,512);juce::MidiBuffer midi;
+                for(int block=0;block<24;++block){
+                    for(int i=0;i<512;++i){
+                        auto v=.1f*std::sin(float(2.*juce::MathConstants<double>::pi*55.*(block*512+i)/48000.));
+                        audio.setSample(0,i,v);audio.setSample(1,i,v);
+                    }
+                    plugin->processBlock(audio,midi);if(block%4==0)pump(20);
+                }
+                pump(120);
+                if(reopen==0){auto hwnd=(HWND)editor->getPeer()->getNativeHandle();ShowWindow(hwnd,SW_MINIMIZE);pump(60);ShowWindow(hwnd,SW_RESTORE);pump(60);}
+                editor.reset();pump(100);
+                if(!loaded())return fail("module unmapped with processor alive");
+            }
+            std::cout<<"MODULE UNLOAD releasing last instance"<<std::endl;
+            plugin->releaseResources();plugin.reset();
+        }
+        // Windows may defer a native window-class/module release to the
+        // next message dispatch. Assert actual unload, not just destructors.
+        for(int i=0;i<50&&loaded();++i)pump(100);
+        if(loaded())return fail("module still mapped after normal host release");
+        std::cout<<"MODULE UNLOAD cycle "<<cycle+1<<" PASS: module unmapped"<<std::endl;
+    }
+    return true;
+}
+
 // Loads the built VST3 in a real JUCE host. Captures native window pixels,
 // including its embedded HWND; Component snapshots alone miss hosted HWNDs.
 inline bool captureScalpelModule(const juce::String& modulePath,bool polyCapture=false){

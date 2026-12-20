@@ -9,7 +9,7 @@ namespace scalpel::lifecycle {
 inline void trace(const char* phase,const void* instance=nullptr) {
 #if JUCE_WINDOWS && defined(SCALPEL_LIFECYCLE_TRACE) && SCALPEL_LIFECYCLE_TRACE
     const auto file=juce::File::getSpecialLocation(juce::File::tempDirectory)
-        .getChildFile("SCALPEL_PLUS_R10.8_lifecycle.log");
+        .getChildFile("SCALPEL_PLUS_R10.9_lifecycle.log");
     if(file.getSize()>1024*1024)return;
     file.appendText(juce::Time::getCurrentTime().toISO8601(true)+" instance="+juce::String::toHexString((juce::int64)reinterpret_cast<std::uintptr_t>(instance))+" thread="+juce::String::toHexString((juce::int64)reinterpret_cast<std::uintptr_t>(juce::Thread::getCurrentThreadId()))+" "+juce::String(phase)+"\n",false,false,"\n");
 #else

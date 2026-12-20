@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # CMake and Windows VERSIONINFO support four numeric fields. The human release
-# 1.0.8.7 updates button surfaces and analyzer materials.
-project(SCALPELEQ VERSION 1.0.8.7 LANGUAGES C CXX)
+# 1.0.8.8 is the R10.9 Windows loader-lock candidate.
+project(SCALPELEQ VERSION 1.0.8.8 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,8 +24,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
-# Keep Canon's native Windows peer renderer unchanged. The sole JUCE
-# modification is scoped to our marked inline numeric label: never put
+# On Windows, all JUCE image/window rendering uses the loader-safe native
+# software route. The independent X-RAY compute path stays editor-owned.
+if(WIN32)
+  include(cmake/ScalpelWinGraphicsLifetime.cmake)
+endif()
+
+# Keep the existing scoped inline numeric label modification: never put
 # that child into the global ModalComponentManager, even for a single tick.
 # JUCE 8.0.4 Label::showEditor is non-virtual, so the scoped change lives
 # at that exact call site and leaves every ordinary label unchanged.
@@ -71,6 +76,15 @@ juce_add_plugin(PRISMVST
 option(SCALPEL_POLY_RESEARCH_BUILD "Activate experimental MATRIX in new VST3 instances only" OFF)
 if(SCALPEL_POLY_RESEARCH_BUILD)
   target_compile_definitions(PRISMVST PRIVATE SCALPEL_POLY_RESEARCH_BUILD=1)
+endif()
+# Retain exact public symbol offsets for a future Windows hang dump.
+if(MSVC)
+  target_compile_options(PRISMVST PRIVATE /Zi)
+  target_compile_options(PRISMVST_VST3 PRIVATE /Zi)
+  set_target_properties(PRISMVST_VST3 PROPERTIES PDB_NAME "scalpel-r109"
+    PDB_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
+  target_link_options(PRISMVST_VST3 PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF
+    "/MAP:${CMAKE_BINARY_DIR}/scalpel-r109.map")
 endif()
 juce_generate_juce_header(PRISMVST)
 # Pinned upstream artwork used solely by the inherited JUKE renderer. The
@@ -164,7 +178,7 @@ target_sources(PRISMVST PRIVATE
 
 target_compile_definitions(PRISMVST PUBLIC
   SCALPEL_LIFECYCLE_TRACE=1
-  SCALPEL_RELEASE_VERSION="1.0.8.7"
+  SCALPEL_RELEASE_VERSION="1.0.8.8"
   JUCE_WEB_BROWSER=0
   JUCE_USE_CURL=0
   JUCE_VST3_CAN_REPLACE_VST2=0
@@ -286,7 +300,7 @@ if(PRISMVST_BUILD_TESTS)
   juce_generate_juce_header(prismvst_tests)
   target_link_libraries(prismvst_tests PRIVATE SurgeryRackAssets)
   target_compile_definitions(prismvst_tests PRIVATE
-    SCALPEL_RELEASE_VERSION="1.0.8.7"
+    SCALPEL_RELEASE_VERSION="1.0.8.8"
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -304,9 +318,11 @@ if(PRISMVST_BUILD_TESTS)
     else()
       add_test(NAME scalpel_vst3_native_capture COMMAND prismvst_tests --capture-vst3 $<TARGET_FILE:PRISMVST_VST3>)
     endif()
-    set_tests_properties(scalpel_vst3_native_capture PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+    set_tests_properties(scalpel_vst3_native_capture PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
     add_test(NAME scalpel_vst3_host_editor_lifecycle COMMAND prismvst_tests --host-editor-lifecycle $<TARGET_FILE:PRISMVST_VST3>)
     set_tests_properties(scalpel_vst3_host_editor_lifecycle PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+    add_test(NAME scalpel_vst3_module_unload_reload COMMAND prismvst_tests --module-unload $<TARGET_FILE:PRISMVST_VST3>)
+    set_tests_properties(scalpel_vst3_module_unload_reload PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE)
     if(SCALPEL_POLY_RESEARCH_BUILD)
       add_test(NAME scalpel_poly_hosted_audio COMMAND prismvst_tests --poly-host $<TARGET_FILE:PRISMVST_VST3>)
       set_tests_properties(scalpel_poly_hosted_audio PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)

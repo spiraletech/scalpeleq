@@ -87,6 +87,7 @@ int main(int argc,char** argv)
 #if JUCE_WINDOWS && JUCE_PLUGINHOST_VST3
     if(argc>2&&juce::String(argv[1])=="--capture-vst3")return captureScalpelModule(argv[2],argc>3&&juce::String(argv[3])=="--poly")?0:76;
     if(argc>2&&juce::String(argv[1])=="--host-editor-lifecycle")return verifyHostedEditorLifecycle(argv[2])?0:85;
+    if(argc>2&&juce::String(argv[1])=="--module-unload")return verifyHostedModuleUnload(argv[2])?0:86;
     if(argc>2&&juce::String(argv[1])=="--poly-host")return verifyPolyHostedAudio(argv[2])?0:84;
 #endif
     // R13.1 memory proof: unique IDs, independent writes, state recall, and
