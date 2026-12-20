@@ -21,6 +21,7 @@ on:
       - research/scalpel-3-1-r10-8-native-lifecycle
       - research/scalpel-3-1-r10-9-loader-lock
       - research/scalpel-3-1-r10-10-optical-calibration
+      - research/scalpel-3-1-r10-10-1-shelf-fixture
 permissions:
   contents: read
 concurrency:

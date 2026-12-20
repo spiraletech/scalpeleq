@@ -97,6 +97,18 @@ inline bool verifyScalpelDimensions(){
         // R10.10 field report: a -36.59 dB low shelf at 70.84 Hz used
         // to paint a faint U-shaped estimate in addition to its own target.
         // Read the real isolated CARVE raster, not a synthetic illustration.
+        // The reported Band 1 was widened to approximately 20–200 Hz.
+        // The factory band ends at 60 Hz, so 70.84 Hz would correctly be
+        // excluded there. Move both linked seams while preserving validity.
+        auto reportedLayout=fixture.magneticBandModel();
+        reportedLayout.bands[0].right=200.;
+        reportedLayout.bands[1].left=200.;
+        reportedLayout.bands[1].right=225.;
+        reportedLayout.bands[2].left=225.;
+        if(!reportedLayout.valid())return fail(__LINE__);
+        fixture.setMagneticBandModel(reportedLayout);
+        const auto committed=fixture.magneticBandModel();
+        if(committed.bands[0].left!=20.||committed.bands[0].right!=200.)return fail(__LINE__);
         graph.selectNode(0);graph.setPresentation(1,0);
         const auto low=[&](const char* field){return PRISMVSTAudioProcessor::carveId(0,0,field);};
         if(!set(low("on"),1)||!set(low("hz"),70.84f)||!set(low("gain_db"),-36.59f)
@@ -107,7 +119,7 @@ inline bool verifyScalpelDimensions(){
             return graph.carveOverlayForDiagnostics();
         };
         const auto shelfOnly=[&](const juce::Image& im){
-            if(!im.isValid())return false;
+            if(!im.isValid()){std::cerr<<"R10.10 invalid CARVE raster\n";return false;}
             const float scale=(float)im.getWidth()/graph.getWidth();
             const auto band=fixture.magneticBandModel().bands[0];
             const auto plot=scalpel::reference::plotLocal();
@@ -128,10 +140,12 @@ inline bool verifyScalpelDimensions(){
                         <<" span "<<last-first<<'\n';return false;
                 }
             }
+            if(columns<=30)std::cerr<<"R10.10 shelf contour coverage: "<<columns<<'\n';
             return columns>30;
         };
         const auto firstShelf=take(1);
-        if(!shelfOnly(firstShelf)||!save(firstShelf,"omnis-carve-single-low-shelf.png"))return fail(__LINE__);
+        if(!shelfOnly(firstShelf))return fail(__LINE__);
+        if(!save(firstShelf,"omnis-carve-single-low-shelf.png")){std::cerr<<"R10.10 PNG output failed\n";return fail(__LINE__);}
         const auto bell=take(0);if(!bell.isValid())return fail(__LINE__);
         const auto replayedShelf=take(1);
         if(!shelfOnly(replayedShelf)||replayedShelf.getBounds()!=firstShelf.getBounds())return fail(__LINE__);
