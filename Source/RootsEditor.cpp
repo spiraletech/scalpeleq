@@ -20,6 +20,12 @@
 #include <BinaryData.h>
 #include <cmath>
 #include <numbers>
+#if JUCE_WINDOWS
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 float pval(const juce::AudioProcessorValueTreeState& ap,const juce::String& id) {
@@ -69,10 +75,10 @@ BandsGraph::BandsGraph(PRISMVSTAudioProcessor& owner):processor_(owner) {
     peakReadouts_.fill(-144.f);
 }
 BandsGraph::~BandsGraph(){
-    scalpel::lifecycle::trace("graph destructor begin");
+    scalpel::lifecycle::trace("graph destructor begin",this);
     prepareForClose();
     processor_.endWeatherConsumer();
-    scalpel::lifecycle::trace("graph destructor body complete");
+    scalpel::lifecycle::trace("graph destructor body complete",this);
 }
 void BandsGraph::cancelPresentation(bool powered) noexcept {
     // Snap without any repaint, screenshot, processor write or new GPU work.
@@ -86,6 +92,7 @@ void BandsGraph::prepareForClose(){
     for(auto& attachment:carveRepaintAttachments_)attachment.reset();
     endBandGesture();endCarveGesture();
     shutdownFrame_={};signalFrame_={};staticFrame_={};responseOverlay_={};
+    spectralHeat_={};weatherImage_={};mercuryMaterial_={};
     mercury3D_.reset();mercury3DImage_={};
 }
 void BandsGraph::endCarveGesture(){
@@ -631,7 +638,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     const int frameWidth=juce::jmax(1,juce::roundToInt(getWidth()*frameScale));
     const int frameHeight=juce::jmax(1,juce::roundToInt(getHeight()*frameScale));
     if(staticFrame_.getWidth()!=frameWidth||staticFrame_.getHeight()!=frameHeight||staticFrameScale_!=frameScale){
-        staticFrame_=juce::SoftwareImageType{}.convert(juce::Image(juce::Image::ARGB,frameWidth,frameHeight,true));
+        staticFrame_=juce::Image(juce::Image::ARGB,frameWidth,frameHeight,true,juce::SoftwareImageType{});
         juce::Graphics frame(staticFrame_);frame.addTransform(juce::AffineTransform::scale(frameScale));
         paintStaticFrame(frame);staticFrameScale_=frameScale;
     }
@@ -928,7 +935,7 @@ void BandsGraph::paintSignal(juce::Graphics& g){
     if(!responseOverlayValid_||responseOverlayKey_!=overlayKey){
         const int width=juce::jmax(1,juce::roundToInt(getWidth()*overlayScale));
         const int height=juce::jmax(1,juce::roundToInt(getHeight()*overlayScale));
-        responseOverlay_=juce::SoftwareImageType{}.convert(juce::Image(juce::Image::ARGB,width,height,true));
+        responseOverlay_=juce::Image(juce::Image::ARGB,width,height,true,juce::SoftwareImageType{});
         const std::array<double,3> probeKey{sr,(double)getWidth(),(double)getHeight()};
         if(responseProbeKey_!=probeKey){
             for(size_t i=0;i<responseProbes_.size();++i){
@@ -1714,7 +1721,8 @@ void BandsGraph::popup(juce::Component* bandButton,juce::Point<int> screenPoint,
 }
 
 BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
-: juce::AudioProcessorEditor(&p),processor_(p),graph_(p) {
+: scalpel::lifecycle::Tail("editor all members and bases destroyed",this),
+  juce::AudioProcessorEditor(&p),processor_(p),graph_(p) {
     // The editor owns an opaque, edge-to-edge chassis surface. The host's
     // non-client window chrome remains outside the plugin's control.
     setOpaque(true);
@@ -2012,34 +2020,35 @@ BandsEditor::BandsEditor(PRISMVSTAudioProcessor& p)
 }
 BandsEditor::~BandsEditor(){
     // The owner must become inert before anything can dispatch callbacks.
-    scalpel::lifecycle::trace("editor destructor begin");
+    scalpel::lifecycle::trace("editor destructor begin",this);
     closing_=true;screenReady_=false;
     stopTimer();
-    scalpel::lifecycle::trace("editor timer stopped");
+    scalpel::lifecycle::trace("editor timer stopped",this);
     removeMouseListener(this);
     // Close without animating or touching the host bypass parameter.
     transition_.running=false;outgoing_={};incoming_={};
     graph_.prepareForClose();
-    scalpel::lifecycle::trace("editor graph closed");
+    rackBackground_={};
+    scalpel::lifecycle::trace("editor graph closed",this);
     // Detach all parameter listeners before focus/LAF teardown. No host
     // parameter writes or attachment callbacks may originate from closing UI.
     disconnectControls();
-    scalpel::lifecycle::trace("editor controls disconnected");
+    scalpel::lifecycle::trace("editor controls disconnected",this);
     // End editable child sessions before LAF changes recreate slider labels.
     // Discard pending text on destruction rather than writing to the host.
     for(auto* child:getChildren())
         if(auto* slider=dynamic_cast<juce::Slider*>(child))
             slider->hideTextBox(true);
-    scalpel::lifecycle::trace("editor numbers dismissed");
+    scalpel::lifecycle::trace("editor numbers dismissed",this);
     closeCustomWheel();
     customCallout_.reset();
     presetChooser_.reset();
     // Restore Canon's member-owned child lifetime. Do not forcibly remove
     // every child during native wrapper teardown (which dispatches hierarchy
     // and focus callbacks). Controls are already inert and entries closed.
-    scalpel::lifecycle::trace("editor clear look and feel begin");
+    scalpel::lifecycle::trace("editor clear look and feel begin",this);
     setLookAndFeel(nullptr);
-    scalpel::lifecycle::trace("editor destructor body complete");
+    scalpel::lifecycle::trace("editor destructor body complete",this);
 }
 void BandsEditor::disconnectControls(){
     compressor_.onChange=nullptr;
@@ -2211,7 +2220,7 @@ void BandsEditor::bindCarve(){
 void BandsEditor::setMode(int next){
     next=next==1||next==3?next:0;
     if(next!=3)closeCustomWheel();
-    const bool animate=!closing_&&next!=mode_&&getWidth()>0&&(!initialScreenChecked_||isShowing());
+    const bool animate=!closing_&&next!=mode_&&getWidth()>0&&(!initialScreenChecked_||hostPresentationVisible());
     juce::Image before;
     if(animate){
         if(transition_.running){
@@ -2461,10 +2470,14 @@ void BandsEditor::refreshEditor(bool explicitControlAction){
     // Periodic work must be inert when a host hides/detaches the editor.
     // Explicit control actions still synchronize their own edit bank
     // immediately, including programmatic host/accessibility invocations.
-    const bool hidden=initialScreenChecked_&&!isShowing();
+    const bool hidden=initialScreenChecked_&&!hostPresentationVisible();
     if(hidden&&!explicitControlAction){
-        suspendPresentation(juce::Time::getMillisecondCounterHiRes());return;
+        if(!presentationSuspended_)suspendPresentation(juce::Time::getMillisecondCounterHiRes());
+        if(getTimerInterval()<90)startTimerHz(10); // passive visibility polling only
+        return;
     }
+    if(!hidden&&getTimerInterval()>30)startTimerHz(60);
+    if(dismissWheelPending_){dismissWheelPending_=false;closeCustomWheel();}
     refreshMonitorButtons();
     const int editDomain=processor_.getCarveEditDomain();
     const unsigned routeRevision=processor_.getCarveRouteRevision();
@@ -2627,7 +2640,7 @@ void BandsEditor::paint(juce::Graphics& g){
 }
 void BandsEditor::resized(){
     if(closing_)return;
-    closeCustomWheel();
+    dismissWheelPending_=true; // do not notify host from a synchronous native resize
     // Reuse the last raster during a live drag; vectors/hit targets relayout
     // immediately. Rebuild once at the final physical size after 90 ms idle.
     lastResizeMs_=juce::Time::getMillisecondCounterHiRes();resizeRasterPending_=true;
@@ -2637,49 +2650,62 @@ void BandsEditor::resized(){
 void BandsEditor::suspendPresentation(double now){
     const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
     if(!presentationSuspended_){
-        scalpel::lifecycle::trace("editor presentation suspend begin");
+        scalpel::lifecycle::trace("editor presentation suspend begin",this);
         presentationSuspended_=true;
         transition_.running=false;outgoing_={};incoming_={};
         transitionShield_.setVisible(false);
         closeCustomWheel();
         symbiote_={};
         weatherTick_=0.;
-        scalpel::lifecycle::trace("editor presentation suspend complete");
+        scalpel::lifecycle::trace("editor presentation suspend complete",this);
     }
     // A host can hide/detach before destroying the editor. Settle cosmetics
     // locally, even if bypass automation changes while no window exists.
     powerScreen_.reset(powered,now);
     graph_.cancelPresentation(powered);
 }
+bool BandsEditor::hostPresentationVisible() const {
+    if(!isShowing())return false;
+#if JUCE_WINDOWS
+    // Read-only host HWND inspection. No window subclass, hook, message
+    // interception, foreground activation, or peer ownership transfer.
+    // Native parents may minimize/hide without a JUCE visibility callback.
+    if(auto* peer=getPeer()){
+        const auto hwnd=static_cast<HWND>(peer->getNativeHandle());
+        if(hwnd){
+            const auto root=GetAncestor(hwnd,GA_ROOT);
+            if(!IsWindowVisible(hwnd)||(root&&IsIconic(root)))return false;
+        }
+    }
+#endif
+    return true;
+}
 void BandsEditor::hostVisibilityChanged(){
     if(!screenReady_||closing_)return;
-    const auto now=juce::Time::getMillisecondCounterHiRes();
-    if(initialScreenChecked_&&!isShowing()){suspendPresentation(now);return;}
-    if(isShowing()&&presentationSuspended_){
-        presentationSuspended_=false;
-        // Same editor reattached: restore display, never replay a shutdown.
-        const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
-        powerScreen_.reset(powered,now);
-        graph_.cancelPresentation(powered);
-        graph_.repaint();
-    }
-    updatePowerScreen(now);
+    // A synchronous host hierarchy callback may hold wrapper/window locks.
+    // Only arrange a future normal UI tick; do not call parameters, dispatch
+    // focus changes, release graphics or animate from inside the callback.
+    if(getTimerInterval()!=16)startTimerHz(60);
 }
 void BandsEditor::visibilityChanged(){hostVisibilityChanged();}
 void BandsEditor::parentHierarchyChanged(){hostVisibilityChanged();}
 void BandsEditor::updatePowerScreen(double now){
     if(closing_)return;
-    if(initialScreenChecked_&&!isShowing()){suspendPresentation(now);return;}
-    // Parent visibility may change without a direct child callback.
-    if(isShowing()&&presentationSuspended_){
+    const bool visible=hostPresentationVisible();
+    if(initialScreenChecked_&&!visible){
+        if(!presentationSuspended_)suspendPresentation(now);
+        return;
+    }
+    const bool powered=pval(processor_.apvts,"surgery_bypass")<0.5f;
+    if(visible&&presentationSuspended_){
         presentationSuspended_=false;
+        powerScreen_.reset(powered,now);
+        graph_.cancelPresentation(powered);
         graph_.repaint();
     }
-    const bool powered=pval(processor_.apvts,"surgery_bypass")<.5f;
-    // Power-screen motion is a dedicated hardware lifecycle. It must not inherit
-    // SONAR Reduced Motion (which defaults ON for analyzer material/performance).
-    // First visible frame starts boot. The lifecycle handles every later rising edge.
-    if(!initialScreenChecked_&&isShowing()){
+    // First visible frame starts boot; later rising edges while visible
+    // remain the explicit power ritual. Native hide/restore is not bypass.
+    if(!initialScreenChecked_&&visible){
         initialScreenChecked_=true;
         if(powered)powerScreen_.beginBoot(now);
     }

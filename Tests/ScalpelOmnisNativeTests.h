@@ -242,9 +242,13 @@ inline bool verifyScalpelOmnisNative(){
         BandsGraph* graph=nullptr;for(auto* child:e->getChildren())if(auto* g=dynamic_cast<BandsGraph*>(child))graph=g;
         if(!graph)return fail(__LINE__);
         const float bypass=p->apvts.getRawParameterValue("surgery_bypass")->load();
-        e->setVisible(false);pump(30);
+        e->setVisible(false);pump(130);
+        auto* nativeEditor=dynamic_cast<BandsEditor*>(e.get());
+        if(!nativeEditor||!nativeEditor->presentationSuspendedForDiagnostics()||nativeEditor->presentationTimerForDiagnostics()<90)return fail(__LINE__);
         if(graph->bootProgressForDiagnostics()>=0.||
            graph->screenVisibilityForDiagnostics()!=(bypass<.5f?1.:0.))return fail(__LINE__);
+        e->setVisible(true);pump(150);
+        if(nativeEditor->presentationSuspendedForDiagnostics()||nativeEditor->presentationTimerForDiagnostics()>30)return fail(__LINE__);
         e->removeFromDesktop();e.reset();pump(60);
         if(p->apvts.getRawParameterValue("surgery_bypass")->load()!=bypass)return fail(__LINE__);
     }

@@ -167,9 +167,14 @@ protected:
     }
     void paintButton(juce::Graphics& g,bool over,bool down) override {
         const auto now=juce::Time::getMillisecondCounterHiRes();
-        scalpel::omnis::oled(g,*this,over,down,motion_.sample(now),recall_.sample(now));
+        const auto t=getButtonText();
+        const bool analyze=t=="HEAT MAP"||t=="FREEZE"||t=="RESUME";
+        const bool heat=t=="HEAT MAP";
+        if(analyze&&(!glyph_.isValid()||heat!=glyphHeat_)){glyph_=scalpel::omnis::analyzeCommandGlyph(heat);glyphHeat_=heat;}
+        scalpel::omnis::oled(g,*this,over,down,motion_.sample(now),recall_.sample(now),analyze?&glyph_:nullptr);
     }
 private:
+    juce::Image glyph_;bool glyphHeat_=false;
     scalpel::omnis::ClackMotion motion_;
     scalpel::omnis::RecallMotion recall_;
     double last_=0.,lastConfirmation_=0.;bool reduced_=false,contextPress_=false;
@@ -399,13 +404,13 @@ private:
     struct ResponseProbe {float x=0;std::complex<double> z1;};
     std::array<ResponseProbe,2049> responseProbes_;
     std::array<double,3> responseProbeKey_{};
-    juce::Image spectralHeat_{juce::Image::ARGB,PRISMVSTAudioProcessor::labBars,224,true};
+    juce::Image spectralHeat_{juce::Image::ARGB,PRISMVSTAudioProcessor::labBars,224,true,juce::SoftwareImageType{}};
     std::array<float,PRISMVSTAudioProcessor::labBars> heatLevels_{};
     bool heatValid_=false;
     std::array<float,7> paintOptions_{};
     surgery::weather::Interpretation weatherInterpretation_;
     surgery::weather::Field weatherField_;
-    juce::Image weatherImage_{juce::Image::RGB,128,64,true};
+    juce::Image weatherImage_{juce::Image::RGB,128,64,true,juce::SoftwareImageType{}};
     bool weatherActive_=false;int weatherStyle_=0;float visualPhase_=0;
     // GPU fluid runs on the editor thread and is always downstream of the FFT.
     // The original liquid image remains a reliable CPU renderer fallback.
@@ -461,13 +466,15 @@ private:
     juce::Colour colour(int territory) const;
 };
 
-class BandsEditor final:public juce::AudioProcessorEditor,private juce::Timer {
+class BandsEditor final:private scalpel::lifecycle::Tail,public juce::AudioProcessorEditor,private juce::Timer {
 public:
     explicit BandsEditor(PRISMVSTAudioProcessor&);
     ~BandsEditor() override;
     void paint(juce::Graphics&) override;
     void resized() override;
     void paintOverChildren(juce::Graphics&) override;
+    bool presentationSuspendedForDiagnostics() const noexcept {return presentationSuspended_;}
+    int presentationTimerForDiagnostics() const noexcept {return getTimerInterval();}
     juce::Point<int> backgroundRasterSize() const noexcept {return {rackBackground_.getWidth(),rackBackground_.getHeight()};}
 private:
     using SliderA=juce::AudioProcessorValueTreeState::SliderAttachment;
@@ -476,6 +483,8 @@ private:
     scalpel::omnis::PowerScreenLifecycle powerScreen_;
     scalpel::omnis::SymbioteMotion symbiote_;
     bool screenReady_=false,initialScreenChecked_=false,presentationSuspended_=false;
+    bool dismissWheelPending_=false;
+    bool hostPresentationVisible() const;
     void suspendPresentation(double now);
     void hostVisibilityChanged();
     void disconnectControls();

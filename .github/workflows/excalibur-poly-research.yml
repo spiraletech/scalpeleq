@@ -18,6 +18,7 @@ on:
       - research/scalpel-3-1-r10-5-static-close
       - research/scalpel-3-1-r10-6-unload
       - research/scalpel-3-1-r10-7-canon-lifecycle
+      - research/scalpel-3-1-r10-8-native-lifecycle
 permissions:
   contents: read
 concurrency:

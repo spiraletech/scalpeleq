@@ -185,7 +185,14 @@ inline bool verifyHostedEditorLifecycle(const juce::String& modulePath){
         host.centreWithSize(1000,585);host.setVisible(true);host.toFront(true);
         pump(n%2==0?30:180);
         auto* peer=host.getPeer();if(!peer)return fail("native close host peer");
-        if(!PostMessageW((HWND)peer->getNativeHandle(),WM_CLOSE,0,0))return fail("post WM_CLOSE");
+        // Native minimize/restore of a foreign top-level HWND, not a JUCE child hide.
+        const auto hwnd=(HWND)peer->getNativeHandle();
+        const auto oldPower=power->getValue();
+        ShowWindow(hwnd,SW_MINIMIZE);pump(250);
+        if(!IsIconic(hwnd)||power->getValue()!=oldPower)return fail("native minimize changed power");
+        ShowWindow(hwnd,SW_RESTORE);pump(250);
+        if(IsIconic(hwnd)||power->getValue()!=oldPower||!other->isShowing())return fail("native restore");
+        if(!PostMessageW(hwnd,WM_CLOSE,0,0))return fail("post WM_CLOSE");
         pump(60);
         if(!host.closed||e->isShowing())return fail("native close did not detach");
         e.reset();pump(60);
@@ -574,6 +581,7 @@ inline bool captureScalpelModule(const juce::String& modulePath,bool polyCapture
     return ok;
 }
 #endif
+
 
 
 

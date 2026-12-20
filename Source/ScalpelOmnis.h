@@ -136,9 +136,7 @@ inline void rotary(juce::Graphics& g,juce::Point<float> c,float radius,double va
     g.setColour(ruby.withAlpha((dragging?.36f:.19f)*dim));g.drawLine(x*32,y*32,x*43,y*43,5.f);
     g.setColour(juce::Colour(0xfffff3f6).withMultipliedAlpha(dim));g.drawLine(x*32,y*32,x*43,y*43,1.9f);
 }
-inline const juce::Font& numericFont(){
-    static const auto f=font(24,true,1);return f;
-}
+inline juce::Font numericFont(){return font(24,true,1);}
 inline float numericAdvance(){
     static const float a=numericFont().getStringWidthFloat("00")-numericFont().getStringWidthFloat("0");return a;
 }
@@ -161,10 +159,10 @@ inline void number(juce::Graphics& g,const juce::String& source,juce::Rectangle<
 inline bool navigation(const juce::String& t){return t=="BAND MODE"||t=="CARVE"||t=="ANALYZE";}
 // Render approved INFERNO and CRYSTAL glyphs. Software-backed images
 // avoid retaining native GPU resources across editor/host teardown.
-inline const juce::Image& analyzeCommandGlyph(bool heat){
+inline juce::Image analyzeCommandGlyph(bool heat){
     // IGNIS 04 — INFERNO, Captain approved. Exact selected SVG path,
     // 50-unit coordinate system and 3.3-unit round stroke; no shape fitting.
-    static const auto flame=[]{
+    if(heat)return [] {
         juce::Path p;
         p.startNewSubPath(25,3);
         p.cubicTo(39,16,22,24,31,28);
@@ -183,7 +181,7 @@ inline const juce::Image& analyzeCommandGlyph(bool heat){
     }();
     // CRYOS 03 — CRYSTAL: exact approved sixfold diamond branches
     // and hexagonal core, 3-unit stroke with rounded joins/caps.
-    static const auto snow=[]{
+    return [] {
         juce::Path arm;
         arm.startNewSubPath(0,-8);
         arm.lineTo(-5,-17);arm.lineTo(0,-24);arm.lineTo(5,-17);
@@ -203,7 +201,6 @@ inline const juce::Image& analyzeCommandGlyph(bool heat){
         g.strokePath(p,juce::PathStrokeType(3.f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
         return image;
     }();
-    return heat?flame:snow;
 }
 // CELESTIAL: neutral material only. Original outline, text and glyph are drawn
 // by oled after this pass. The existing PLUSH CLACK path remains unchanged.
@@ -236,7 +233,7 @@ inline void celestialSurface(juce::Graphics& g,juce::Rectangle<float> r,float ra
         g.setGradientFill(pressed);g.fillRect(r);
     }
 }
-inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down,double clack=-1.,double confirmation=0.){
+inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down,double clack=-1.,double confirmation=0.,const juce::Image* ownedGlyph=nullptr){
     auto r=b.getLocalBounds().toFloat().reduced(.8f);const auto t=b.getButtonText();
     const bool analyze=t=="HEAT MAP"||t=="FREEZE"||t=="RESUME";
     const bool function=t=="MONO"||t=="SOLO"||(t.startsWith("PHASE")||t=="TRACK")||t=="LIMIT"||t=="C1"||t=="C2"||t=="C3"||t=="C4"||t=="PHANTOM"||t=="FUSION"||t=="LIQUID"||t=="MATRIX";
@@ -287,7 +284,7 @@ inline void oled(juce::Graphics& g,juce::Button& b,bool over,bool down,double cl
         const bool heat=t=="HEAT MAP";
         const juce::Rectangle<float> icon{17.f,r.getCentreY()-13.f,26.f,26.f};
         const float light=!enabled?.10f:active?(heat?.94f:.90f):(heat?.17f:.22f);
-        const auto& glyph=analyzeCommandGlyph(heat);
+        const auto glyph=ownedGlyph?*ownedGlyph:analyzeCommandGlyph(heat);
         {
             juce::Graphics::ScopedSaveState saved(g);
             g.setOpacity(light);

@@ -15,8 +15,10 @@
 #include "ExcaliburDecayAdapter.h"
 #include "ScalpelBandModel.h"
 #include "SurgeryCarveEngine.h"
+#include "ScalpelLifecycleTrace.h"
 
-class PRISMVSTAudioProcessor final : public juce::AudioProcessor,
+class PRISMVSTAudioProcessor final : private scalpel::lifecycle::Tail,
+                                    public juce::AudioProcessor,
                                     private juce::AudioProcessorValueTreeState::Listener,
                                     private juce::AsyncUpdater
 {
@@ -60,7 +62,9 @@ public:
     void copyComparison();
     int comparisonSlot() const noexcept { return comparisonSlot_; }
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    scalpel::lifecycle::Tail afterApvts_{"processor APVTS destroyed",this};
     juce::AudioProcessorValueTreeState apvts;
+    scalpel::lifecycle::Tail beforeApvts_{"processor APVTS destruction next",this};
 
     float getInputPeakDb() const noexcept { return inputPeakDb.load(); }
     float getPeakDb() const noexcept { return peakDb.load(); }

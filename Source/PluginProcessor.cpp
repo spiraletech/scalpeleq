@@ -362,7 +362,8 @@ float PRISMVSTAudioProcessor::ThirdOrderAllPass::process(float x) noexcept
 
 //==============================================================================
 PRISMVSTAudioProcessor::PRISMVSTAudioProcessor()
-    : AudioProcessor(BusesProperties()
+    : scalpel::lifecycle::Tail("processor all members and bases destroyed",this),
+      AudioProcessor(BusesProperties()
         .withInput("Input", juce::AudioChannelSet::stereo(), true)
         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "PARAMETERS", createParameterLayout())
@@ -456,7 +457,7 @@ PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
 {
     // Reject new asynchronous host reconciliation before unregistering
     // listeners. Cancellation belongs after the last producer is detached.
-    scalpel::lifecycle::trace("processor destructor begin");
+    scalpel::lifecycle::trace("processor destructor begin",this);
     shuttingDown_.store(true,std::memory_order_release);
     for (const auto& id : soloParameterIds)
         apvts.removeParameterListener(id, this);
@@ -466,10 +467,10 @@ PRISMVSTAudioProcessor::~PRISMVSTAudioProcessor()
         apvts.removeParameterListener(id,this);
 
     cancelPendingUpdate();
-    scalpel::lifecycle::trace("processor listeners detached");
+    scalpel::lifecycle::trace("processor listeners detached",this);
     releaseResources();
     cancelPendingUpdate();
-    scalpel::lifecycle::trace("processor destructor body complete");
+    scalpel::lifecycle::trace("processor destructor body complete",this);
 }
 
 int PRISMVSTAudioProcessor::getActiveSoloSection() const noexcept
@@ -725,9 +726,9 @@ void PRISMVSTAudioProcessor::resetTrackOwners() noexcept
 
 void PRISMVSTAudioProcessor::releaseResources()
 {
-    scalpel::lifecycle::trace("release enter");
+    scalpel::lifecycle::trace("release enter",this);
     const std::lock_guard<std::mutex> lifecycleGuard(lifecycleMutex_);
-    scalpel::lifecycle::trace("release lifecycle lock acquired");
+    scalpel::lifecycle::trace("release lifecycle lock acquired",this);
     // VST3 may release twice. First exclude the active callback, mark this
     // instance inactive and DROP its lock before waiting for the worker.
     bool prepared=false;
@@ -736,15 +737,15 @@ void PRISMVSTAudioProcessor::releaseResources()
         prepared=processingPrepared_;
         processingPrepared_=false;
     }
-    scalpel::lifecycle::trace("release callback lock released");
-    if(!prepared){scalpel::lifecycle::trace("release already inactive");return;}
+    scalpel::lifecycle::trace("release callback lock released",this);
+    if(!prepared){scalpel::lifecycle::trace("release already inactive",this);return;}
     analyzerWorker.signalThreadShouldExit();
     analyzerEvent.signal();
-    scalpel::lifecycle::trace("release analyzer join begin");
+    scalpel::lifecycle::trace("release analyzer join begin",this);
     analyzerWorker.stopThread(-1); // Clean join, never force-kill the FFT worker.
-    scalpel::lifecycle::trace("release analyzer join complete");
+    scalpel::lifecycle::trace("release analyzer join complete",this);
     resetTrackOwners();
-    scalpel::lifecycle::trace("release complete");
+    scalpel::lifecycle::trace("release complete",this);
 }
 
 bool PRISMVSTAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
